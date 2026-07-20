@@ -87,9 +87,20 @@
                 </Border>
 
                 <!-- List box containing issue cards -->
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="16,6">
-                    <ItemsControl x:Name="itemsIssueList">
-                        <ItemsControl.ItemTemplate>
+                <ListBox x:Name="itemsIssueList" Grid.Row="1" Margin="16,6" BorderThickness="0" Background="Transparent"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0"/>
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Border Margin="0,0,0,12" Background="#FFFFFF" BorderBrush="#EDEBE9" BorderThickness="1" CornerRadius="6" Padding="14" SnapsToDevicePixels="True"
                                         Visibility="{Binding CardVisibility}" Cursor="Hand" MouseLeftButtonUp="IssueCard_MouseLeftButtonUp"
@@ -217,9 +228,8 @@
                                     </Grid>
                                 </Border>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
+                        </ListBox.ItemTemplate>
+                </ListBox>
 
                 <Border x:Name="emptyScanState" Grid.Row="1" Background="#FFFFFF" BorderBrush="#EDEBE9" BorderThickness="1"
                         CornerRadius="6" Padding="22" Margin="16,18" VerticalAlignment="Top" Visibility="Collapsed">
@@ -237,7 +247,17 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="txtFooterStatus" Text="专项诊断" FontSize="11" Foreground="#605E5C" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="txtFooterStatus" Text="专项诊断" FontSize="11" Foreground="#605E5C" TextWrapping="Wrap" Margin="0,0,8,6"/>
+                            <Button x:Name="btnCancelOperation" Grid.Column="1" Content="取消" Visibility="Collapsed"
+                                    Background="Transparent" Foreground="#A4262C" BorderThickness="0" Padding="6,1"
+                                    FontSize="11" Cursor="Hand" Click="CancelCurrentOperation_Click"
+                                    ToolTip="取消当前扫描或下一批批量操作。"/>
+                        </Grid>
                         <ProgressBar x:Name="progressAudit" Grid.Row="1" Height="4" Maximum="100" Value="0" Foreground="#107C41" Background="#EDEBE9" BorderThickness="0"/>
                     </Grid>
                 </Border>

@@ -225,6 +225,7 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Models\IssueItem.cs" />
+    <Compile Include="Models\ScanResult.cs" />
     <Compile Include="Models\ProtectedRangeIndex.cs" />
     <Compile Include="Models\DocumentSnapshot.cs" />
     <Compile Include="Models\ScannableSegment.cs" />
@@ -246,6 +247,7 @@
     <Compile Include="Services\ScanResultCache.cs" />
     <Compile Include="Services\ScannerOrchestrator.cs" />
     <Compile Include="Services\ScannableSegmentPlanner.cs" />
+    <Compile Include="Services\AhoCorasickSearcher.cs" />
     <Compile Include="Scanners\ISpecializedScanner.cs" />
     <Compile Include="Scanners\IssueMatchFactory.cs" />
     <Compile Include="Scanners\ScannerRuleRunner.cs" />

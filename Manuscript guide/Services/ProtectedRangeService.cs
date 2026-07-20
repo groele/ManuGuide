@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
+using Task = System.Threading.Tasks.Task;
 
 namespace Manuscript_guide.Services
 {
@@ -201,6 +204,66 @@ namespace Manuscript_guide.Services
             return ranges;
         }
 
+        /// <summary>
+        /// Cooperative large-document variant. COM collections are enumerated
+        /// in bounded batches on the Word STA thread, while text-only detection
+        /// runs in the background.
+        /// </summary>
+        public static async Task<List<ProtectedTextRange>> GetProtectedRangesAsync(
+            Document doc,
+            string documentText,
+            CancellationToken cancellationToken)
+        {
+            if (doc == null)
+            {
+                return new List<ProtectedTextRange>();
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            string key = GetCacheKey(doc);
+            int contentEnd = SafeContentEnd(doc);
+            int fieldCount = SafeFieldCount(doc);
+            int omathCount = SafeOMathCount(doc);
+            int inlineShapeCount = SafeInlineShapeCount(doc);
+            int textHash = await Task.Run(
+                () => string.IsNullOrEmpty(documentText) ? 0 : documentText.GetHashCode(),
+                cancellationToken);
+
+            lock (CacheLock)
+            {
+                if (Cache.TryGetValue(key, out ProtectedRangeCache cached) &&
+                    cached.ContentEnd == contentEnd &&
+                    cached.FieldCount == fieldCount &&
+                    cached.OMathCount == omathCount &&
+                    cached.InlineShapeCount == inlineShapeCount &&
+                    cached.TextHash == textHash)
+                {
+                    return cached.Ranges;
+                }
+            }
+
+            List<ProtectedTextRange> ranges = await BuildProtectedRangesAsync(
+                doc,
+                documentText,
+                cancellationToken);
+            MergeRanges(ranges);
+
+            lock (CacheLock)
+            {
+                Cache[key] = new ProtectedRangeCache
+                {
+                    ContentEnd = contentEnd,
+                    FieldCount = fieldCount,
+                    OMathCount = omathCount,
+                    InlineShapeCount = inlineShapeCount,
+                    TextHash = textHash,
+                    Ranges = ranges
+                };
+            }
+
+            return ranges;
+        }
+
         public static string MaskProtectedText(string text, List<ProtectedTextRange> ranges)
         {
             return MaskProtectedText(text, ranges, 0);
@@ -283,6 +346,212 @@ namespace Manuscript_guide.Services
                 AddReferencesSectionRange(doc, ranges);
             }
             return ranges;
+        }
+
+        private static async Task<List<ProtectedTextRange>> BuildProtectedRangesAsync(
+            Document doc,
+            string documentText,
+            CancellationToken cancellationToken)
+        {
+            var ranges = new List<ProtectedTextRange>();
+            bool protectReferences = IsReferenceProtectionEnabled();
+            bool protectFormulae = IsFormulaProtectionEnabled();
+            int contentStart = DocumentScanContext.GetContentStart(doc);
+
+            if (protectReferences || protectFormulae)
+            {
+                try
+                {
+                    int count = doc.Fields.Count;
+                    for (int i = 1; i <= count; i++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        Field field = doc.Fields[i];
+                        Range codeRange = field.Code;
+                        if (codeRange != null)
+                        {
+                            string codeText = codeRange.Text ?? string.Empty;
+                            Range resultRange = null;
+                            if (protectReferences && ContainsAnyMarker(codeText, CitationFieldMarkers))
+                            {
+                                resultRange = field.Result;
+                                AddFieldCombinedRange(ranges, codeRange, resultRange, "citation-field");
+                                AddRange(ranges, codeRange, "citation-code");
+                                AddRange(ranges, resultRange, "citation-result");
+                            }
+
+                            if (protectFormulae && ContainsAnyMarker(codeText, FormulaFieldMarkers))
+                            {
+                                resultRange = resultRange ?? field.Result;
+                                AddFieldCombinedRange(ranges, codeRange, resultRange, "formula-field");
+                                AddRange(ranges, codeRange, "formula-code");
+                                AddRange(ranges, resultRange, "formula-result");
+                            }
+                        }
+
+                        if ((i & 31) == 0)
+                        {
+                            await YieldToWordAsync(cancellationToken);
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                }
+            }
+
+            if (protectFormulae)
+            {
+                try
+                {
+                    int count = doc.OMaths.Count;
+                    for (int i = 1; i <= count; i++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        AddRange(ranges, doc.OMaths[i].Range, "word-omath");
+                        if ((i & 63) == 0)
+                        {
+                            await YieldToWordAsync(cancellationToken);
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    int count = doc.InlineShapes.Count;
+                    for (int i = 1; i <= count; i++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        InlineShape shape = doc.InlineShapes[i];
+                        if (IsMathTypeInlineShape(shape))
+                        {
+                            AddRange(ranges, shape.Range, "mathtype-object");
+                        }
+
+                        if ((i & 31) == 0)
+                        {
+                            await YieldToWordAsync(cancellationToken);
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    List<ProtectedTextRange> latexRanges = await Task.Run(
+                        () => BuildLatexTextRanges(documentText, contentStart),
+                        cancellationToken);
+                    ranges.AddRange(latexRanges);
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    System.Diagnostics.Debug.WriteLine("LaTeX protection scan timed out; native formula ranges remain protected.");
+                }
+            }
+
+            if (protectReferences)
+            {
+                try
+                {
+                    ProtectedTextRange referenceSection = await Task.Run(
+                        () => FindReferencesSectionInText(documentText, contentStart),
+                        cancellationToken);
+                    if (referenceSection != null)
+                    {
+                        ranges.Add(referenceSection);
+                    }
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    System.Diagnostics.Debug.WriteLine("References heading scan timed out.");
+                }
+            }
+
+            return ranges;
+        }
+
+        private static List<ProtectedTextRange> BuildLatexTextRanges(string documentText, int contentStart)
+        {
+            var ranges = new List<ProtectedTextRange>();
+            if (string.IsNullOrEmpty(documentText))
+            {
+                return ranges;
+            }
+
+            foreach (Match match in LatexBlockRegex.Matches(documentText))
+            {
+                ranges.Add(new ProtectedTextRange
+                {
+                    Start = contentStart + match.Index,
+                    End = contentStart + match.Index + match.Length,
+                    Source = "latex-block"
+                });
+            }
+
+            foreach (Match match in LatexInlineRegex.Matches(documentText))
+            {
+                ranges.Add(new ProtectedTextRange
+                {
+                    Start = contentStart + match.Index,
+                    End = contentStart + match.Index + match.Length,
+                    Source = "latex-inline"
+                });
+            }
+
+            return ranges;
+        }
+
+        private static ProtectedTextRange FindReferencesSectionInText(string documentText, int contentStart)
+        {
+            if (string.IsNullOrEmpty(documentText))
+            {
+                return null;
+            }
+
+            int lineStart = 0;
+            while (lineStart < documentText.Length)
+            {
+                int breakIndex = documentText.IndexOf('\r', lineStart);
+                int lineEnd = breakIndex >= 0 ? breakIndex : documentText.Length;
+                string line = documentText.Substring(lineStart, lineEnd - lineStart).Trim();
+                if (ReferencesHeadingRegex.IsMatch(line))
+                {
+                    return new ProtectedTextRange
+                    {
+                        Start = contentStart + lineStart,
+                        End = contentStart + documentText.Length,
+                        Source = "references-heading"
+                    };
+                }
+
+                lineStart = breakIndex >= 0 ? breakIndex + 1 : documentText.Length;
+            }
+
+            return null;
+        }
+
+        private static async Task YieldToWordAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         private static void AddCitationFieldRanges(Document doc, List<ProtectedTextRange> ranges)

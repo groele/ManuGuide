@@ -11,7 +11,11 @@ namespace Manuscript_guide.Services
             if (!useNativeFormat)
             {
                 // Fallback Mode: Physical Unicode character rewrite (Al₂O₃, cm⁻³)
-                range.Text = ConvertToUnicodeSubSup(rawText, formatType);
+                string unicodeText = ConvertToUnicodeSubSup(rawText, formatType);
+                if (!string.Equals(range.Text, unicodeText, StringComparison.Ordinal))
+                {
+                    range.Text = unicodeText;
+                }
                 range.Font.Subscript = 0;
                 range.Font.Superscript = 0;
                 range.Font.Italic = 0;
@@ -20,7 +24,10 @@ namespace Manuscript_guide.Services
 
             // Primary Native Mode: Keep standard ASCII and apply Font Subscript/Superscript
             string cleanAscii = ConvertToAsciiText(rawText, formatType);
-            range.Text = cleanAscii;
+            if (!string.Equals(range.Text, cleanAscii, StringComparison.Ordinal))
+            {
+                range.Text = cleanAscii;
+            }
 
             // Define the range of the newly inserted text
             Range formattedRange = doc.Range(range.Start, range.Start + cleanAscii.Length);

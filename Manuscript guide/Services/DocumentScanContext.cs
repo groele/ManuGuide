@@ -7,8 +7,8 @@ namespace Manuscript_guide.Services
 {
     public sealed class DocumentScanContext : IDisposable
     {
-        [ThreadStatic]
-        private static DocumentScanContext current;
+        private static readonly System.Threading.AsyncLocal<DocumentScanContext> currentLocal = new System.Threading.AsyncLocal<DocumentScanContext>();
+        private readonly object statsLock = new object();
 
         private readonly DocumentScanContext previous;
 
@@ -21,8 +21,8 @@ namespace Manuscript_guide.Services
             Text = ProtectedRangeService.MaskProtectedText(RawText, ProtectedRanges, ContentStart);
             RuleStats = new Dictionary<string, ScannerRuleStats>();
             TextSegments = BuildTextSegments(doc, RawText);
-            previous = current;
-            current = this;
+            previous = currentLocal.Value;
+            currentLocal.Value = this;
         }
 
         private DocumentScanContext(Document doc, DocumentSnapshot snapshot)
@@ -32,7 +32,9 @@ namespace Manuscript_guide.Services
             ContentStart = snapshot.ContentStart;
             RawText = snapshot.FullText;
             ProtectedRanges = new List<ProtectedTextRange>(snapshot.ProtectedRanges.Ranges);
-            Text = ProtectedRangeService.MaskProtectedText(RawText, ProtectedRanges, ContentStart);
+            Text = !string.IsNullOrEmpty(snapshot.ScannableText)
+                ? snapshot.ScannableText
+                : ProtectedRangeService.MaskProtectedText(RawText, ProtectedRanges, ContentStart);
             RuleStats = new Dictionary<string, ScannerRuleStats>();
             
             TextSegments = new List<TextSegment>();
@@ -48,8 +50,8 @@ namespace Manuscript_guide.Services
                 });
             }
 
-            previous = current;
-            current = this;
+            previous = currentLocal.Value;
+            currentLocal.Value = this;
         }
 
         public Document Document { get; private set; }
@@ -63,7 +65,7 @@ namespace Manuscript_guide.Services
 
         public static DocumentScanContext Current
         {
-            get { return current; }
+            get { return currentLocal.Value; }
         }
 
         public static DocumentScanContext Begin(Document doc)
@@ -78,6 +80,7 @@ namespace Manuscript_guide.Services
 
         public static string GetText(Document doc)
         {
+            var current = currentLocal.Value;
             // When doc is null (background scan path), use the active context's cached text
             if (current != null && (doc == null || ReferenceEquals(current.Document, doc)))
             {
@@ -89,6 +92,7 @@ namespace Manuscript_guide.Services
 
         public static List<ProtectedTextRange> GetProtectedRanges(Document doc)
         {
+            var current = currentLocal.Value;
             if (current != null && (doc == null || ReferenceEquals(current.Document, doc)))
             {
                 return current.ProtectedRanges;
@@ -117,6 +121,7 @@ namespace Manuscript_guide.Services
                 return segment.DocumentStart + (textOffset - segment.TextStart);
             }
 
+            var current = currentLocal.Value;
             int contentStart = current != null && (doc == null || ReferenceEquals(current.Document, doc))
                 ? current.ContentStart
                 : GetContentStart(doc);
@@ -125,13 +130,30 @@ namespace Manuscript_guide.Services
 
         public static int DocumentPositionToTextOffset(Document doc, int documentPosition)
         {
-            if (current != null && (doc == null || ReferenceEquals(current.Document, doc)) && current.TextSegments != null)
+            var current = currentLocal.Value;
+            if (current != null && (doc == null || ReferenceEquals(current.Document, doc)) && current.TextSegments != null && current.TextSegments.Count > 0)
             {
-                foreach (TextSegment segment in current.TextSegments)
+                var segments = current.TextSegments;
+                int low = 0;
+                int high = segments.Count - 1;
+
+                while (low <= high)
                 {
+                    int mid = low + ((high - low) >> 1);
+                    TextSegment segment = segments[mid];
+
                     if (documentPosition >= segment.DocumentStart && documentPosition <= segment.DocumentEnd)
                     {
                         return segment.TextStart + Math.Max(0, documentPosition - segment.DocumentStart);
+                    }
+
+                    if (documentPosition < segment.DocumentStart)
+                    {
+                        high = mid - 1;
+                    }
+                    else
+                    {
+                        low = mid + 1;
                     }
                 }
             }
@@ -190,16 +212,33 @@ namespace Manuscript_guide.Services
 
         private static TextSegment FindTextSegment(Document doc, int textOffset)
         {
-            if (current == null || (doc != null && !ReferenceEquals(current.Document, doc)) || current.TextSegments == null)
+            var current = currentLocal.Value;
+            if (current == null || (doc != null && !ReferenceEquals(current.Document, doc)) || current.TextSegments == null || current.TextSegments.Count == 0)
             {
                 return null;
             }
 
-            foreach (TextSegment segment in current.TextSegments)
+            var segments = current.TextSegments;
+            int low = 0;
+            int high = segments.Count - 1;
+
+            while (low <= high)
             {
+                int mid = low + ((high - low) >> 1);
+                TextSegment segment = segments[mid];
+
                 if (textOffset >= segment.TextStart && textOffset < segment.TextEnd)
                 {
                     return segment;
+                }
+
+                if (textOffset < segment.TextStart)
+                {
+                    high = mid - 1;
+                }
+                else
+                {
+                    low = mid + 1;
                 }
             }
 
@@ -379,26 +418,30 @@ namespace Manuscript_guide.Services
         public static ScannerStatsSnapshot GetStatsSnapshot(string moduleType)
         {
             ScannerStatsSnapshot snapshot = new ScannerStatsSnapshot();
-            if (current == null || current.RuleStats == null)
+            var ctx = currentLocal.Value;
+            if (ctx == null || ctx.RuleStats == null)
             {
                 return snapshot;
             }
 
-            foreach (ScannerRuleStats stats in current.RuleStats.Values)
+            lock (ctx.statsLock)
             {
-                if (!string.IsNullOrEmpty(moduleType) && moduleType != "all" && stats.ModuleType != moduleType)
+                foreach (ScannerRuleStats stats in ctx.RuleStats.Values)
                 {
-                    continue;
-                }
+                    if (!string.IsNullOrEmpty(moduleType) && moduleType != "all" && stats.ModuleType != moduleType)
+                    {
+                        continue;
+                    }
 
-                snapshot.CandidateCount += stats.CandidateCount;
-                snapshot.IssueCount += stats.IssueCount;
-                snapshot.ProtectedSkipCount += stats.ProtectedSkipCount;
-                snapshot.RangeMismatchSkipCount += stats.RangeMismatchSkipCount;
-                snapshot.AlreadyCorrectSkipCount += stats.AlreadyCorrectSkipCount;
-                snapshot.RuleFilterSkipCount += stats.RuleFilterSkipCount;
-                snapshot.InvalidRangeSkipCount += stats.InvalidRangeSkipCount;
-                snapshot.BookmarkFailedSkipCount += stats.BookmarkFailedSkipCount;
+                    snapshot.CandidateCount += stats.CandidateCount;
+                    snapshot.IssueCount += stats.IssueCount;
+                    snapshot.ProtectedSkipCount += stats.ProtectedSkipCount;
+                    snapshot.RangeMismatchSkipCount += stats.RangeMismatchSkipCount;
+                    snapshot.AlreadyCorrectSkipCount += stats.AlreadyCorrectSkipCount;
+                    snapshot.RuleFilterSkipCount += stats.RuleFilterSkipCount;
+                    snapshot.InvalidRangeSkipCount += stats.InvalidRangeSkipCount;
+                    snapshot.BookmarkFailedSkipCount += stats.BookmarkFailedSkipCount;
+                }
             }
 
             return snapshot;
@@ -406,28 +449,33 @@ namespace Manuscript_guide.Services
 
         private static ScannerRuleStats GetOrCreateStats(string moduleType, string subtype)
         {
-            if (current == null || current.RuleStats == null)
+            var ctx = currentLocal.Value;
+            if (ctx == null || ctx.RuleStats == null)
             {
                 return null;
             }
 
             string ruleId = DiagnosticRuleRegistry.ResolveRuleId(moduleType, subtype);
             string key = string.IsNullOrEmpty(ruleId) ? moduleType + "." + subtype : ruleId;
-            if (!current.RuleStats.ContainsKey(key))
-            {
-                current.RuleStats[key] = new ScannerRuleStats
-                {
-                    ModuleType = moduleType,
-                    RuleId = ruleId
-                };
-            }
 
-            return current.RuleStats[key];
+            lock (ctx.statsLock)
+            {
+                if (!ctx.RuleStats.ContainsKey(key))
+                {
+                    ctx.RuleStats[key] = new ScannerRuleStats
+                    {
+                        ModuleType = moduleType,
+                        RuleId = ruleId
+                    };
+                }
+
+                return ctx.RuleStats[key];
+            }
         }
 
         public void Dispose()
         {
-            current = previous;
+            currentLocal.Value = previous;
         }
 
         private sealed class TextSegment

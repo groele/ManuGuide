@@ -69,8 +69,17 @@ namespace Manuscript_guide.Services
             }
         }
 
-        public string FindBookmarkName(Document doc, string issueId)
+        public string FindBookmarkName(Document doc, string issueId, string moduleType = null)
         {
+            if (!string.IsNullOrEmpty(moduleType))
+            {
+                string expectedName = CreateBookmarkName(issueId, moduleType);
+                if (doc.Bookmarks.Exists(expectedName))
+                {
+                    return expectedName;
+                }
+            }
+
             string normalizedIssueId = issueId.Replace("-", "_");
             string legacyName = "mg_" + normalizedIssueId;
             if (doc.Bookmarks.Exists(legacyName))
@@ -126,7 +135,7 @@ namespace Manuscript_guide.Services
         // Executes correction and creates a backup
         public bool ExecuteCorrection(Document doc, string issueId, string moduleType, string newText, Action<Range> customFormatAction = null)
         {
-            string bookmarkName = FindBookmarkName(doc, issueId);
+            string bookmarkName = FindBookmarkName(doc, issueId, moduleType);
             if (!doc.Bookmarks.Exists(bookmarkName)) return false;
 
             try
@@ -150,8 +159,13 @@ namespace Manuscript_guide.Services
                 };
                 _backups[issueId] = backup;
 
-                // Perform replacement
-                range.Text = newText;
+                // Formatting-only corrections (notably native subscripts) must
+                // not rewrite identical text: Word may delete the bookmark even
+                // when the replacement has exactly the same characters.
+                if (!string.Equals(originalText, newText, StringComparison.Ordinal))
+                {
+                    range.Text = newText;
+                }
 
                 // Re-establish range and bookmark on the corrected text
                 Range newRange = doc.Range(range.Start, range.Start + newText.Length);
@@ -161,10 +175,21 @@ namespace Manuscript_guide.Services
                 }
                 doc.Bookmarks.Add(bookmarkName, newRange);
 
-                // Apply formatting (e.g. subscript formatting or variable uprighting)
+                // Apply formatting (e.g. subscript formatting or variable uprighting).
+                // A provider may itself rewrite the range, so recreate the
+                // bookmark after it finishes and only then apply review shading.
                 customFormatAction?.Invoke(newRange);
+                int finalStart = newRange.Start;
+                int finalEnd = Math.Max(finalStart, newRange.End);
+                Range finalRange = doc.Range(finalStart, finalEnd);
+                if (doc.Bookmarks.Exists(bookmarkName))
+                {
+                    doc.Bookmarks[bookmarkName].Delete();
+                }
+                doc.Bookmarks.Add(bookmarkName, finalRange);
+
                 // Keep a lightweight visible review trace without entering Word comment mode.
-                ShadingManager.ApplyFadedShading(newRange, moduleType);
+                ShadingManager.ApplyFadedShading(finalRange, moduleType);
                 return true;
             }
             catch (Exception)

@@ -24,6 +24,13 @@ namespace Manuscript_guide
         {
             try
             {
+                // .NET Framework uses an infinite regex timeout by default.
+                // Bound every scanner regex so one pathological near-match
+                // cannot monopolize Word indefinitely.
+                AppDomain.CurrentDomain.SetData(
+                    "REGEX_DEFAULT_MATCH_TIMEOUT",
+                    TimeSpan.FromSeconds(2));
+
                 taskPaneHost = new UI.TaskPaneHost();
                 taskPane = this.CustomTaskPanes.Add(taskPaneHost, "学术论文排版审查 (Manuscript Guide)");
                 taskPane.Width = 480;

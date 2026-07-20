@@ -11,19 +11,60 @@ namespace Manuscript_guide.Scanners
     {
         public string ModuleType => "punc";
 
+        private class FullWidthRule
+        {
+            public string Replacement { get; }
+            public string Subtype { get; }
+            public string Description { get; }
+
+            public FullWidthRule(string replacement, string subtype, string description)
+            {
+                Replacement = replacement;
+                Subtype = subtype;
+                Description = description;
+            }
+        }
+
+        private static readonly Lazy<AhoCorasickSearcher<FullWidthRule>> FullWidthSearcher = new Lazy<AhoCorasickSearcher<FullWidthRule>>(() =>
+        {
+            var searcher = new AhoCorasickSearcher<FullWidthRule>();
+            searcher.Add("，", new FullWidthRule(", ", "全角逗号", "在英文手稿中误用了中文全角逗号“，”"));
+            searcher.Add("。", new FullWidthRule(". ", "全角句号", "在英文手稿中误用了中文全角句号“。”"));
+            searcher.Add("；", new FullWidthRule("; ", "全角分号", "在英文手稿中误用了中文全角分号“；”"));
+            searcher.Add("：", new FullWidthRule(": ", "全角冒号", "在英文手稿中误用了中文全角冒号“：”"));
+            searcher.Add("（", new FullWidthRule(" (", "全角括号", "在英文手稿中误用了中文全角左括号“（”"));
+            searcher.Add("）", new FullWidthRule(") ", "全角括号", "在英文手稿中误用了中文全角右括号“）”"));
+            searcher.Build();
+            return searcher;
+        });
+
         public List<IssueItem> Scan(Document doc)
         {
             List<IssueItem> issues = new List<IssueItem>();
             string text = DocumentScanContext.GetText(doc);
             if (string.IsNullOrEmpty(text)) return issues;
 
-            // 1. Full-width punctuation checks inside English context
+            // 1. Full-width punctuation checks inside English context (Optimized with Aho-Corasick Automaton O(M))
             if (SettingsManager.IsRuleEnabled(ModuleType, "fullwidth_punctuation"))
             {
-                MatchFullWidth(text, "，", ", ", "全角逗号", "在英文手稿中误用了中文全角逗号“，”", doc, issues);
-                MatchFullWidth(text, "。", ". ", "全角句号", "在英文手稿中误用了中文全角句号“。”", doc, issues);
-                MatchFullWidth(text, "；", "; ", "全角分号", "在英文手稿中误用了中文全角分号“；”", doc, issues);
-                MatchFullWidth(text, "：", ": ", "全角冒号", "在英文手稿中误用了中文全角冒号“：”", doc, issues);
+                var matches = FullWidthSearcher.Value.Search(text);
+                foreach (var match in matches)
+                {
+                    IssueItem issue = IssueMatchFactory.Create(
+                        doc,
+                        text,
+                        ModuleType,
+                        match.Value.Subtype,
+                        match.Index,
+                        match.Keyword.Length,
+                        match.Keyword,
+                        match.Value.Replacement,
+                        match.Value.Description);
+                    if (issue != null)
+                    {
+                        issues.Add(issue);
+                    }
+                }
             }
 
             // 2. Missing half-width space after comma/semicolon/colon

@@ -108,6 +108,10 @@ namespace Manuscript_guide.Models
 
         public string FullText { get; set; } = string.Empty;
 
+        // Coordinate-preserving text with protected regions masked. It is
+        // computed once per snapshot and reused by every scanner/context.
+        public string ScannableText { get; set; } = string.Empty;
+
         public IReadOnlyList<ParagraphRange> Paragraphs { get; set; } = Array.Empty<ParagraphRange>();
         public ProtectedRangeIndex ProtectedRanges { get; set; } = ProtectedRangeIndex.Empty;
         public FormattingIndex Italics { get; set; } = FormattingIndex.Empty;
