@@ -24,7 +24,7 @@ namespace Manuscript_guide
 
         private void InitializeComponent()
         {
-            this.ManuscriptGuide = this.Factory.CreateRibbonTab();
+            this.ManuCheck = this.Factory.CreateRibbonTab();
             this.groupDiagnostics = this.Factory.CreateRibbonGroup();
             this.btnPunc = this.Factory.CreateRibbonButton();
             this.btnCap = this.Factory.CreateRibbonButton();
@@ -40,21 +40,21 @@ namespace Manuscript_guide
             this.btnFixAll = this.Factory.CreateRibbonButton();
             this.btnClear = this.Factory.CreateRibbonButton();
             this.btnSettings = this.Factory.CreateRibbonButton();
-            this.ManuscriptGuide.SuspendLayout();
+            this.ManuCheck.SuspendLayout();
             this.groupDiagnostics.SuspendLayout();
             this.groupKeywordSearch.SuspendLayout();
             this.groupToolsSetup.SuspendLayout();
             this.SuspendLayout();
             // 
-            // ManuscriptGuide
+            // ManuCheck
             // 
-            this.ManuscriptGuide.ControlId.ControlIdType = Microsoft.Office.Tools.Ribbon.RibbonControlIdType.Office;
-            this.ManuscriptGuide.Groups.Add(this.groupDiagnostics);
-            this.ManuscriptGuide.Groups.Add(this.groupKeywordSearch);
-            this.ManuscriptGuide.Groups.Add(this.groupToolsSetup);
-            this.ManuscriptGuide.Label = "ManuGuide";
-            this.ManuscriptGuide.Name = "ManuscriptGuide";
-            this.ManuscriptGuide.Position = this.Factory.RibbonPosition.BeforeOfficeId("TabHome");
+            this.ManuCheck.ControlId.ControlIdType = Microsoft.Office.Tools.Ribbon.RibbonControlIdType.Office;
+            this.ManuCheck.Groups.Add(this.groupDiagnostics);
+            this.ManuCheck.Groups.Add(this.groupKeywordSearch);
+            this.ManuCheck.Groups.Add(this.groupToolsSetup);
+            this.ManuCheck.Label = "ManuCheck";
+            this.ManuCheck.Name = "ManuCheck";
+            this.ManuCheck.Position = this.Factory.RibbonPosition.BeforeOfficeId("TabHome");
             // 
             // groupDiagnostics
             // 
@@ -219,10 +219,10 @@ namespace Manuscript_guide
             // 
             this.Name = "Ribbon1";
             this.RibbonType = "Microsoft.Word.Document";
-            this.Tabs.Add(this.ManuscriptGuide);
+            this.Tabs.Add(this.ManuCheck);
             this.Load += new Microsoft.Office.Tools.Ribbon.RibbonUIEventHandler(this.Ribbon1_Load);
-            this.ManuscriptGuide.ResumeLayout(false);
-            this.ManuscriptGuide.PerformLayout();
+            this.ManuCheck.ResumeLayout(false);
+            this.ManuCheck.PerformLayout();
             this.groupDiagnostics.ResumeLayout(false);
             this.groupDiagnostics.PerformLayout();
             this.groupKeywordSearch.ResumeLayout(false);
@@ -235,7 +235,7 @@ namespace Manuscript_guide
 
         #endregion
 
-        internal Microsoft.Office.Tools.Ribbon.RibbonTab ManuscriptGuide;
+        internal Microsoft.Office.Tools.Ribbon.RibbonTab ManuCheck;
         internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupDiagnostics;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnPunc;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnCap;

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.1.1 - 2026-07-20
+
+### Fixed
+
+- Restored the VSTO Ribbon visual designer by marking `Ribbon1.cs` as a `Form` item instead of a generic component, preventing the `System.Void` base-class designer error.
+
+### Changed
+
+- Saved the `ManuCheck` Ribbon tab layout and naming in the generated designer file.
+
+### Compatibility
+
+Backward compatible; no document or configuration migration is required.
+
 ## v1.1.0 - 2026-07-20
 
 ### Fixed
