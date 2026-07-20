@@ -83,7 +83,7 @@ namespace Manuscript_guide.Services
             if (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase))
             {
                 await ClearPluginCommentsAsync(doc, cancellationToken);
-                CorrectionTracker.Instance.Clear();
+                CorrectionTracker.Instance.Clear(doc);
             }
         }
 
@@ -94,7 +94,7 @@ namespace Manuscript_guide.Services
             if (moduleType == "all")
             {
                 ClearPluginComments(doc);
-                CorrectionTracker.Instance.Clear();
+                CorrectionTracker.Instance.Clear(doc);
             }
         }
 
@@ -216,6 +216,29 @@ namespace Manuscript_guide.Services
                 {
                     await YieldToWordAsync(cancellationToken);
                 }
+            }
+
+            var remaining = new List<string>();
+            foreach (string name in names)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    if (doc.Bookmarks.Exists(name))
+                    {
+                        remaining.Add(name);
+                    }
+                }
+                catch
+                {
+                    remaining.Add(name);
+                }
+            }
+
+            if (remaining.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    "仍有 " + remaining.Count + " 个插件书签未能清除，请保存文档并重试。");
             }
         }
 
@@ -564,16 +587,32 @@ namespace Manuscript_guide.Services
             }
         }
 
-        private static void ClearPluginRangeTrace(Range range)
+        internal static void ClearPluginRangeTrace(Range range)
         {
             if (range == null)
             {
                 return;
             }
 
+            // A corrected token can contain multiple Word runs (for example,
+            // WSe + a native subscript 2). Reset the complete shading object,
+            // not just its fill color, so every formatted run loses the marker.
             try
             {
+                range.Shading.Texture = WdTextureIndex.wdTextureNone;
+                range.Shading.ForegroundPatternColor = WdColor.wdColorAutomatic;
                 range.Shading.BackgroundPatternColor = WdColor.wdColorAutomatic;
+            }
+            catch
+            {
+            }
+
+            // Older builds and interrupted operations may have used Word's
+            // highlight channel. This is safe here because the range is known
+            // to be plugin-owned (bookmark/comment or verified plugin color).
+            try
+            {
+                range.HighlightColorIndex = WdColorIndex.wdNoHighlight;
             }
             catch
             {

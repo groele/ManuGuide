@@ -66,6 +66,11 @@
                             <!-- Populated dynamically via code-behind -->
                         </StackPanel>
 
+                        <TextBox x:Name="txtIssueFilter" Height="28" Margin="0,0,0,8" Padding="7,0"
+                                 VerticalContentAlignment="Center" FontSize="11"
+                                 TextChanged="IssueFilter_TextChanged"
+                                 ToolTip="筛选当前问题卡片，可输入命中原文、规则名称、建议或说明。"/>
+
                         <!-- Module quick stats and fix all -->
                         <Border BorderBrush="#F3F2F1" BorderThickness="0,1,0,0" Padding="0,8,0,0" Margin="0,4,0,0">
                             <Grid>

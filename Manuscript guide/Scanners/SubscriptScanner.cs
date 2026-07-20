@@ -61,7 +61,7 @@ namespace Manuscript_guide.Scanners
             // --- 1. Unicode Subscript/Superscript Detection ---
             if (SettingsManager.IsRuleEnabled(ModuleType, "unicode_subsup_to_native"))
             {
-                foreach (Match match in UnicodeSubSupRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(UnicodeSubSupRegex, text))
                 {
                     string origText = match.Value;
                     string formatType = "chemical";
@@ -84,7 +84,7 @@ namespace Manuscript_guide.Scanners
             // --- 2. Element-driven Chemical Formula Digits Missing Subscripts ---
             if (SettingsManager.IsRuleEnabled(ModuleType, "element_formula_subscript"))
             {
-                foreach (Match match in ElementFormulaRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(ElementFormulaRegex, text))
                 {
                     string formula = match.Value;
                     if (LooksLikeSupplementalReferenceToken(text, match.Index, formula))
@@ -142,7 +142,7 @@ namespace Manuscript_guide.Scanners
             // --- 3. Academic Descriptive Subscripts Uprighting ---
             if (SettingsManager.IsRuleEnabled(ModuleType, "descriptive_subscript"))
             {
-                foreach (Match match in DescriptiveSubscriptRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(DescriptiveSubscriptRegex, text))
                 {
                     string word = match.Value;
                     if (!LooksLikeDescriptiveSubscriptContext(text, match.Index, word))
@@ -203,7 +203,7 @@ namespace Manuscript_guide.Scanners
             // --- 4. LaTeX Style Inline上下标 Cleaner ---
             if (SettingsManager.IsRuleEnabled(ModuleType, "latex_inline_subsup"))
             {
-                foreach (Match match in LatexInlineSubSupRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(LatexInlineSubSupRegex, text))
                 {
                     string origText = match.Value;
                     if (!LooksLikeInlineSubSup(origText, text, match.Index))
@@ -350,6 +350,14 @@ namespace Manuscript_guide.Scanners
             if (string.IsNullOrEmpty(token))
             {
                 return false;
+            }
+
+            // These compact physical labels are unambiguous enough to audit on
+            // their own. Requiring a nearby keyword caused legitimate E_g/E_F
+            // and k_B notation to disappear in short captions and table cells.
+            if (token == "Eg" || token == "EF" || token == "kB")
+            {
+                return true;
             }
 
             if (token == "PL")

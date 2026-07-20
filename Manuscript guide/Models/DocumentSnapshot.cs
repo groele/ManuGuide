@@ -3,6 +3,21 @@ using System.Collections.Generic;
 
 namespace Manuscript_guide.Models
 {
+    [Flags]
+    public enum SnapshotFeatures
+    {
+        None = 0,
+        Text = 1 << 0,
+        Paragraphs = 1 << 1,
+        ProtectedRanges = 1 << 2,
+        Italics = 1 << 3,
+        Subscripts = 1 << 4,
+        Superscripts = 1 << 5,
+        OMaths = 1 << 6,
+        StandardText = Text | Paragraphs | ProtectedRanges,
+        All = StandardText | Italics | Subscripts | Superscripts | OMaths
+    }
+
     public sealed class FormattingIndex
     {
         public static readonly FormattingIndex Empty = new FormattingIndex();
@@ -95,24 +110,31 @@ namespace Manuscript_guide.Models
     {
         public int Start { get; set; }
         public int End { get; set; }
-        public string Text { get; set; } = string.Empty;
+    }
+
+    public sealed class SnapshotTextSpan
+    {
+        public int Start { get; set; }
+        public int End { get; set; }
     }
 
     public sealed class DocumentSnapshot
     {
         public string SnapshotId { get; set; } = Guid.NewGuid().ToString("N");
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+        public SnapshotFeatures Features { get; set; } = SnapshotFeatures.None;
+        public bool IsComplete { get; set; } = true;
+        public List<string> Warnings { get; set; } = new List<string>();
+        public bool WasDocumentSaved { get; set; }
+        public DateTime SourceFileWriteTimeUtc { get; set; } = DateTime.MinValue;
 
         public int ContentStart { get; set; }
         public int ContentEnd { get; set; }
 
         public string FullText { get; set; } = string.Empty;
 
-        // Coordinate-preserving text with protected regions masked. It is
-        // computed once per snapshot and reused by every scanner/context.
-        public string ScannableText { get; set; } = string.Empty;
-
         public IReadOnlyList<ParagraphRange> Paragraphs { get; set; } = Array.Empty<ParagraphRange>();
+        public IReadOnlyList<SnapshotTextSpan> ScannableRanges { get; set; } = Array.Empty<SnapshotTextSpan>();
         public ProtectedRangeIndex ProtectedRanges { get; set; } = ProtectedRangeIndex.Empty;
         public FormattingIndex Italics { get; set; } = FormattingIndex.Empty;
         public FormattingIndex Subscripts { get; set; } = FormattingIndex.Empty;

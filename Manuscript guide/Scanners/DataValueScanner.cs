@@ -41,7 +41,7 @@ namespace Manuscript_guide.Scanners
             // Match digits followed immediately by unit (K, nm, mA, GHz, cm, eV, V, Hz, Pa, s, min, h, K, °C, % is excluded)
             if (SettingsManager.IsRuleEnabled(ModuleType, "value_unit_spacing"))
             {
-                foreach (Match match in UnitSpacingRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(UnitSpacingRegex, text))
                 {
                     string origText = match.Value;
                     string value = match.Groups[1].Value;
@@ -71,7 +71,7 @@ namespace Manuscript_guide.Scanners
             // 2. Scientific Notation multiplier: e.g. 5.2x10^12 -> 5.2 × 10^12
             if (SettingsManager.IsRuleEnabled(ModuleType, "scientific_notation"))
             {
-                foreach (Match match in ScientificRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(ScientificRegex, text))
                 {
                     string origText = match.Value;
                     string baseVal = match.Groups[1].Value;
@@ -97,7 +97,7 @@ namespace Manuscript_guide.Scanners
             // 3. Range representations: "from 10-300 K" -> "from 10 to 300 K"
             if (SettingsManager.IsRuleEnabled(ModuleType, "from_range_expression"))
             {
-                foreach (Match match in FromRangeRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(FromRangeRegex, text))
                 {
                     if (LooksLikeDatePageOrDoi(text, match.Index, match.Length))
                     {
@@ -130,7 +130,7 @@ namespace Manuscript_guide.Scanners
             // 4. Standalone numerical range without "from": e.g. 10 - 300 K or 10-300K -> 10–300 K using En-dash without spaces
             if (SettingsManager.IsRuleEnabled(ModuleType, "range_endash"))
             {
-                foreach (Match match in RangeHyphenRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(RangeHyphenRegex, text))
                 {
                     if (LooksLikeDatePageOrDoi(text, match.Index, match.Length))
                     {
@@ -176,32 +176,42 @@ namespace Manuscript_guide.Scanners
             // +/- to ± (U+00B1)
             if (SettingsManager.IsRuleEnabled(ModuleType, "plus_minus_sign"))
             {
-                int index = text.IndexOf("+/-");
-                while (index != -1)
+                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
                 {
-                    IssueItem issue = IssueMatchFactory.Create(
-                        doc,
-                        text,
-                        ModuleType,
-                        "PlusMinusSign",
-                        index,
-                        3,
-                        "+/-",
-                        "±",
-                        "检测到 ASCII 拼写的“+/-”符号，建议规范替换为标准的物理正负号“±”（U+00B1）。");
-                    if (issue != null)
+                    int cursor = Math.Max(0, span.Start);
+                    int end = Math.Min(text.Length, span.End);
+                    while (cursor <= end - 3)
                     {
-                        issues.Add(issue);
-                    }
+                        int index = text.IndexOf("+/-", cursor, end - cursor, StringComparison.Ordinal);
+                        if (index < 0)
+                        {
+                            break;
+                        }
 
-                    index = text.IndexOf("+/-", index + 1);
+                        IssueItem issue = IssueMatchFactory.Create(
+                            doc,
+                            text,
+                            ModuleType,
+                            "PlusMinusSign",
+                            index,
+                            3,
+                            "+/-",
+                            "±",
+                            "检测到 ASCII 拼写的“+/-”符号，建议规范替换为标准的物理正负号“±”（U+00B1）。");
+                        if (issue != null)
+                        {
+                            issues.Add(issue);
+                        }
+
+                        cursor = index + 3;
+                    }
                 }
             }
 
             // Standard minus sign U+2212 inside negative number values: e.g. -30 K -> −30 K
             if (SettingsManager.IsRuleEnabled(ModuleType, "negative_minus_sign"))
             {
-                foreach (Match match in NegativeNumberRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(NegativeNumberRegex, text))
                 {
                     if (LooksLikeDatePageOrDoi(text, match.Index, match.Length))
                     {

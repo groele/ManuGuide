@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Office.Interop.Word;
@@ -11,53 +12,6 @@ namespace Manuscript_guide.Services
 {
     public static class DocumentSnapshotBuilder
     {
-        public static DocumentSnapshot Build(Document doc)
-        {
-            if (doc == null)
-            {
-                return new DocumentSnapshot();
-            }
-
-            // Must run on STA thread. This builds the immutable memory representation of the document.
-            int contentStart = 0;
-            int contentEnd = 0;
-            string rawText = string.Empty;
-
-            try
-            {
-                contentStart = doc.Content.Start;
-                contentEnd = doc.Content.End;
-                rawText = doc.Content.Text ?? string.Empty;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("Failed to read document basic properties: " + ex.Message);
-            }
-
-            var paragraphs = BuildParagraphs(rawText, contentStart);
-            var protectedRanges = ProtectedRangeService.GetProtectedRanges(doc, rawText);
-            var protectedIndex = new ProtectedRangeIndex(protectedRanges);
-
-            var italics = BuildFormattingIndex(doc, contentStart, FormattingType.Italic);
-            var subscripts = BuildFormattingIndex(doc, contentStart, FormattingType.Subscript);
-            var superscripts = BuildFormattingIndex(doc, contentStart, FormattingType.Superscript);
-            var omaths = BuildOMathIndex(doc, contentStart);
-
-            return new DocumentSnapshot
-            {
-                ContentStart = contentStart,
-                ContentEnd = contentEnd,
-                FullText = rawText,
-                ScannableText = ProtectedRangeService.MaskProtectedText(rawText, protectedRanges, contentStart),
-                Paragraphs = paragraphs,
-                ProtectedRanges = protectedIndex,
-                Italics = italics,
-                Subscripts = subscripts,
-                Superscripts = superscripts,
-                OMaths = omaths
-            };
-        }
-
         /// <summary>
         /// Builds a snapshot cooperatively on the captured Word STA context.
         /// Pure string work is moved off-thread; COM enumeration is split into
@@ -65,6 +19,7 @@ namespace Manuscript_guide.Services
         /// </summary>
         public static async Task<DocumentSnapshot> BuildAsync(
             Document doc,
+            SnapshotFeatures features,
             IProgress<int> progress,
             CancellationToken cancellationToken)
         {
@@ -74,16 +29,24 @@ namespace Manuscript_guide.Services
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            var warnings = new List<string>();
 
             int contentStart;
             int contentEnd;
             string rawText;
+            bool wasDocumentSaved = false;
+            DateTime sourceFileWriteTimeUtc = DateTime.MinValue;
             try
             {
                 Range content = doc.Content;
                 contentStart = content.Start;
                 contentEnd = content.End;
                 rawText = content.Text ?? string.Empty;
+                wasDocumentSaved = doc.Saved;
+                if (wasDocumentSaved && !string.IsNullOrEmpty(doc.FullName) && File.Exists(doc.FullName))
+                {
+                    sourceFileWriteTimeUtc = File.GetLastWriteTimeUtc(doc.FullName);
+                }
             }
             catch (Exception ex)
             {
@@ -94,43 +57,79 @@ namespace Manuscript_guide.Services
             progress?.Report(8);
             await YieldToWordAsync(cancellationToken);
 
-            List<ParagraphRange> paragraphs = await Task.Run(
-                () => BuildParagraphs(rawText, contentStart),
-                cancellationToken);
+            List<ParagraphRange> paragraphs = (features & SnapshotFeatures.Paragraphs) != 0
+                ? await Task.Run(() => BuildParagraphs(rawText, contentStart), cancellationToken)
+                : new List<ParagraphRange>();
 
             progress?.Report(14);
             cancellationToken.ThrowIfCancellationRequested();
 
-            List<ProtectedTextRange> protectedRanges = await ProtectedRangeService.GetProtectedRangesAsync(
-                doc,
-                rawText,
-                cancellationToken);
+            List<ProtectedTextRange> protectedRanges = (features & SnapshotFeatures.ProtectedRanges) != 0
+                ? await ProtectedRangeService.GetProtectedRangesAsync(doc, rawText, cancellationToken, warnings)
+                : new List<ProtectedTextRange>();
             var protectedIndex = new ProtectedRangeIndex(protectedRanges);
 
-            string scannableText = await Task.Run(
-                () => ProtectedRangeService.MaskProtectedText(rawText, protectedRanges, contentStart),
+            List<SnapshotTextSpan> scannableRanges = await Task.Run(
+                () => BuildScannableRanges(rawText.Length, protectedRanges, contentStart),
                 cancellationToken);
 
             progress?.Report(30);
             await YieldToWordAsync(cancellationToken);
 
-            FormattingIndex italics = await BuildFormattingIndexAsync(
-                doc, contentStart, contentEnd, FormattingType.Italic, 30, 48, progress, cancellationToken);
-            FormattingIndex subscripts = await BuildFormattingIndexAsync(
-                doc, contentStart, contentEnd, FormattingType.Subscript, 48, 66, progress, cancellationToken);
-            FormattingIndex superscripts = await BuildFormattingIndexAsync(
-                doc, contentStart, contentEnd, FormattingType.Superscript, 66, 84, progress, cancellationToken);
-            FormattingIndex omaths = await BuildOMathIndexAsync(
-                doc, contentStart, progress, cancellationToken);
+            FormattingIndex italics = FormattingIndex.Empty;
+            FormattingIndex subscripts = FormattingIndex.Empty;
+            FormattingIndex superscripts = FormattingIndex.Empty;
+            FormattingIndex omaths = FormattingIndex.Empty;
+
+            int stageCount = 0;
+            if ((features & SnapshotFeatures.Italics) != 0) stageCount++;
+            if ((features & SnapshotFeatures.Subscripts) != 0) stageCount++;
+            if ((features & SnapshotFeatures.Superscripts) != 0) stageCount++;
+            if ((features & SnapshotFeatures.OMaths) != 0) stageCount++;
+            int stageIndex = 0;
+
+            if ((features & SnapshotFeatures.Italics) != 0)
+            {
+                int start = 30 + stageIndex * 69 / Math.Max(1, stageCount);
+                int end = 30 + (++stageIndex) * 69 / Math.Max(1, stageCount);
+                italics = await BuildFormattingIndexAsync(
+                    doc, contentStart, contentEnd, FormattingType.Italic, start, end, progress, cancellationToken, warnings);
+            }
+            if ((features & SnapshotFeatures.Subscripts) != 0)
+            {
+                int start = 30 + stageIndex * 69 / Math.Max(1, stageCount);
+                int end = 30 + (++stageIndex) * 69 / Math.Max(1, stageCount);
+                subscripts = await BuildFormattingIndexAsync(
+                    doc, contentStart, contentEnd, FormattingType.Subscript, start, end, progress, cancellationToken, warnings);
+            }
+            if ((features & SnapshotFeatures.Superscripts) != 0)
+            {
+                int start = 30 + stageIndex * 69 / Math.Max(1, stageCount);
+                int end = 30 + (++stageIndex) * 69 / Math.Max(1, stageCount);
+                superscripts = await BuildFormattingIndexAsync(
+                    doc, contentStart, contentEnd, FormattingType.Superscript, start, end, progress, cancellationToken, warnings);
+            }
+            if ((features & SnapshotFeatures.OMaths) != 0)
+            {
+                int start = 30 + stageIndex * 69 / Math.Max(1, stageCount);
+                int end = 30 + (++stageIndex) * 69 / Math.Max(1, stageCount);
+                omaths = await BuildOMathIndexAsync(
+                    doc, contentStart, start, end, progress, cancellationToken, warnings);
+            }
 
             progress?.Report(100);
             return new DocumentSnapshot
             {
                 ContentStart = contentStart,
                 ContentEnd = contentEnd,
+                Features = features,
+                IsComplete = warnings.Count == 0,
+                Warnings = warnings,
+                WasDocumentSaved = wasDocumentSaved,
+                SourceFileWriteTimeUtc = sourceFileWriteTimeUtc,
                 FullText = rawText,
-                ScannableText = scannableText,
                 Paragraphs = paragraphs,
+                ScannableRanges = scannableRanges,
                 ProtectedRanges = protectedIndex,
                 Italics = italics,
                 Subscripts = subscripts,
@@ -154,15 +153,12 @@ namespace Manuscript_guide.Services
                 {
                     int nextBreak = rawText.IndexOf('\r', start);
                     int end = nextBreak >= 0 ? nextBreak + 1 : rawText.Length;
-                    string paragraphText = rawText.Substring(start, end - start);
-                    
-                    if (paragraphText.Length > 0)
+                    if (end > start)
                     {
                         paragraphs.Add(new ParagraphRange
                         {
                             Start = start,
-                            End = start + paragraphText.Length,
-                            Text = paragraphText
+                            End = end
                         });
                     }
 
@@ -184,6 +180,40 @@ namespace Manuscript_guide.Services
             Superscript
         }
 
+        private static List<SnapshotTextSpan> BuildScannableRanges(
+            int textLength,
+            List<ProtectedTextRange> protectedRanges,
+            int contentStart)
+        {
+            var spans = new List<SnapshotTextSpan>();
+            if (textLength <= 0)
+            {
+                return spans;
+            }
+
+            int cursor = 0;
+            if (protectedRanges != null)
+            {
+                foreach (ProtectedTextRange range in protectedRanges)
+                {
+                    int start = Math.Max(0, Math.Min(textLength, range.Start - contentStart));
+                    int end = Math.Max(start, Math.Min(textLength, range.End - contentStart));
+                    if (cursor < start)
+                    {
+                        spans.Add(new SnapshotTextSpan { Start = cursor, End = start });
+                    }
+                    cursor = Math.Max(cursor, end);
+                }
+            }
+
+            if (cursor < textLength)
+            {
+                spans.Add(new SnapshotTextSpan { Start = cursor, End = textLength });
+            }
+
+            return spans;
+        }
+
         private static async Task<FormattingIndex> BuildFormattingIndexAsync(
             Document doc,
             int contentStart,
@@ -192,7 +222,8 @@ namespace Manuscript_guide.Services
             int progressStart,
             int progressEnd,
             IProgress<int> progress,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            ICollection<string> warnings)
         {
             var index = new FormattingIndex();
             if (doc == null || contentEnd <= contentStart)
@@ -273,6 +304,7 @@ namespace Manuscript_guide.Services
             catch (Exception ex)
             {
                 Debug.WriteLine($"Failed to build formatting index for {type}: " + ex.Message);
+                warnings?.Add($"{type} 格式索引未完整建立：{ex.Message}");
             }
 
             index.SortAndMerge();
@@ -320,8 +352,11 @@ namespace Manuscript_guide.Services
         private static async Task<FormattingIndex> BuildOMathIndexAsync(
             Document doc,
             int contentStart,
+            int progressStart,
+            int progressEnd,
             IProgress<int> progress,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            ICollection<string> warnings)
         {
             var index = new FormattingIndex();
             try
@@ -334,7 +369,7 @@ namespace Manuscript_guide.Services
                     index.AddRange(omath.Range.Start - contentStart, omath.Range.End - contentStart);
                     if ((i & 63) == 0)
                     {
-                        progress?.Report(84 + i * 15 / Math.Max(1, count));
+                        progress?.Report(progressStart + i * (progressEnd - progressStart) / Math.Max(1, count));
                         await YieldToWordAsync(cancellationToken);
                     }
                 }
@@ -346,10 +381,11 @@ namespace Manuscript_guide.Services
             catch (Exception ex)
             {
                 Debug.WriteLine("Failed to build OMath index: " + ex.Message);
+                warnings?.Add("Word 公式索引未完整建立：" + ex.Message);
             }
 
             index.SortAndMerge();
-            progress?.Report(99);
+            progress?.Report(progressEnd);
             return index;
         }
 

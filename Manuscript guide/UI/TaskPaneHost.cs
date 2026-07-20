@@ -9,6 +9,8 @@ namespace Manuscript_guide.UI
         private ElementHost elementHost;
         private TaskPaneWPFControl wpfControl;
 
+        public TaskPaneWPFControl WpfControl => wpfControl;
+
         public TaskPaneHost()
         {
             InitializeComponent();
@@ -40,6 +42,16 @@ namespace Manuscript_guide.UI
             this.Size = new System.Drawing.Size(480, 700);
             
             this.ResumeLayout(false);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                wpfControl?.Shutdown();
+                elementHost?.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

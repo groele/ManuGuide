@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,30 +17,72 @@ namespace Manuscript_guide.Services
             Document doc,
             string moduleType,
             IProgress<int> progress,
+            IProgress<IReadOnlyList<IssueItem>> issueProgress,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            PluginSettings settingsSnapshot = SettingsManager.CreateReadSnapshot();
+            string settingsHash = DocumentStateManager.ComputeSettingsHash(settingsSnapshot);
 
-            // Build cooperatively on the Word STA thread. Progress<T> keeps UI
-            // updates asynchronous and avoids blocking worker threads.
-            progress?.Report(5);
-            var snapshotWatch = Stopwatch.StartNew();
-            var snapshotProgress = new Progress<int>(value =>
-                progress?.Report(5 + value * 30 / 100));
-            DocumentSnapshot snapshot = await DocumentSnapshotBuilder.BuildAsync(
-                doc,
-                snapshotProgress,
-                cancellationToken);
-            snapshotWatch.Stop();
-            progress?.Report(36);
-
-            var scanWatch = Stopwatch.StartNew();
-            List<IssueItem> issues = await Task.Run(() =>
+            using (SettingsManager.UseReadSnapshot(settingsSnapshot))
             {
-                var allIssues = new List<IssueItem>();
+                // Build cooperatively on the Word STA thread. Progress<T> keeps UI
+                // updates asynchronous and avoids blocking worker threads.
+                progress?.Report(5);
+                var snapshotWatch = Stopwatch.StartNew();
+                var snapshotProgress = new Progress<int>(value =>
+                    progress?.Report(5 + value * 30 / 100));
+                SnapshotFeatures requiredFeatures = DiagnosticModuleRegistry.GetRequiredSnapshotFeatures(moduleType);
+                bool usedSnapshotCache = DocumentStateManager.TryGetReusableSnapshot(
+                    doc,
+                    requiredFeatures,
+                    settingsHash,
+                    out DocumentSnapshot snapshot);
+                if (!usedSnapshotCache)
+                {
+                    snapshot = await DocumentSnapshotBuilder.BuildAsync(
+                        doc,
+                        requiredFeatures,
+                        snapshotProgress,
+                        cancellationToken);
+                    DocumentStateManager.StoreSnapshot(doc, snapshot, settingsHash);
+                }
+                else
+                {
+                    progress?.Report(35);
+                }
+                snapshotWatch.Stop();
+                progress?.Report(36);
+
+                if (snapshot.IsComplete && DocumentStateManager.TryGetCachedIssues(
+                    doc,
+                    moduleType,
+                    snapshot,
+                    settingsHash,
+                    out List<IssueItem> cachedIssues))
+                {
+                    progress?.Report(100);
+                    return new ScanResult
+                    {
+                        Snapshot = snapshot,
+                        Issues = cachedIssues,
+                        IsComplete = true,
+                        UsedSnapshotCache = true,
+                        UsedResultCache = true,
+                        SnapshotDuration = snapshotWatch.Elapsed,
+                        ScanDuration = TimeSpan.Zero
+                    };
+                }
+
+                var failedModules = new ConcurrentBag<string>();
+                int suppressedIssueCount = 0;
+                var scanWatch = Stopwatch.StartNew();
+                List<IssueItem> issues = await Task.Run(() =>
+                {
+                    var allIssues = new List<IssueItem>();
 
                 // Set up the scan context using the snapshot
-                using (DocumentScanContext.Begin(doc, snapshot))
+                using (DocumentScanContext scanContext = DocumentScanContext.Begin(doc, snapshot))
                 {
                     progress?.Report(40);
 
@@ -90,6 +133,7 @@ namespace Manuscript_guide.Services
                             if (scannerIssues != null && scannerIssues.Count > 0)
                             {
                                 var enriched = IssueMetadataService.EnrichAll(scannerIssues);
+                                issueProgress?.Report(enriched);
                                 lock (issuesLock)
                                 {
                                     allIssues.AddRange(enriched);
@@ -100,30 +144,53 @@ namespace Manuscript_guide.Services
                         {
                             throw;
                         }
-                        catch (Exception ex)
-                        {
-                            System.Diagnostics.Debug.WriteLine($"Error scanning with {scanner.ModuleType}: " + ex.Message);
-                        }
+                            catch (Exception ex)
+                            {
+                                failedModules.Add(scanner.ModuleType);
+                                System.Diagnostics.Debug.WriteLine($"Error scanning with {scanner.ModuleType}: " + ex.Message);
+                            }
 
                         int currentCompleted = System.Threading.Interlocked.Increment(ref completed);
                         int progressValue = 40 + (currentCompleted * 50 / scannersToRun.Count);
                         progress?.Report(progressValue);
                     });
+                    suppressedIssueCount = scanContext.SuppressedIssueCount;
                 }
 
-                progress?.Report(94);
-                return ReduceIssues(allIssues);
-            }, cancellationToken);
+                    progress?.Report(94);
+                    return ReduceIssues(allIssues);
+                }, cancellationToken);
 
-            scanWatch.Stop();
-            progress?.Report(100);
-            return new ScanResult
-            {
-                Snapshot = snapshot,
-                Issues = issues,
-                SnapshotDuration = snapshotWatch.Elapsed,
-                ScanDuration = scanWatch.Elapsed
-            };
+                scanWatch.Stop();
+                progress?.Report(100);
+                var failures = new List<string>(failedModules);
+                failures.Sort(StringComparer.Ordinal);
+                var warnings = new List<string>(snapshot.Warnings);
+                bool snapshotCurrent = DocumentStateManager.IsSnapshotCurrent(doc, snapshot, out string snapshotReason);
+                if (!snapshotCurrent)
+                {
+                    warnings.Add(snapshotReason + "；本次结果已标记为过期，请重新扫描。");
+                    DocumentStateManager.InvalidateDocument(doc);
+                }
+                bool isComplete = failures.Count == 0 && snapshot.IsComplete && snapshotCurrent;
+                if (isComplete && suppressedIssueCount == 0)
+                {
+                    DocumentStateManager.StoreIssues(doc, moduleType, snapshot, settingsHash, issues);
+                }
+                return new ScanResult
+                {
+                    Snapshot = snapshot,
+                    Issues = issues,
+                    FailedModules = failures,
+                    Warnings = warnings,
+                    IsComplete = isComplete,
+                    UsedSnapshotCache = usedSnapshotCache,
+                    WasTruncated = suppressedIssueCount > 0,
+                    SuppressedIssueCount = suppressedIssueCount,
+                    SnapshotDuration = snapshotWatch.Elapsed,
+                    ScanDuration = scanWatch.Elapsed
+                };
+            }
         }
 
         private static List<IssueItem> ReduceIssues(List<IssueItem> issues)
@@ -139,21 +206,9 @@ namespace Manuscript_guide.Services
                 return string.Compare(left.RuleId, right.RuleId, StringComparison.Ordinal);
             });
 
-            var reduced = new List<IssueItem>(issues.Count);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (IssueItem issue in issues)
-            {
-                string key = (issue.Type ?? string.Empty) + "|" +
-                             (issue.RuleId ?? issue.Subtype ?? string.Empty) + "|" +
-                             issue.Start + "|" + issue.End + "|" +
-                             (issue.RecommendFix ?? string.Empty);
-                if (seen.Add(key))
-                {
-                    reduced.Add(issue);
-                }
-            }
-
-            return reduced;
+            // Duplicates are rejected by DocumentScanContext before IssueItem
+            // allocation, so the bounded list only needs a stable display sort.
+            return issues;
         }
     }
 }

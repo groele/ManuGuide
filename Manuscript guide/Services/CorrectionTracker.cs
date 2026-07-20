@@ -18,7 +18,8 @@ namespace Manuscript_guide.Services
 
     public class CorrectionTracker
     {
-        private readonly Dictionary<string, IssueBackup> _backups = new Dictionary<string, IssueBackup>();
+        private readonly Dictionary<string, Dictionary<string, IssueBackup>> backupsByDocument =
+            new Dictionary<string, Dictionary<string, IssueBackup>>(StringComparer.OrdinalIgnoreCase);
         private static readonly object _lock = new object();
         private static CorrectionTracker _instance = null;
 
@@ -40,9 +41,19 @@ namespace Manuscript_guide.Services
         private CorrectionTracker() { }
 
         // Clears all in-memory backups
-        public void Clear()
+        public void Clear(Document doc)
         {
-            _backups.Clear();
+            if (doc == null)
+            {
+                return;
+            }
+
+            backupsByDocument.Remove(DocumentStateManager.GetDocumentIdentity(doc));
+        }
+
+        public void ClearAll()
+        {
+            backupsByDocument.Clear();
         }
 
         // Creates a native bookmark for an issue range
@@ -157,7 +168,7 @@ namespace Manuscript_guide.Services
                     IsSuperscript = range.Font.Superscript,
                     IsItalic = range.Font.Italic
                 };
-                _backups[issueId] = backup;
+                GetBackups(doc, true)[issueId] = backup;
 
                 // Formatting-only corrections (notably native subscripts) must
                 // not rewrite identical text: Word may delete the bookmark even
@@ -202,8 +213,9 @@ namespace Manuscript_guide.Services
         // Reverts a previous correction
         public bool ExecuteUndo(Document doc, string issueId, string moduleType)
         {
-            if (!_backups.ContainsKey(issueId)) return false;
-            var backup = _backups[issueId];
+            Dictionary<string, IssueBackup> backups = GetBackups(doc, false);
+            if (backups == null || !backups.ContainsKey(issueId)) return false;
+            var backup = backups[issueId];
 
             if (!doc.Bookmarks.Exists(backup.BookmarkName)) return false;
 
@@ -231,7 +243,7 @@ namespace Manuscript_guide.Services
                 ShadingManager.ApplyActiveShading(revertedRange, moduleType);
 
                 // Clean up backup entry
-                _backups.Remove(issueId);
+                backups.Remove(issueId);
                 return true;
             }
             catch
@@ -241,9 +253,27 @@ namespace Manuscript_guide.Services
         }
 
         // Checks if an issue has a backup (can be undone)
-        public bool CanUndo(string issueId)
+        public bool CanUndo(Document doc, string issueId)
         {
-            return _backups.ContainsKey(issueId);
+            Dictionary<string, IssueBackup> backups = GetBackups(doc, false);
+            return backups != null && backups.ContainsKey(issueId);
+        }
+
+        private Dictionary<string, IssueBackup> GetBackups(Document doc, bool create)
+        {
+            if (doc == null)
+            {
+                return null;
+            }
+
+            string key = DocumentStateManager.GetDocumentIdentity(doc);
+            if (!backupsByDocument.TryGetValue(key, out Dictionary<string, IssueBackup> backups) && create)
+            {
+                backups = new Dictionary<string, IssueBackup>(StringComparer.OrdinalIgnoreCase);
+                backupsByDocument[key] = backups;
+            }
+
+            return backups;
         }
     }
 }

@@ -18,6 +18,7 @@ namespace Manuscript_guide.Scanners
                 SettingKey = settingKey;
                 Subtype = subtype;
                 Pattern = pattern;
+                Regex = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
                 Replacement = replacement;
                 Description = description;
             }
@@ -25,6 +26,7 @@ namespace Manuscript_guide.Scanners
             public string SettingKey { get; private set; }
             public string Subtype { get; private set; }
             public string Pattern { get; private set; }
+            public Regex Regex { get; private set; }
             public string Replacement { get; private set; }
             public string Description { get; private set; }
         }
@@ -51,6 +53,10 @@ namespace Manuscript_guide.Scanners
                 "典型的中式伴随状语。在学术英语中，推荐使用“with increasing [variable]”或“as [variable] increases”等动态连贯表达。")
         };
 
+        private static readonly Regex DataPluralRegex = new Regex(
+            @"\b(data)\s+(is|has|was)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         public List<IssueItem> Scan(Document doc)
         {
             List<IssueItem> issues = new List<IssueItem>();
@@ -61,8 +67,7 @@ namespace Manuscript_guide.Scanners
             // Match "the data is" or "data is" (case insensitive)
             if (SettingsManager.IsRuleEnabled(ModuleType, "data_plural_agreement"))
             {
-                Regex dataIsRegex = new Regex(@"\b(data)\s+(is|has|was)\b", RegexOptions.IgnoreCase);
-                foreach (Match match in dataIsRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(DataPluralRegex, text))
                 {
                     string origText = match.Value;
                     string verb = match.Groups[2].Value.ToLower();
@@ -93,17 +98,16 @@ namespace Manuscript_guide.Scanners
             {
                 if (SettingsManager.IsRuleEnabled(ModuleType, rule.SettingKey))
                 {
-                    MatchWordyPhrase(text, rule.Pattern, rule.Replacement, rule.Subtype, rule.Description, doc, issues);
+                    MatchWordyPhrase(text, rule.Regex, rule.Replacement, rule.Subtype, rule.Description, doc, issues);
                 }
             }
 
             return issues;
         }
 
-        private void MatchWordyPhrase(string text, string pattern, string replacement, string subtype, string desc, Document doc, List<IssueItem> issues)
+        private void MatchWordyPhrase(string text, Regex regex, string replacement, string subtype, string desc, Document doc, List<IssueItem> issues)
         {
-            Regex r = new Regex(pattern, RegexOptions.IgnoreCase);
-            foreach (Match match in r.Matches(text))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(regex, text))
             {
                 string origText = match.Value;
                 IssueItem issue = IssueMatchFactory.Create(

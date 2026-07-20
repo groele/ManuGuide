@@ -16,10 +16,26 @@ namespace Manuscript_guide.Services
         public string Source { get; set; }
     }
 
+    public sealed class ProtectedMarkerRefreshResult
+    {
+        public int RemovedCount { get; set; }
+        public int AppliedCount { get; set; }
+        public int FailedCount { get; set; }
+        public int SuppressedCount { get; set; }
+    }
+
     public static class ProtectedRangeService
     {
         private static readonly object CacheLock = new object();
         private static readonly Dictionary<string, ProtectedRangeCache> Cache = new Dictionary<string, ProtectedRangeCache>();
+
+        public static void InvalidateCache()
+        {
+            lock (CacheLock)
+            {
+                Cache.Clear();
+            }
+        }
 
         private static readonly string[] CitationFieldMarkers =
         {
@@ -167,7 +183,8 @@ namespace Manuscript_guide.Services
             int fieldCount = SafeFieldCount(doc);
             int omathCount = SafeOMathCount(doc);
             int inlineShapeCount = SafeInlineShapeCount(doc);
-            int textHash = string.IsNullOrEmpty(documentText) ? 0 : documentText.GetHashCode();
+            ulong textFingerprint = ComputeTextFingerprint(documentText);
+            int protectionConfigHash = GetProtectionConfigHash();
 
             lock (CacheLock)
             {
@@ -178,7 +195,8 @@ namespace Manuscript_guide.Services
                         cached.FieldCount == fieldCount &&
                         cached.OMathCount == omathCount &&
                         cached.InlineShapeCount == inlineShapeCount &&
-                        cached.TextHash == textHash)
+                        cached.TextFingerprint == textFingerprint &&
+                        cached.ProtectionConfigHash == protectionConfigHash)
                     {
                         return cached.Ranges;
                     }
@@ -196,7 +214,8 @@ namespace Manuscript_guide.Services
                     FieldCount = fieldCount,
                     OMathCount = omathCount,
                     InlineShapeCount = inlineShapeCount,
-                    TextHash = textHash,
+                    TextFingerprint = textFingerprint,
+                    ProtectionConfigHash = protectionConfigHash,
                     Ranges = ranges
                 };
             }
@@ -212,7 +231,8 @@ namespace Manuscript_guide.Services
         public static async Task<List<ProtectedTextRange>> GetProtectedRangesAsync(
             Document doc,
             string documentText,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            ICollection<string> warnings = null)
         {
             if (doc == null)
             {
@@ -225,8 +245,9 @@ namespace Manuscript_guide.Services
             int fieldCount = SafeFieldCount(doc);
             int omathCount = SafeOMathCount(doc);
             int inlineShapeCount = SafeInlineShapeCount(doc);
-            int textHash = await Task.Run(
-                () => string.IsNullOrEmpty(documentText) ? 0 : documentText.GetHashCode(),
+            int protectionConfigHash = GetProtectionConfigHash();
+            ulong textFingerprint = await Task.Run(
+                () => ComputeTextFingerprint(documentText),
                 cancellationToken);
 
             lock (CacheLock)
@@ -236,7 +257,8 @@ namespace Manuscript_guide.Services
                     cached.FieldCount == fieldCount &&
                     cached.OMathCount == omathCount &&
                     cached.InlineShapeCount == inlineShapeCount &&
-                    cached.TextHash == textHash)
+                    cached.TextFingerprint == textFingerprint &&
+                    cached.ProtectionConfigHash == protectionConfigHash)
                 {
                     return cached.Ranges;
                 }
@@ -245,7 +267,8 @@ namespace Manuscript_guide.Services
             List<ProtectedTextRange> ranges = await BuildProtectedRangesAsync(
                 doc,
                 documentText,
-                cancellationToken);
+                cancellationToken,
+                warnings);
             MergeRanges(ranges);
 
             lock (CacheLock)
@@ -256,7 +279,8 @@ namespace Manuscript_guide.Services
                     FieldCount = fieldCount,
                     OMathCount = omathCount,
                     InlineShapeCount = inlineShapeCount,
-                    TextHash = textHash,
+                    TextFingerprint = textFingerprint,
+                    ProtectionConfigHash = protectionConfigHash,
                     Ranges = ranges
                 };
             }
@@ -285,7 +309,10 @@ namespace Manuscript_guide.Services
                 {
                     if (chars[i] != '\r' && chars[i] != '\n')
                     {
-                        chars[i] = ' ';
+                        // A non-whitespace sentinel preserves coordinates while
+                        // preventing regexes containing \s from bridging a
+                        // protected formula, citation, DOI or references block.
+                        chars[i] = '\u0001';
                     }
                 }
             }
@@ -293,38 +320,86 @@ namespace Manuscript_guide.Services
             return new string(chars);
         }
 
-        public static void RefreshProtectedMarkers(Document doc)
+        public static async Task<ProtectedMarkerRefreshResult> RefreshProtectedMarkersAsync(
+            Document doc,
+            IReadOnlyList<ProtectedTextRange> protectedRanges,
+            CancellationToken cancellationToken)
         {
+            var result = new ProtectedMarkerRefreshResult();
             if (doc == null)
             {
-                return;
+                return result;
             }
 
-            ShadingManager.ClearModuleShading(doc, "protected");
-            if (!ShouldMarkSkippedFormulaRegions())
+            string markerPrefix = CorrectionTracker.GetBookmarkPrefixForModule("protected");
+            for (int i = 1; i <= doc.Bookmarks.Count; i++)
             {
-                return;
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    if (doc.Bookmarks[i].Name.StartsWith(markerPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.RemovedCount++;
+                    }
+                }
+                catch
+                {
+                }
             }
 
-            List<ProtectedTextRange> ranges = DocumentScanContext.GetProtectedRanges(doc) ?? GetProtectedRanges(doc);
-            foreach (ProtectedTextRange protectedRange in ranges)
+            await ShadingManager.ClearModuleShadingAsync(doc, "protected", cancellationToken);
+            if (!ShouldMarkSkippedFormulaRegions() || protectedRanges == null)
             {
+                return result;
+            }
+
+            const int markerBudget = 500;
+            foreach (ProtectedTextRange protectedRange in protectedRanges)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!IsFormulaSource(protectedRange.Source))
                 {
+                    continue;
+                }
+
+                if (result.AppliedCount >= markerBudget)
+                {
+                    result.SuppressedCount++;
                     continue;
                 }
 
                 try
                 {
                     Range range = doc.Range(protectedRange.Start, protectedRange.End);
-                    string issueId = Guid.NewGuid().ToString();
-                    CorrectionTracker.Instance.CreateBookmark(doc, issueId, range, "protected", true);
-                    ShadingManager.ApplyActiveShading(range, "protected", true);
+                    string bookmark = CorrectionTracker.Instance.CreateBookmark(
+                        doc,
+                        Guid.NewGuid().ToString(),
+                        range,
+                        "protected",
+                        true);
+                    if (string.IsNullOrEmpty(bookmark))
+                    {
+                        result.FailedCount++;
+                    }
+                    else
+                    {
+                        ShadingManager.ApplyActiveShading(range, "protected", true);
+                        result.AppliedCount++;
+                    }
                 }
                 catch
                 {
+                    result.FailedCount++;
+                }
+
+                if (((result.AppliedCount + result.FailedCount) & 31) == 0)
+                {
+                    await Task.Yield();
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
+
+            return result;
         }
 
         private static List<ProtectedTextRange> BuildProtectedRanges(Document doc, string documentText)
@@ -351,7 +426,8 @@ namespace Manuscript_guide.Services
         private static async Task<List<ProtectedTextRange>> BuildProtectedRangesAsync(
             Document doc,
             string documentText,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            ICollection<string> warnings)
         {
             var ranges = new List<ProtectedTextRange>();
             bool protectReferences = IsReferenceProtectionEnabled();
@@ -399,8 +475,9 @@ namespace Manuscript_guide.Services
                 {
                     throw;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    warnings?.Add("字段保护区索引未完整建立：" + ex.Message);
                 }
             }
 
@@ -423,8 +500,9 @@ namespace Manuscript_guide.Services
                 {
                     throw;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    warnings?.Add("Word 公式保护区索引未完整建立：" + ex.Message);
                 }
 
                 try
@@ -449,8 +527,9 @@ namespace Manuscript_guide.Services
                 {
                     throw;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    warnings?.Add("MathType/内嵌对象保护区索引未完整建立：" + ex.Message);
                 }
 
                 try
@@ -463,6 +542,7 @@ namespace Manuscript_guide.Services
                 catch (RegexMatchTimeoutException)
                 {
                     System.Diagnostics.Debug.WriteLine("LaTeX protection scan timed out; native formula ranges remain protected.");
+                    warnings?.Add("LaTeX 保护区扫描超时，当前仅保留原生公式保护区。");
                 }
             }
 
@@ -481,6 +561,7 @@ namespace Manuscript_guide.Services
                 catch (RegexMatchTimeoutException)
                 {
                     System.Diagnostics.Debug.WriteLine("References heading scan timed out.");
+                    warnings?.Add("参考文献标题扫描超时，参考文献区可能未完整排除。");
                 }
             }
 
@@ -904,13 +985,44 @@ namespace Manuscript_guide.Services
             catch { return -1; }
         }
 
+        private static int GetProtectionConfigHash()
+        {
+            int hash = 17;
+            hash = hash * 31 + (IsReferenceProtectionEnabled() ? 1 : 0);
+            hash = hash * 31 + (IsFormulaProtectionEnabled() ? 1 : 0);
+            return hash;
+        }
+
+        private static ulong ComputeTextFingerprint(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return 0UL;
+            }
+
+            const ulong offsetBasis = 14695981039346656037UL;
+            const ulong prime = 1099511628211UL;
+            ulong hash = offsetBasis;
+            unchecked
+            {
+                for (int i = 0; i < text.Length; i++)
+                {
+                    hash ^= text[i];
+                    hash *= prime;
+                }
+            }
+
+            return hash;
+        }
+
         private sealed class ProtectedRangeCache
         {
             public int ContentEnd { get; set; }
             public int FieldCount { get; set; }
             public int OMathCount { get; set; }
             public int InlineShapeCount { get; set; }
-            public int TextHash { get; set; }
+            public ulong TextFingerprint { get; set; }
+            public int ProtectionConfigHash { get; set; }
             public List<ProtectedTextRange> Ranges { get; set; }
         }
     }

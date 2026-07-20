@@ -10,7 +10,8 @@ namespace Manuscript_guide.Services
         AlreadyCorrect,
         RuleFilter,
         InvalidRange,
-        BookmarkFailed
+        BookmarkFailed,
+        ResultBudget
     }
 
     public sealed class ScannerRuleStats
@@ -25,13 +26,14 @@ namespace Manuscript_guide.Services
         public int RuleFilterSkipCount { get; set; }
         public int InvalidRangeSkipCount { get; set; }
         public int BookmarkFailedSkipCount { get; set; }
+        public int ResultBudgetSkipCount { get; set; }
 
         public int SkippedCount
         {
             get
             {
                 return ProtectedSkipCount + RangeMismatchSkipCount + AlreadyCorrectSkipCount +
-                       RuleFilterSkipCount + InvalidRangeSkipCount + BookmarkFailedSkipCount;
+                       RuleFilterSkipCount + InvalidRangeSkipCount + BookmarkFailedSkipCount + ResultBudgetSkipCount;
             }
         }
     }
@@ -46,13 +48,14 @@ namespace Manuscript_guide.Services
         public int RuleFilterSkipCount { get; set; }
         public int InvalidRangeSkipCount { get; set; }
         public int BookmarkFailedSkipCount { get; set; }
+        public int ResultBudgetSkipCount { get; set; }
 
         public int SkippedCount
         {
             get
             {
                 return ProtectedSkipCount + RangeMismatchSkipCount + AlreadyCorrectSkipCount +
-                       RuleFilterSkipCount + InvalidRangeSkipCount + BookmarkFailedSkipCount;
+                       RuleFilterSkipCount + InvalidRangeSkipCount + BookmarkFailedSkipCount + ResultBudgetSkipCount;
             }
         }
 
@@ -85,6 +88,7 @@ namespace Manuscript_guide.Services
             if (RangeMismatchSkipCount > 0) details.Add("定位不一致 " + RangeMismatchSkipCount);
             if (InvalidRangeSkipCount > 0) details.Add("无效定位 " + InvalidRangeSkipCount);
             if (BookmarkFailedSkipCount > 0) details.Add("书签失败 " + BookmarkFailedSkipCount);
+            if (ResultBudgetSkipCount > 0) details.Add("超过展示预算 " + ResultBudgetSkipCount);
 
             if (details.Count > 0)
             {

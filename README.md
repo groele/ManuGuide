@@ -55,6 +55,7 @@ ManuGuide provides a controlled scanner-and-fix workflow inside Word.
 | Protected Ranges | Identifies equation and formula regions to avoid accidental corruption | 自动保护公式和行内公式区域 |
 | Task Pane UI | Shows issue cards, before/after suggestions, module stats, accept/ignore actions | 右侧任务栏展示问题卡、修改建议、模块统计和接受/忽略操作 |
 | Correction Tracker | Tracks applied fixes and supports undo | 记录已应用修复并支持撤销 |
+| Large-document engine | Uses capability-driven snapshots, protected-range partitioning, bounded results, cancellation, and progressive UI | 采用按需快照、保护区分段、有界结果、取消和渐进显示降低长文档卡顿 |
 
 ---
 
@@ -76,9 +77,13 @@ Word Document
     ↓
 Ribbon Command / Task Pane Trigger
     ↓
-Diagnostic Module Registry
+Single-operation Controller (latest request wins)
     ↓
-Specialized Scanner Modules
+Capability-driven Immutable Snapshot
+    ↓
+ProtectedRangeIndex + offset-only ScannableRanges
+    ↓
+Bounded Background Scanner Runtime
 ├── PunctuationScanner
 ├── CapitalizationScanner
 ├── DashSpacingScanner
@@ -89,7 +94,7 @@ Specialized Scanner Modules
     ↓
 IssueItem Model
     ↓
-WPF Task Pane Issue Cards
+Virtualized WPF Task Pane + progressive issue batches
     ↓
 Accept / Ignore / Fix All
     ↓
@@ -159,26 +164,36 @@ ManuGuide
 │   ├── 科技论文中常见写作语病与措辞规范.md
 │   ├── 科技论文中中英文标点与混排规范.md
 │   └── 科技论文中角标字符与排版上标下标的规范.md
-└── Manuscript guide/
+├── Manuscript guide/
     ├── ThisAddIn.cs
     ├── Ribbon1.cs
     ├── Models/
     ├── Scanners/
     ├── Services/
-    └── UI/
+    ├── UI/
+    ├── guideline.md
+    └── large_document_optimization_design.md
+└── Tests/
+    └── ManuscriptGuide.RegressionTests/
 ```
 
 ---
 
 ## 09. Roadmap
 
-- [ ] More robust long-document performance optimization
+- [x] Capability-driven snapshots and protected-range partition scanning
+- [x] Bounded result budgets, conservative document cache, cancellation, and progressive UI
+- [x] Release regression benchmark and real Word native-subscript cleanup test
+- [ ] Visible-range-first scanning for extremely large Word documents
+- [ ] Persistent marker ledger for crash recovery
 - [ ] Regex-driven custom rule extension layer
 - [ ] User-defined journal style profiles
 - [ ] Batch checking across multiple Word documents
 - [ ] Exportable diagnostic report
 - [ ] Safer auto-fix preview for complex ranges
 - [ ] Rule severity levels and per-project whitelist
+
+Large-document implementation details, measured benchmarks, known boundaries, and acceptance commands are documented in [`large_document_optimization_design.md`](Manuscript%20guide/large_document_optimization_design.md).
 
 ---
 

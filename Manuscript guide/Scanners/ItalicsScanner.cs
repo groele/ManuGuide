@@ -78,7 +78,7 @@ namespace Manuscript_guide.Scanners
             var context = DocumentScanContext.Current;
             var snapshot = context?.Snapshot;
 
-            foreach (Match match in regex.Matches(documentText))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(regex, documentText))
             {
                 int index = match.Index;
                 int length = match.Length;
@@ -185,7 +185,7 @@ namespace Manuscript_guide.Scanners
             var snapshot = context?.Snapshot;
 
             int count = 0;
-            foreach (Match match in SingleLetterTokenRegex.Matches(documentText))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(SingleLetterTokenRegex, documentText))
             {
                 string text = match.Groups[1].Value;
                 int tokenIndex = match.Groups[1].Index;

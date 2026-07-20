@@ -49,7 +49,7 @@ namespace Manuscript_guide.Scanners
                 return;
             }
 
-            foreach (Match match in regex.Matches(text))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(regex, text))
             {
                 ScannerIssueSpec spec = createSpec(new ScannerMatch(match));
                 if (spec == null)

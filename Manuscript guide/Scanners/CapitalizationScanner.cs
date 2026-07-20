@@ -10,6 +10,37 @@ namespace Manuscript_guide.Scanners
     public class CapitalizationScanner : ISpecializedScanner
     {
         public string ModuleType => "cap";
+        private const int MaxStoredPositionsPerVariant = 500;
+
+        private static readonly Regex DefinitionRegex = new Regex(
+            @"\b([a-zA-Z\s\-]{3,50}) \(([A-Z]{2,6})\)\b",
+            RegexOptions.Compiled);
+        private static readonly Regex AcronymRegex = new Regex(@"\b[A-Z]{2,6}\b", RegexOptions.Compiled);
+        private static readonly Regex SentenceStartRegex = new Regex(
+            @"(^|\r|\n|[.!?]\s+)([a-zA-Z]+)",
+            RegexOptions.Compiled);
+        private static readonly Regex WordRegex = new Regex(@"\b[a-zA-Z]{3,20}\b", RegexOptions.Compiled);
+        private static readonly Regex CrossRefRegex = new Regex(
+            @"\b(fig\.|figure|table|eq\.|equation|ref\.)(\s+)(\d+[A-Za-z]?|[A-Z])\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RomanNumeralRegex = new Regex(
+            @"^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex UnitTokenRegex = new Regex(
+            @"^(K|V|A|W|Hz|GHz|MHz|THz|eV|meV|keV|nm|um|cm|mm|Pa|GPa|MPa|mol|M)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex MaterialTokenRegex = new Regex(
+            @"^(MoS|WS|WSe|MoSe|hBN|SiO|AlO|TiO|ITO|FTO)\d*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex NonNameCharacterRegex = new Regex(
+            @"[^a-zA-Z\s\-]",
+            RegexOptions.Compiled);
+        private static readonly HashSet<string> CommonShortWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "THE", "AND", "FOR", "BUT", "NOT", "YES", "WHO", "YOU", "ITS", "HAS", "HAD", "WAS", "ARE",
+            "SI", "DOI", "URL", "PDF", "XML", "HTML", "CSV", "AFM", "SEM", "TEM", "XRD", "XPS",
+            "PL", "DFT", "DOS", "PDOS", "FET", "LED", "OLED", "TMD", "TMDC"
+        };
 
         public List<IssueItem> Scan(Document doc)
         {
@@ -26,7 +57,12 @@ namespace Manuscript_guide.Scanners
             // --- 1. Acronym First-Definition Analysis ---
             if (SettingsManager.IsRuleEnabled(ModuleType, "acronym_definition"))
             {
-                AnalyzeAbbreviationsFlow(doc, text, acronymWhitelist, issues);
+                AnalyzeAbbreviationsFlow(
+                    doc,
+                    text,
+                    acronymWhitelist,
+                    Math.Max(0, settings.MaxAcronymLagCharacters),
+                    issues);
             }
 
             // --- 2. Casing Consistency Analysis ---
@@ -59,7 +95,12 @@ namespace Manuscript_guide.Scanners
             return set;
         }
 
-        private void AnalyzeAbbreviationsFlow(Document doc, string text, HashSet<string> acronymWhitelist, List<IssueItem> issues)
+        private void AnalyzeAbbreviationsFlow(
+            Document doc,
+            string text,
+            HashSet<string> acronymWhitelist,
+            int maxDefinitionLagCharacters,
+            List<IssueItem> issues)
         {
             // Acronyms definitions: e.g. "photoluminescence (PL)" or "PL (photoluminescence)"
             Dictionary<string, int> definitionPositions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -67,8 +108,7 @@ namespace Manuscript_guide.Scanners
 
             // 1. Scan for definitions: Full name (Acronym)
             // Group 1: Full name, Group 2: Acronym
-            Regex defRegex = new Regex(@"\b([a-zA-Z\s\-]{3,50}) \(([A-Z]{2,6})\)\b");
-            foreach (Match match in defRegex.Matches(text))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(DefinitionRegex, text))
             {
                 string full = match.Groups[1].Value.Trim();
                 string acronym = match.Groups[2].Value;
@@ -92,21 +132,13 @@ namespace Manuscript_guide.Scanners
             }
 
             // 2. Scan all acronyms: \b[A-Z]{2,6}\b
-            Regex acronymRegex = new Regex(@"\b[A-Z]{2,6}\b");
-            HashSet<string> commonShortWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "THE", "AND", "FOR", "BUT", "NOT", "YES", "WHO", "YOU", "ITS", "HAS", "HAD", "WAS", "ARE",
-                "SI", "DOI", "URL", "PDF", "XML", "HTML", "CSV", "AFM", "SEM", "TEM", "XRD", "XPS",
-                "PL", "DFT", "DOS", "PDOS", "FET", "LED", "OLED", "TMD", "TMDC"
-            };
-
             // Keep track of the first usage of each acronym
             Dictionary<string, int> firstUsagePositions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             
-            foreach (Match match in acronymRegex.Matches(text))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(AcronymRegex, text))
             {
                 string acronym = match.Value;
-                if (commonShortWords.Contains(acronym) || acronymWhitelist.Contains(acronym)) continue;
+                if (CommonShortWords.Contains(acronym) || acronymWhitelist.Contains(acronym)) continue;
 
                 // Filter out standard Roman numerals (I, II, III, IV, VI, VII, VIII, IX, X, etc.)
                 if (IsRomanNumeral(acronym)) continue;
@@ -134,13 +166,14 @@ namespace Manuscript_guide.Scanners
                 {
                     int defIndex = definitionPositions[acronym];
                     // Check if definition is lagging significantly (e.g. acronym used before definition, or defined >1000 chars late)
-                    if (firstUseIndex < defIndex)
+                    int definitionLag = defIndex - firstUseIndex;
+                    if (definitionLag > maxDefinitionLagCharacters)
                     {
                         // Definition lag! Acronym used before the definition
                         string fullDefText = definitionTexts[acronym];
 
                         AddIssue(doc, text, issues, "DefinitionLag", firstUseIndex, acronym.Length, acronym, $"{fullDefText} ({acronym})",
-                            $"缩写词 '{acronym}' 出现滞后定义。在第 {firstUseIndex} 字符处首次使用，但全称定义 '{fullDefText}' 却延迟在第 {defIndex} 字符处才给出。建议将全称定义迁移至首次出现处。");
+                            $"缩写词 '{acronym}' 出现滞后定义。在第 {firstUseIndex} 字符处首次使用，全称定义 '{fullDefText}' 位于第 {defIndex} 字符处，滞后 {definitionLag} 个字符，超过当前允许的 {maxDefinitionLagCharacters} 个字符。建议将全称定义迁移至首次出现处。");
                     }
                 }
             }
@@ -150,9 +183,8 @@ namespace Manuscript_guide.Scanners
         {
             // Sentence and paragraph start check
             // We find paragraph starts and sentence starts.
-            Regex sentenceStartRegex = new Regex(@"(^|\r|\n|[.!?]\s+)([a-zA-Z]+)");
             HashSet<int> sentenceStartIndices = new HashSet<int>();
-            foreach (Match match in sentenceStartRegex.Matches(text))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(SentenceStartRegex, text))
             {
                 Group wordGroup = match.Groups[2];
                 sentenceStartIndices.Add(wordGroup.Index);
@@ -160,10 +192,10 @@ namespace Manuscript_guide.Scanners
 
             // Word frequency maps
             // LowercaseKey -> Dictionary of Spelling -> List of Indices
-            var casingMap = new Dictionary<string, Dictionary<string, List<int>>>(StringComparer.OrdinalIgnoreCase);
+            var casingMap = new Dictionary<string, Dictionary<string, CasingVariantStats>>(StringComparer.OrdinalIgnoreCase);
 
-            Regex wordRegex = new Regex(@"\b[a-zA-Z]{3,20}\b");
-            foreach (Match match in wordRegex.Matches(text))
+            bool lockPhysicalVariables = SettingsManager.IsRuleEnabled(ModuleType, "physical_variable_casing_lock");
+            foreach (Match match in DocumentScanContext.EnumerateMatches(WordRegex, text))
             {
                 string word = match.Value;
 
@@ -174,21 +206,26 @@ namespace Manuscript_guide.Scanners
                 if (casingWhitelist.Contains(word)) continue;
 
                 // Skip if variable lock is active and the word is in the locked physical variables/units set
-                if (SettingsManager.IsRuleEnabled(ModuleType, "physical_variable_casing_lock") && LockedVariables.Contains(word)) continue;
+                if (lockPhysicalVariables && LockedVariables.Contains(word)) continue;
 
-                string lower = word.ToLower();
+                string lower = word.ToLowerInvariant();
 
                 if (!casingMap.ContainsKey(lower))
                 {
-                    casingMap[lower] = new Dictionary<string, List<int>>();
+                    casingMap[lower] = new Dictionary<string, CasingVariantStats>();
                 }
 
                 if (!casingMap[lower].ContainsKey(word))
                 {
-                    casingMap[lower][word] = new List<int>();
+                    casingMap[lower][word] = new CasingVariantStats();
                 }
 
-                casingMap[lower][word].Add(match.Index);
+                CasingVariantStats variant = casingMap[lower][word];
+                variant.Count++;
+                if (variant.Positions.Count < MaxStoredPositionsPerVariant)
+                {
+                    variant.Positions.Add(match.Index);
+                }
             }
 
             // Majority-decision check
@@ -204,7 +241,7 @@ namespace Manuscript_guide.Scanners
 
                     foreach (var varKvp in variants)
                     {
-                        int c = varKvp.Value.Count;
+                            int c = varKvp.Value.Count;
                         totalCount += c;
                         if (c > maxCount)
                         {
@@ -223,7 +260,7 @@ namespace Manuscript_guide.Scanners
                             if (spelling == majorityVariant) continue;
 
                             // All minority occurrences are flagged as inconsistent
-                            foreach (int charIndex in varKvp.Value)
+                            foreach (int charIndex in varKvp.Value.Positions)
                             {
                                 AddIssue(doc, text, issues, "CasingInconsistency", charIndex, spelling.Length, spelling, majorityVariant,
                                     $"大小写全局不一致。全篇主要使用 '{majorityVariant}' （{maxCount}次，占比 {ratio:F1}%），而此处拼写为 '{spelling}'。");
@@ -236,7 +273,7 @@ namespace Manuscript_guide.Scanners
 
         private bool IsLikelyAcronymDefinition(string fullName, string acronym)
         {
-            string cleanFull = Regex.Replace(fullName, @"[^a-zA-Z\s\-]", "");
+            string cleanFull = NonNameCharacterRegex.Replace(fullName, "");
             string[] words = cleanFull.Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries);
 
             if (words.Length < acronym.Length) return false;
@@ -258,7 +295,7 @@ namespace Manuscript_guide.Scanners
 
         private bool IsRomanNumeral(string text)
         {
-            return Regex.IsMatch(text, @"^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV)$", RegexOptions.IgnoreCase);
+            return RomanNumeralRegex.IsMatch(text);
         }
 
         private bool LooksLikeMaterialOrUnitToken(string text)
@@ -268,12 +305,12 @@ namespace Manuscript_guide.Scanners
                 return false;
             }
 
-            if (Regex.IsMatch(text, @"^(K|V|A|W|Hz|GHz|MHz|THz|eV|meV|keV|nm|um|cm|mm|Pa|GPa|MPa|mol|M)$", RegexOptions.IgnoreCase))
+            if (UnitTokenRegex.IsMatch(text))
             {
                 return true;
             }
 
-            return Regex.IsMatch(text, @"^(MoS|WS|WSe|MoSe|hBN|SiO|AlO|TiO|ITO|FTO)\d*$", RegexOptions.IgnoreCase);
+            return MaterialTokenRegex.IsMatch(text);
         }
 
         private static readonly HashSet<string> LockedVariables = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -285,8 +322,7 @@ namespace Manuscript_guide.Scanners
         private void AnalyzeCrossRefCapitalizationFlow(Document doc, string text, List<IssueItem> issues)
         {
             // Match pattern like "figure 1", "fig. 2", "table 3", "eq 4", "equation 5", "ref 6", "reference 7", etc.
-            Regex crossRefRegex = new Regex(@"\b(fig\.|figure|table|eq\.|equation|ref\.)(\s+)(\d+[A-Za-z]?|[A-Z])\b", RegexOptions.IgnoreCase);
-            foreach (Match match in crossRefRegex.Matches(text))
+            foreach (Match match in DocumentScanContext.EnumerateMatches(CrossRefRegex, text))
             {
                 string word = match.Groups[1].Value;
                 string spacing = match.Groups[2].Value;
@@ -321,6 +357,12 @@ namespace Manuscript_guide.Scanners
             {
                 issues.Add(issue);
             }
+        }
+
+        private sealed class CasingVariantStats
+        {
+            public int Count { get; set; }
+            public List<int> Positions { get; } = new List<int>();
         }
     }
 }

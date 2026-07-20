@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Data;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Word = Microsoft.Office.Interop.Word;
@@ -22,15 +24,20 @@ namespace Manuscript_guide.UI
     {
         private string currentModuleType = "";
         private List<IssueItem> currentIssues = new List<IssueItem>();
+        private readonly List<IssueItem> progressiveIssues = new List<IssueItem>();
+        private long issueProgressGeneration;
         private RadioButton radUseNativeSubscript;
         private RadioButton radUseUnicodeSubscript;
         private readonly List<CheckBox> ruleCheckBoxes = new List<CheckBox>();
         private bool isLoadingSettings;
         private const int MaxKeywordWordMarkers = 500;
         private const int MaxKeywordTextMatches = 20000;
+        private readonly SemaphoreSlim operationGate = new SemaphoreSlim(1, 1);
+        private long latestOperationRequest;
         private CancellationTokenSource currentOperationCancellation;
         private DocumentSnapshot currentSnapshot;
         private Word.Document currentSnapshotDocument;
+        private ICollectionView currentIssueView;
 
         public TaskPaneWPFControl()
         {
@@ -46,6 +53,64 @@ namespace Manuscript_guide.UI
 
             // Load settings into UI on startup
             LoadSettingsToUI();
+        }
+
+        public void HandleActiveDocumentChanged(Word.Document doc)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (currentSnapshotDocument == null || IsSnapshotForDocument(doc))
+                {
+                    return;
+                }
+
+                currentOperationCancellation?.Cancel();
+                currentIssues.Clear();
+                ResetIssueProgress();
+                currentSnapshot = null;
+                currentSnapshotDocument = null;
+                itemsIssueList.ItemsSource = null;
+                txtErrCount.Text = "0";
+                txtFooterStatus.Text = "已切换文档；原扫描结果已从当前视图卸载。重新扫描时可安全复用有效缓存。";
+                ShowPanel("overview");
+            }));
+        }
+
+        public void HandleDocumentClosing(Word.Document doc)
+        {
+            DocumentStateManager.InvalidateDocument(doc);
+            CorrectionTracker.Instance.Clear(doc);
+            ProtectedRangeService.InvalidateCache();
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (currentSnapshotDocument != null && IsSnapshotForDocument(doc))
+                {
+                    currentOperationCancellation?.Cancel();
+                    currentIssues.Clear();
+                    ResetIssueProgress();
+                    currentSnapshot = null;
+                    currentSnapshotDocument = null;
+                    itemsIssueList.ItemsSource = null;
+                    txtErrCount.Text = "0";
+                    txtFooterStatus.Text = "文档已关闭，相关扫描缓存和撤销记录已释放。";
+                    ShowPanel("overview");
+                }
+            }));
+        }
+
+        public void Shutdown()
+        {
+            currentOperationCancellation?.Cancel();
+            EventBus.ScanTriggered -= OnScanTriggered;
+            EventBus.FullScanRequested -= OnFullScanRequested;
+            EventBus.FullFixRequested -= OnFullFixRequested;
+            EventBus.ClearHighlightsRequested -= OnClearHighlightsRequested;
+            EventBus.OpenSettingsRequested -= OnOpenSettingsRequested;
+            EventBus.SettingsChanged -= OnSettingsChanged;
+            currentIssues.Clear();
+            ResetIssueProgress();
+            currentSnapshot = null;
+            currentSnapshotDocument = null;
         }
 
         private void OnScanTriggered(string moduleType)
@@ -73,15 +138,18 @@ namespace Manuscript_guide.UI
         {
             this.Dispatcher.Invoke(async () =>
             {
-                CancellationTokenSource operation = BeginOperation();
+                CancellationTokenSource operation = null;
                 try
                 {
+                    operation = await BeginOperationAsync();
+                    ResetIssueProgress();
                     Word.Document doc = Globals.ThisAddIn.Application.ActiveDocument;
                     await ShadingManager.ClearPluginTracesAsync(
                         doc,
                         moduleType,
                         operation.Token,
                         recoverOrphanShading: true);
+                    DocumentStateManager.InvalidateDocument(doc);
 
                     if (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(moduleType, currentModuleType, StringComparison.OrdinalIgnoreCase))
@@ -152,7 +220,8 @@ namespace Manuscript_guide.UI
 
         private void OnSettingsChanged()
         {
-            ScanResultCache.Invalidate();
+            ProtectedRangeService.InvalidateCache();
+            DocumentStateManager.InvalidateAll();
             this.Dispatcher.Invoke(() =>
             {
                 if (!string.IsNullOrEmpty(currentModuleType) && currentModuleType != "keyword" && currentModuleType != "rules")
@@ -167,9 +236,11 @@ namespace Manuscript_guide.UI
             CancellationTokenSource operation = null;
             currentModuleType = moduleType;
             currentIssues.Clear();
+            long progressGeneration = ResetIssueProgress();
             currentSnapshot = null;
             currentSnapshotDocument = null;
             itemsIssueList.ItemsSource = null;
+            txtIssueFilter.Text = string.Empty;
             txtErrCount.Text = "0";
             emptyScanState.Visibility = Visibility.Collapsed;
 
@@ -190,11 +261,10 @@ namespace Manuscript_guide.UI
 
             if (doc == null) return;
 
-            operation = BeginOperation();
-            CancellationToken cancellationToken = operation.Token;
-
             try
             {
+                operation = await BeginOperationAsync();
+                CancellationToken cancellationToken = operation.Token;
                 // Clear only this module's old physical traces in cooperative batches.
                 await ShadingManager.ClearModuleShadingAsync(doc, moduleType, cancellationToken);
 
@@ -203,25 +273,45 @@ namespace Manuscript_guide.UI
                     progressAudit.Value = value;
                     if (value < 100)
                     {
-                        txtFooterStatus.Text = $"正在扫描正文... ({value}%)";
+                        txtFooterStatus.Text = $"{GetScanPhaseText(value, false)} ({value}%)";
                     }
                 });
+                var issueProgress = CreateIssueProgressReporter(progressGeneration);
                 ScanResult result = await ScannerOrchestrator.ScanAsync(
-                    doc, moduleType, progress, cancellationToken);
+                    doc, moduleType, progress, issueProgress, cancellationToken);
+                string markerStatus = await RefreshProtectedMarkersForScanAsync(
+                    doc, result, cancellationToken);
 
                 currentSnapshot = result.Snapshot;
                 currentSnapshotDocument = doc;
                 currentIssues = result.Issues;
 
-                itemsIssueList.ItemsSource = currentIssues;
+                BindIssueList();
                 txtErrCount.Text = currentIssues.Count.ToString();
                 emptyScanState.Visibility = currentIssues.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
                 progressAudit.Value = 100;
-                txtFooterStatus.Text = $"扫描完成，共发现 {currentIssues.Count} 处建议。结果采用虚拟标记；点击卡片即可定位。快照 {result.SnapshotDuration.TotalMilliseconds:F0} ms，规则 {result.ScanDuration.TotalMilliseconds:F0} ms。";
+                txtFooterStatus.Text = result.IsComplete
+                    ? $"扫描完成，共发现 {currentIssues.Count} 处建议。结果采用虚拟标记；点击卡片即可定位。快照 {result.SnapshotDuration.TotalMilliseconds:F0} ms，规则 {result.ScanDuration.TotalMilliseconds:F0} ms。"
+                    : $"扫描部分完成：{BuildIncompleteScanSummary(result)}。当前显示 {currentIssues.Count} 条可用结果，请勿视为完整审查。";
+                if (result.WasTruncated)
+                {
+                    txtFooterStatus.Text += $" 已达到结果预算，另有 {result.SuppressedIssueCount} 个候选未生成卡片；请按规则筛选或分模块处理。";
+                }
+                else if (result.UsedResultCache)
+                {
+                    txtFooterStatus.Text += " 文档与规则未变化，已复用完整扫描缓存。";
+                }
+                else if (result.UsedSnapshotCache)
+                {
+                    txtFooterStatus.Text += " 已复用未变化文档的格式快照。";
+                }
+                txtFooterStatus.Text += markerStatus;
 
                 PopulateModuleConfigPanel(moduleType);
-                ShowToast($"“{DiagnosticModuleRegistry.GetDisplayName(moduleType)}”扫描完成！");
+                ShowToast(result.IsComplete
+                    ? $"“{DiagnosticModuleRegistry.GetDisplayName(moduleType)}”扫描完成！"
+                    : "扫描仅部分完成，请查看底部状态。");
             }
             catch (OperationCanceledException)
             {
@@ -243,9 +333,11 @@ namespace Manuscript_guide.UI
             CancellationTokenSource operation = null;
             currentModuleType = "all";
             currentIssues.Clear();
+            long progressGeneration = ResetIssueProgress();
             currentSnapshot = null;
             currentSnapshotDocument = null;
             itemsIssueList.ItemsSource = null;
+            txtIssueFilter.Text = string.Empty;
             txtErrCount.Text = "0";
             emptyScanState.Visibility = Visibility.Collapsed;
 
@@ -266,11 +358,10 @@ namespace Manuscript_guide.UI
 
             if (doc == null) return false;
 
-            operation = BeginOperation();
-            CancellationToken cancellationToken = operation.Token;
-
             try
             {
+                operation = await BeginOperationAsync();
+                CancellationToken cancellationToken = operation.Token;
                 // One pass for every diagnostic marker, instead of seven full
                 // bookmark enumerations (one per module).
                 await ShadingManager.ClearPluginTracesAsync(doc, "all", cancellationToken);
@@ -280,25 +371,45 @@ namespace Manuscript_guide.UI
                     progressAudit.Value = value;
                     if (value < 100)
                     {
-                        txtFooterStatus.Text = $"正在进行一键检测... ({value}%)";
+                        txtFooterStatus.Text = $"{GetScanPhaseText(value, true)} ({value}%)";
                     }
                 });
+                var issueProgress = CreateIssueProgressReporter(progressGeneration);
                 ScanResult result = await ScannerOrchestrator.ScanAsync(
-                    doc, "all", progress, cancellationToken);
+                    doc, "all", progress, issueProgress, cancellationToken);
+                string markerStatus = await RefreshProtectedMarkersForScanAsync(
+                    doc, result, cancellationToken);
 
                 currentSnapshot = result.Snapshot;
                 currentSnapshotDocument = doc;
                 currentIssues = result.Issues;
 
-                itemsIssueList.ItemsSource = currentIssues;
+                BindIssueList();
                 txtErrCount.Text = currentIssues.Count.ToString();
                 emptyScanState.Visibility = currentIssues.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
                 progressAudit.Value = 100;
-                txtFooterStatus.Text = $"一键检测完成，共发现 {currentIssues.Count} 处建议。结果采用虚拟标记；点击卡片即可定位。快照 {result.SnapshotDuration.TotalMilliseconds:F0} ms，规则 {result.ScanDuration.TotalMilliseconds:F0} ms。";
+                txtFooterStatus.Text = result.IsComplete
+                    ? $"一键检测完成，共发现 {currentIssues.Count} 处建议。结果采用虚拟标记；点击卡片即可定位。快照 {result.SnapshotDuration.TotalMilliseconds:F0} ms，规则 {result.ScanDuration.TotalMilliseconds:F0} ms。"
+                    : $"一键检测部分完成：{BuildIncompleteScanSummary(result)}。已显示 {currentIssues.Count} 条可用结果，自动全量修复已停止。";
+                if (result.WasTruncated)
+                {
+                    txtFooterStatus.Text += $" 已达到结果预算，另有 {result.SuppressedIssueCount} 个候选未展开；自动全量修复已停止，避免只修复部分结果却误报完成。";
+                }
+                else if (result.UsedResultCache)
+                {
+                    txtFooterStatus.Text += " 文档与规则未变化，已复用完整扫描缓存。";
+                }
+                else if (result.UsedSnapshotCache)
+                {
+                    txtFooterStatus.Text += " 已复用未变化文档的格式快照。";
+                }
+                txtFooterStatus.Text += markerStatus;
                 PopulateModuleConfigPanel("all");
-                ShowToast($"一键检测完成，共发现 {currentIssues.Count} 处建议！");
-                return true;
+                ShowToast(result.IsComplete
+                    ? $"一键检测完成，共发现 {currentIssues.Count} 处建议！"
+                    : "一键检测部分失败，未启动自动全量修复。");
+                return result.IsComplete && !result.WasTruncated;
             }
             catch (OperationCanceledException)
             {
@@ -424,6 +535,20 @@ namespace Manuscript_guide.UI
 
             try
             {
+                if (currentSnapshot != null && IsSnapshotForDocument(doc) &&
+                    !DocumentStateManager.IsSnapshotCurrent(doc, currentSnapshot, out string snapshotReason))
+                {
+                    DocumentStateManager.InvalidateDocument(doc);
+                    currentSnapshot = null;
+                    currentSnapshotDocument = null;
+                    MessageBox.Show(
+                        "扫描后文档已经变化（" + snapshotReason + "），为避免修改错误位置，请重新扫描。",
+                        "需要重新扫描",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
+                }
+
                 if (!EnsureIssueBookmark(doc, issue))
                 {
                     MessageBox.Show("文档内容已发生变化，无法安全定位该问题，请重新扫描。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -440,6 +565,7 @@ namespace Manuscript_guide.UI
 
                 issue.IsFixed = true;
                 AdjustIssueOffsetsAfterMutation(issue, (issue.RecommendFix ?? string.Empty).Length - (issue.End - issue.Start));
+                DocumentStateManager.InvalidateDocument(doc);
                 currentSnapshot = null;
                 currentSnapshotDocument = null;
                 UpdatePendingCount();
@@ -469,7 +595,7 @@ namespace Manuscript_guide.UI
                 if (doc.Bookmarks.Exists(bookmarkName))
                 {
                     Word.Range r = doc.Bookmarks[bookmarkName].Range;
-                    r.Shading.BackgroundPatternColor = Word.WdColor.wdColorAutomatic;
+                    ShadingManager.ClearPluginRangeTrace(r);
                     doc.Bookmarks[bookmarkName].Delete();
                 }
             }
@@ -504,6 +630,7 @@ namespace Manuscript_guide.UI
                     }
 
                     UpdatePendingCount();
+                    DocumentStateManager.InvalidateDocument(doc);
                     ShowToast("成功撤销改写，底纹高亮已恢复。");
                 }
             }
@@ -529,18 +656,59 @@ namespace Manuscript_guide.UI
                 return;
             }
 
-            CancellationTokenSource operation = BeginOperation();
-            CancellationToken cancellationToken = operation.Token;
+            if (!DocumentStateManager.IsSnapshotCurrent(doc, currentSnapshot, out string snapshotReason))
+            {
+                DocumentStateManager.InvalidateDocument(doc);
+                currentSnapshot = null;
+                currentSnapshotDocument = null;
+                MessageBox.Show(
+                    "当前问题快照已经失效（" + snapshotReason + "），为避免错位修改，请重新扫描后再执行批量修复。",
+                    "需要重新扫描",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            CancellationTokenSource operation = null;
 
             try
             {
+                operation = await BeginOperationAsync();
+                CancellationToken cancellationToken = operation.Token;
+                string backupPath = null;
                 if (SettingsManager.IsRuleEnabled("global", "auto_backup_before_bulk_fix"))
                 {
-                    BackupDocument(doc);
+                    if (!TryBackupDocument(doc, out backupPath, out string backupError))
+                    {
+                        txtFooterStatus.Text = "批量修复已停止：无法建立可靠备份。";
+                        MessageBox.Show(
+                            "执行批量修复前无法建立可靠备份：" + backupError + "\n\n请先保存文档后重试。",
+                            "批量修复已停止",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                        return;
+                    }
+                }
+
+                // Saving before backup can update fields or document text.
+                // Revalidate after the backup boundary and before the first write.
+                if (!DocumentStateManager.IsSnapshotCurrent(doc, currentSnapshot, out string postBackupReason))
+                {
+                    DocumentStateManager.InvalidateDocument(doc);
+                    currentSnapshot = null;
+                    currentSnapshotDocument = null;
+                    MessageBox.Show(
+                        "建立备份后文档状态发生变化（" + postBackupReason + "），批量修复已停止，请重新扫描。",
+                        "需要重新扫描",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    return;
                 }
 
                 int fixedCount = 0;
-                var sortedIssues = MutationPlan.BuildDescending(currentIssues);
+                int failedCount = 0;
+                int skippedCount = 0;
+                var sortedIssues = MutationPlan.BuildDescending(currentIssues, out int overlapCount);
                 const int batchSize = 10;
                 using (DocumentScanContext.Begin(doc, currentSnapshot))
                 {
@@ -550,23 +718,47 @@ namespace Manuscript_guide.UI
                         int batchEnd = Math.Min(batchStart + batchSize, sortedIssues.Count);
                         RunWithWordUiPaused(() =>
                         {
-                            for (int i = batchStart; i < batchEnd; i++)
+                            bool undoRecordStarted = TryStartUndoRecord("Manuscript Guide 批量修复");
+                            try
                             {
-                                IssueItem issue = sortedIssues[i];
-                                if (issue.IsFixed || issue.IsIgnored || CorrectionTracker.Instance.CanUndo(issue.IssueId)) continue;
-
-                                try
+                                for (int i = batchStart; i < batchEnd; i++)
                                 {
-                                    if (!EnsureIssueBookmarkWithinCurrentContext(doc, issue)) continue;
-                                    Action<Word.Range> customFormatAction = CorrectionActionResolver.Resolve(issue, doc);
-                                    if (CorrectionTracker.Instance.ExecuteCorrection(doc, issue.IssueId, issue.Type, issue.RecommendFix, customFormatAction))
+                                    IssueItem issue = sortedIssues[i];
+                                    if (issue.IsFixed || issue.IsIgnored || CorrectionTracker.Instance.CanUndo(doc, issue.IssueId))
                                     {
-                                        issue.IsFixed = true;
-                                        fixedCount++;
+                                        skippedCount++;
+                                        continue;
+                                    }
+
+                                    try
+                                    {
+                                        if (!EnsureIssueBookmarkWithinCurrentContext(doc, issue))
+                                        {
+                                            skippedCount++;
+                                            continue;
+                                        }
+                                        Action<Word.Range> customFormatAction = CorrectionActionResolver.Resolve(issue, doc);
+                                        if (CorrectionTracker.Instance.ExecuteCorrection(doc, issue.IssueId, issue.Type, issue.RecommendFix, customFormatAction))
+                                        {
+                                            issue.IsFixed = true;
+                                            fixedCount++;
+                                        }
+                                        else
+                                        {
+                                            failedCount++;
+                                        }
+                                    }
+                                    catch
+                                    {
+                                        failedCount++;
                                     }
                                 }
-                                catch
+                            }
+                            finally
+                            {
+                                if (undoRecordStarted)
                                 {
+                                    EndUndoRecord();
                                 }
                             }
                         });
@@ -578,13 +770,19 @@ namespace Manuscript_guide.UI
 
                 currentSnapshot = null;
                 currentSnapshotDocument = null;
+                if (fixedCount > 0)
+                {
+                    DocumentStateManager.InvalidateDocument(doc);
+                }
                 UpdatePendingCount();
                 string scope = isFullFix ? "全部专项" : "本模块";
-                txtFooterStatus.Text = $"{scope}一键修复成功！共修复 {fixedCount} 处排版问题。底纹已转为淡色留痕。";
+                txtFooterStatus.Text = $"{scope}批量修复完成：成功 {fixedCount}，跳过 {skippedCount + overlapCount}（其中重叠冲突 {overlapCount}），失败 {failedCount}。" +
+                    (string.IsNullOrEmpty(backupPath) ? string.Empty : " 备份：" + backupPath);
                 ShowToast($"{scope}一键修复完成，共处理 {fixedCount} 处！");
             }
             catch (OperationCanceledException)
             {
+                DocumentStateManager.InvalidateDocument(doc);
                 currentSnapshot = null;
                 currentSnapshotDocument = null;
                 txtFooterStatus.Text = "批量修复已取消；已完成的批次保留，可通过各问题卡片撤销。";
@@ -609,21 +807,160 @@ namespace Manuscript_guide.UI
             txtErrCount.Text = pending.ToString();
         }
 
-        private void BackupDocument(Word.Document doc)
+        private bool TryBackupDocument(Word.Document doc, out string backupPath, out string error)
         {
+            backupPath = null;
+            error = null;
             try
             {
                 string path = doc.FullName;
-                if (File.Exists(path))
+                if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 {
-                    string dir = Path.GetDirectoryName(path);
-                    string name = Path.GetFileNameWithoutExtension(path);
-                    string ext = Path.GetExtension(path);
-                    string backupPath = Path.Combine(dir, $"{name}_backup_{DateTime.Now:yyyyMMddHHmmss}{ext}");
-                    File.Copy(path, backupPath, true);
+                    error = "当前文档尚未保存到磁盘。";
+                    return false;
                 }
+
+                if (!doc.Saved)
+                {
+                    doc.Save();
+                }
+
+                string dir = Path.GetDirectoryName(path);
+                string name = Path.GetFileNameWithoutExtension(path);
+                string ext = Path.GetExtension(path);
+                backupPath = Path.Combine(dir, $"{name}_backup_{DateTime.Now:yyyyMMddHHmmssfff}{ext}");
+                File.Copy(path, backupPath, false);
+                if (!File.Exists(backupPath) || new FileInfo(backupPath).Length == 0)
+                {
+                    error = "备份文件创建后未通过完整性检查。";
+                    backupPath = null;
+                    return false;
+                }
+
+                return true;
             }
-            catch (Exception) { }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                backupPath = null;
+                return false;
+            }
+        }
+
+        private IProgress<IReadOnlyList<IssueItem>> CreateIssueProgressReporter(long generation)
+        {
+            return new Progress<IReadOnlyList<IssueItem>>(batch =>
+            {
+                if (generation != Interlocked.Read(ref issueProgressGeneration))
+                {
+                    return;
+                }
+
+                if (batch == null || batch.Count == 0)
+                {
+                    return;
+                }
+
+                progressiveIssues.AddRange(batch);
+                BindIssueList(progressiveIssues);
+                txtErrCount.Text = progressiveIssues.Count.ToString();
+                emptyScanState.Visibility = Visibility.Collapsed;
+                txtFooterStatus.Text = $"正在扫描，已接收 {progressiveIssues.Count} 条阶段性结果；可先行浏览。";
+            });
+        }
+
+        private static async Task<string> RefreshProtectedMarkersForScanAsync(
+            Word.Document doc,
+            ScanResult result,
+            CancellationToken cancellationToken)
+        {
+            if (result == null || result.Snapshot == null)
+            {
+                return string.Empty;
+            }
+
+            ProtectedMarkerRefreshResult markers = await ProtectedRangeService.RefreshProtectedMarkersAsync(
+                doc,
+                result.Snapshot.ProtectedRanges.Ranges,
+                cancellationToken);
+            if (markers.RemovedCount == 0 && markers.AppliedCount == 0 &&
+                markers.FailedCount == 0 && markers.SuppressedCount == 0)
+            {
+                return string.Empty;
+            }
+
+            // Plugin-owned marker formatting dirties Word without changing text.
+            // Treat that state as the snapshot baseline and prevent cache reuse.
+            result.Snapshot.WasDocumentSaved = false;
+            DocumentStateManager.InvalidateDocument(doc);
+            string status = $" 已标记 {markers.AppliedCount} 个受保护公式区。";
+            if (markers.AppliedCount == 0 && markers.RemovedCount > 0)
+            {
+                status = $" 已清理 {markers.RemovedCount} 个过期保护区标记。";
+            }
+            if (markers.SuppressedCount > 0)
+            {
+                status += $" 另有 {markers.SuppressedCount} 个超出 500 个标记预算。";
+            }
+            if (markers.FailedCount > 0)
+            {
+                status += $" {markers.FailedCount} 个区域标记失败。";
+            }
+            return status;
+        }
+
+        private long ResetIssueProgress()
+        {
+            long generation = Interlocked.Increment(ref issueProgressGeneration);
+            progressiveIssues.Clear();
+            return generation;
+        }
+
+        private void BindIssueList()
+        {
+            BindIssueList(currentIssues);
+        }
+
+        private void BindIssueList(IEnumerable<IssueItem> source)
+        {
+            itemsIssueList.ItemsSource = source;
+            currentIssueView = CollectionViewSource.GetDefaultView(itemsIssueList.ItemsSource);
+            if (currentIssueView != null)
+            {
+                currentIssueView.Filter = IssueMatchesFilter;
+            }
+        }
+
+        private void IssueFilter_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            currentIssueView?.Refresh();
+        }
+
+        private bool IssueMatchesFilter(object value)
+        {
+            IssueItem issue = value as IssueItem;
+            if (issue == null || issue.IsIgnored)
+            {
+                return false;
+            }
+
+            string query = txtIssueFilter == null ? string.Empty : (txtIssueFilter.Text ?? string.Empty).Trim();
+            if (query.Length == 0)
+            {
+                return true;
+            }
+
+            return ContainsIgnoreCase(issue.OriginalText, query) ||
+                   ContainsIgnoreCase(issue.RecommendFix, query) ||
+                   ContainsIgnoreCase(issue.RuleTitle, query) ||
+                   ContainsIgnoreCase(issue.Desc, query) ||
+                   ContainsIgnoreCase(issue.Type, query);
+        }
+
+        private static bool ContainsIgnoreCase(string value, string query)
+        {
+            return !string.IsNullOrEmpty(value) &&
+                   value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         private void ToggleCardState(Button btn, bool isCorrected)
@@ -711,6 +1048,30 @@ namespace Manuscript_guide.UI
             {
                 ShowToast("原文定位已失效，请重新扫描。");
             }
+        }
+
+        private static string BuildIncompleteScanSummary(ScanResult result)
+        {
+            var parts = new List<string>();
+            if (result != null && result.FailedModules != null && result.FailedModules.Count > 0)
+            {
+                parts.Add(string.Join("、", result.FailedModules) + " 模块失败");
+            }
+            if (result != null && result.Warnings != null && result.Warnings.Count > 0)
+            {
+                parts.Add(string.Join("；", result.Warnings));
+            }
+
+            return parts.Count == 0 ? "存在未报告的扫描阶段错误" : string.Join("；", parts);
+        }
+
+        private static string GetScanPhaseText(int progress, bool fullScan)
+        {
+            if (progress < 12) return "正在读取正文";
+            if (progress < 20) return "正在识别引用、公式和保护区";
+            if (progress < 36) return "正在构建当前规则所需的格式索引";
+            if (progress < 92) return fullScan ? "正在并行执行各专项规则" : "正在后台执行专项规则";
+            return "正在去重、排序并整理结果";
         }
 
         private bool EnsureIssueBookmark(Word.Document doc, IssueItem issue)
@@ -841,7 +1202,7 @@ namespace Manuscript_guide.UI
             return null;
         }
 
-        private void StartKeywordSearch_Click(object sender, RoutedEventArgs e)
+        private async void StartKeywordSearch_Click(object sender, RoutedEventArgs e)
         {
             string keywords = txtKeywordInput.Text;
             if (string.IsNullOrEmpty(keywords))
@@ -872,216 +1233,154 @@ namespace Manuscript_guide.UI
 
             if (doc == null) return;
 
+            CancellationTokenSource operation = null;
             try
             {
-                RunWithWordUiPaused(() =>
-                {
-                    bool useLegacyWordFind = false;
-                    if (!useLegacyWordFind)
-                    {
-                        RunKeywordSearchOptimized(doc, keywords, caseSensitive, wholeWord, colorHex);
-                    }
-                    else
-                    {
-                        int count = 0;
-                    using (DocumentScanContext.Begin(doc))
-                    {
-                        ProtectedRangeService.RefreshProtectedMarkers(doc);
-
-                        ShadingManager.ClearModuleShading(doc, "keyword");
-
-                        string[] words = keywords.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-                        foreach (var rawWord in words)
-                        {
-                            string w = rawWord.Trim();
-                            if (string.IsNullOrEmpty(w)) continue;
-
-                            Word.Range range = doc.Content;
-                            Word.Find find = range.Find;
-                            find.ClearFormatting();
-                            find.Text = w;
-                            find.MatchCase = caseSensitive;
-                            find.MatchWholeWord = wholeWord;
-                            find.Forward = true;
-                            find.Wrap = Word.WdFindWrap.wdFindStop;
-
-                            while (find.Execute())
-                            {
-                                if (ProtectedRangeService.IsRangeProtected(range))
-                                {
-                                    int skipStart = range.End;
-                                    if (skipStart >= doc.Content.End)
-                                    {
-                                        break;
-                                    }
-
-                                    range.SetRange(skipStart, doc.Content.End);
-                                    find = range.Find;
-                                    find.ClearFormatting();
-                                    find.Text = w;
-                                    find.MatchCase = caseSensitive;
-                                    find.MatchWholeWord = wholeWord;
-                                    find.Forward = true;
-                                    find.Wrap = Word.WdFindWrap.wdFindStop;
-                                    continue;
-                                }
-
-                                string issueId = Guid.NewGuid().ToString();
-                                CorrectionTracker.Instance.CreateBookmark(doc, issueId, range, "keyword");
-                                ShadingManager.ApplyActiveShading(range, "keyword");
-                                count++;
-
-                                int nextStart = range.End;
-                                if (nextStart >= doc.Content.End)
-                                {
-                                    break;
-                                }
-
-                                range.SetRange(nextStart, doc.Content.End);
-                                find = range.Find;
-                                find.ClearFormatting();
-                                find.Text = w;
-                                find.MatchCase = caseSensitive;
-                                find.MatchWholeWord = wholeWord;
-                                find.Forward = true;
-                                find.Wrap = Word.WdFindWrap.wdFindStop;
-                            }
-                        }
-                    }
-
-                    boxSearchStats.Visibility = Visibility.Visible;
-                    txtSearchStatsResult.Text = $"共查找到并标记了 {count} 处匹配的关键词。";
-                    ShowToast($"查找标记完成，共找到 {count} 处！");
-                    }
-                });
+                operation = await BeginOperationAsync();
+                await RunKeywordSearchOptimizedAsync(
+                    doc,
+                    keywords,
+                    caseSensitive,
+                    wholeWord,
+                    operation.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                txtSearchStatsResult.Text = "关键词检索已取消；已经完成的标记予以保留。";
+                boxSearchStats.Visibility = Visibility.Visible;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("关键词查找标记发生错误：" + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-        }
-
-        private void RunKeywordSearchByTextIndex(Word.Document doc, string keywords, bool caseSensitive, bool wholeWord, string colorHex)
-        {
-            int count = 0;
-            Dictionary<string, int> foundByTerm = new Dictionary<string, int>(StringComparer.Ordinal);
-
-            using (DocumentScanContext.Begin(doc))
+            finally
             {
-                ProtectedRangeService.RefreshProtectedMarkers(doc);
-                ShadingManager.ClearModuleShading(doc, "keyword");
-
-                string searchableText = DocumentScanContext.GetText(doc);
-                string[] words = ParseKeywordTerms(keywords);
-                StringComparison comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-
-                foreach (string rawWord in words)
-                {
-                    string word = rawWord.Trim();
-                    if (string.IsNullOrEmpty(word))
-                    {
-                        continue;
-                    }
-
-                    int index = 0;
-                    while (index < searchableText.Length)
-                    {
-                        int matchIndex = searchableText.IndexOf(word, index, comparison);
-                        if (matchIndex < 0)
-                        {
-                            break;
-                        }
-
-                        int nextIndex = matchIndex + Math.Max(1, word.Length);
-                        if (wholeWord && !IsKeywordBoundaryMatch(searchableText, matchIndex, word.Length))
-                        {
-                            index = nextIndex;
-                            continue;
-                        }
-
-                        string matchedText = searchableText.Substring(matchIndex, word.Length);
-                        Word.Range range = DocumentScanContext.CreateRangeFromTextSpan(doc, matchIndex, word.Length, matchedText);
-                        if (range != null)
-                        {
-                            string issueId = Guid.NewGuid().ToString();
-                            CorrectionTracker.Instance.CreateBookmark(doc, issueId, range, "keyword");
-                            ShadingManager.ApplyActiveShading(range, "keyword");
-                            count++;
-
-                            if (!foundByTerm.ContainsKey(word))
-                            {
-                                foundByTerm[word] = 0;
-                            }
-                            foundByTerm[word]++;
-                        }
-
-                        index = nextIndex;
-                    }
-                }
+                EndOperation(operation);
             }
-
-            boxSearchStats.Visibility = Visibility.Visible;
-            txtSearchStatsResult.Text = BuildKeywordStatsText(count, foundByTerm);
-            ShowToast($"查找标记完成，共找到 {count} 处。");
         }
 
-        private void RunKeywordSearchOptimized(Word.Document doc, string keywords, bool caseSensitive, bool wholeWord, string colorHex)
+        private async Task RunKeywordSearchOptimizedAsync(
+            Word.Document doc,
+            string keywords,
+            bool caseSensitive,
+            bool wholeWord,
+            CancellationToken cancellationToken)
         {
-            int totalCount = 0;
-            int markedCount = 0;
-            Dictionary<string, int> foundByTerm = new Dictionary<string, int>(StringComparer.Ordinal);
+            cancellationToken.ThrowIfCancellationRequested();
+            txtSearchStatsResult.Text = "正在读取正文并构建保护区索引...";
+            boxSearchStats.Visibility = Visibility.Visible;
+            progressAudit.Value = 5;
 
-            using (DocumentScanContext.Begin(doc))
+            Word.Range content = doc.Content;
+            int contentStart = content.Start;
+            int contentEnd = content.End;
+            string rawText = content.Text ?? string.Empty;
+
+            List<ProtectedTextRange> protectedRanges = await ProtectedRangeService.GetProtectedRangesAsync(
+                doc,
+                rawText,
+                cancellationToken);
+            string searchableText = await Task.Run(
+                () => ProtectedRangeService.MaskProtectedText(rawText, protectedRanges, contentStart),
+                cancellationToken);
+
+            await ShadingManager.ClearModuleShadingAsync(doc, "keyword", cancellationToken);
+            progressAudit.Value = 25;
+            txtSearchStatsResult.Text = "正在后台匹配关键词...";
+
+            KeywordSearchComputation computation = await Task.Run(() =>
             {
-                ProtectedRangeService.RefreshProtectedMarkers(doc);
-                ShadingManager.ClearModuleShading(doc, "keyword");
-
-                string searchableText = DocumentScanContext.GetText(doc);
+                var result = new KeywordSearchComputation();
                 var matcher = KeywordAhoCorasickMatcher.Build(ParseKeywordTermsFast(keywords), caseSensitive);
-
-                foreach (KeywordMatch match in matcher.FindMatches(searchableText))
+                foreach (KeywordMatch match in matcher.FindMatches(searchableText, cancellationToken))
                 {
                     if (wholeWord && !IsKeywordBoundaryMatch(searchableText, match.Start, match.Length))
                     {
                         continue;
                     }
 
-                    totalCount++;
-                    if (!foundByTerm.ContainsKey(match.Term))
+                    result.TotalCount++;
+                    if (!result.FoundByTerm.ContainsKey(match.Term))
                     {
-                        foundByTerm[match.Term] = 0;
+                        result.FoundByTerm[match.Term] = 0;
                     }
-                    foundByTerm[match.Term]++;
+                    result.FoundByTerm[match.Term]++;
 
-                    if (markedCount < MaxKeywordWordMarkers)
+                    if (result.MatchesToMark.Count < MaxKeywordWordMarkers)
                     {
-                        string matchedText = searchableText.Substring(match.Start, match.Length);
-                        Word.Range range = DocumentScanContext.CreateRangeFromTextSpan(doc, match.Start, match.Length, matchedText);
-                        if (range != null)
-                        {
-                            string issueId = Guid.NewGuid().ToString();
-                            if (!string.IsNullOrEmpty(CorrectionTracker.Instance.CreateBookmark(
-                                doc,
-                                issueId,
-                                range,
-                                "keyword")))
-                            {
-                                ShadingManager.ApplyActiveShading(range, "keyword");
-                                markedCount++;
-                            }
-                        }
+                        result.MatchesToMark.Add(match);
                     }
 
-                    if (totalCount >= MaxKeywordTextMatches)
+                    if (result.TotalCount >= MaxKeywordTextMatches)
                     {
+                        result.WasTruncated = true;
                         break;
                     }
                 }
+
+                return result;
+            }, cancellationToken);
+
+            progressAudit.Value = 55;
+            const int markerBatchSize = 20;
+            for (int batchStart = 0; batchStart < computation.MatchesToMark.Count; batchStart += markerBatchSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int batchEnd = Math.Min(batchStart + markerBatchSize, computation.MatchesToMark.Count);
+                RunWithWordUiPaused(() =>
+                {
+                    for (int i = batchStart; i < batchEnd; i++)
+                    {
+                        KeywordMatch match = computation.MatchesToMark[i];
+                        int absoluteStart = contentStart + match.Start;
+                        int absoluteEnd = absoluteStart + match.Length;
+                        if (absoluteStart < contentStart || absoluteEnd > contentEnd)
+                        {
+                            continue;
+                        }
+
+                        Word.Range range = doc.Range(absoluteStart, absoluteEnd);
+                        string expectedText = rawText.Substring(match.Start, match.Length);
+                        if (!DocumentScanContext.RangeTextMatches(range, expectedText))
+                        {
+                            continue;
+                        }
+
+                        string issueId = Guid.NewGuid().ToString();
+                        if (!string.IsNullOrEmpty(CorrectionTracker.Instance.CreateBookmark(
+                            doc,
+                            issueId,
+                            range,
+                            "keyword")))
+                        {
+                            ShadingManager.ApplyActiveShading(range, "keyword");
+                            computation.MarkedCount++;
+                        }
+                    }
+                });
+
+                progressAudit.Value = 55 + batchEnd * 45 / Math.Max(1, computation.MatchesToMark.Count);
+                txtSearchStatsResult.Text = $"正在分批创建标记... ({batchEnd}/{computation.MatchesToMark.Count})";
+                await Task.Yield();
             }
 
+            progressAudit.Value = 100;
             boxSearchStats.Visibility = Visibility.Visible;
-            txtSearchStatsResult.Text = BuildKeywordStatsText(totalCount, markedCount, foundByTerm);
-            ShowToast($"关键词检索完成：找到 {totalCount} 处，已标记 {markedCount} 处。");
+            txtSearchStatsResult.Text = BuildKeywordStatsText(
+                computation.TotalCount,
+                computation.MarkedCount,
+                computation.FoundByTerm) +
+                (computation.WasTruncated ? " 已达到统计上限，后续匹配未继续展开。" : string.Empty);
+            ShowToast($"关键词检索完成：找到 {computation.TotalCount} 处，已标记 {computation.MarkedCount} 处。");
+        }
+
+        private sealed class KeywordSearchComputation
+        {
+            public int TotalCount { get; set; }
+            public int MarkedCount { get; set; }
+            public bool WasTruncated { get; set; }
+            public List<KeywordMatch> MatchesToMark { get; } = new List<KeywordMatch>();
+            public Dictionary<string, int> FoundByTerm { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
         }
 
         private sealed class KeywordMatch
@@ -1172,7 +1471,9 @@ namespace Manuscript_guide.UI
                 return new KeywordAhoCorasickMatcher(root, caseSensitive);
             }
 
-            public IEnumerable<KeywordMatch> FindMatches(string text)
+            public IEnumerable<KeywordMatch> FindMatches(
+                string text,
+                CancellationToken cancellationToken = default(CancellationToken))
             {
                 if (string.IsNullOrEmpty(text))
                 {
@@ -1182,6 +1483,11 @@ namespace Manuscript_guide.UI
                 KeywordNode node = root;
                 for (int i = 0; i < text.Length; i++)
                 {
+                    if ((i & 2047) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
                     char c = Normalize(text[i], caseSensitive);
                     while (node != root && !node.Next.ContainsKey(c))
                     {
@@ -1228,13 +1534,6 @@ namespace Manuscript_guide.UI
         {
             return (keywords ?? string.Empty).Split(
                 new[] { ',', '\uFF0C', ';', '\uFF1B', '\r', '\n' },
-                StringSplitOptions.RemoveEmptyEntries);
-        }
-
-        private static string[] ParseKeywordTerms(string keywords)
-        {
-            return (keywords ?? string.Empty).Split(
-                new[] { ',', '，', ';', '；', '\r', '\n' },
                 StringSplitOptions.RemoveEmptyEntries);
         }
 
@@ -1346,7 +1645,11 @@ namespace Manuscript_guide.UI
             SaveRuleTogglePanel(settings);
             SyncLegacySettingsFromRuleToggles(settings);
 
-            SettingsManager.Save();
+            if (!SettingsManager.TrySave(out string saveError))
+            {
+                MessageBox.Show("设置保存失败：" + saveError, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
             ShowToast("系统高级设置已保存并应用。");
 
             // Automatically switch back to the active scan panel or full scan panel and re-run scan
@@ -1552,7 +1855,11 @@ namespace Manuscript_guide.UI
             }
 
             settings.UseNativeSubscript = useNative;
-            SettingsManager.Save();
+            if (!SettingsManager.TrySave(out string saveError))
+            {
+                MessageBox.Show("角标设置保存失败：" + saveError, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
             PopulateModuleConfigPanel(string.IsNullOrEmpty(currentModuleType) ? "sub" : currentModuleType);
             ShowToast(useNative ? "角标类型已切换为 Word 原生角标。" : "角标类型已切换为 Unicode 角标字符。");
         }
@@ -1741,7 +2048,10 @@ namespace Manuscript_guide.UI
                             SeedRuleTogglesFromLegacySettings(current);
                         }
 
-                        SettingsManager.Save();
+                        if (!SettingsManager.TrySave(out string saveError))
+                        {
+                            throw new IOException("导入后的配置无法保存：" + saveError);
+                        }
                         LoadSettingsToUI();
                         ShowToast("配置成功导入并应用！");
                     }
@@ -1830,12 +2140,44 @@ namespace Manuscript_guide.UI
             }
         }
 
-        private CancellationTokenSource BeginOperation()
+        private bool TryStartUndoRecord(string name)
         {
+            try
+            {
+                Globals.ThisAddIn.Application.UndoRecord.StartCustomRecord(name);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void EndUndoRecord()
+        {
+            try
+            {
+                Globals.ThisAddIn.Application.UndoRecord.EndCustomRecord();
+            }
+            catch
+            {
+            }
+        }
+
+        private async Task<CancellationTokenSource> BeginOperationAsync()
+        {
+            long request = Interlocked.Increment(ref latestOperationRequest);
             CancellationTokenSource previous = currentOperationCancellation;
             if (previous != null)
             {
                 previous.Cancel();
+            }
+
+            await operationGate.WaitAsync();
+            if (request != Interlocked.Read(ref latestOperationRequest))
+            {
+                operationGate.Release();
+                throw new OperationCanceledException("A newer Word operation superseded this request.");
             }
 
             var next = new CancellationTokenSource();
@@ -1859,6 +2201,7 @@ namespace Manuscript_guide.UI
             }
 
             operation.Dispose();
+            operationGate.Release();
         }
 
         private void CancelCurrentOperation_Click(object sender, RoutedEventArgs e)

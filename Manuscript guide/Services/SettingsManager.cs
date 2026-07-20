@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace Manuscript_guide.Services
@@ -55,11 +56,17 @@ namespace Manuscript_guide.Services
         private static readonly string SettingsFile = Path.Combine(SettingsDir, "settings.json");
         private static PluginSettings _current = null;
         private static readonly object _lock = new object();
+        private static readonly AsyncLocal<PluginSettings> scanSnapshot = new AsyncLocal<PluginSettings>();
 
         public static PluginSettings Current
         {
             get
             {
+                if (scanSnapshot.Value != null)
+                {
+                    return scanSnapshot.Value;
+                }
+
                 lock (_lock)
                 {
                     if (_current == null)
@@ -180,22 +187,113 @@ namespace Manuscript_guide.Services
         {
             DiagnosticRuleDefinition rule = DiagnosticRuleRegistry.Find(moduleType, ruleId);
             string key = moduleType + "." + ruleId;
+            PluginSettings settings = Current;
 
-            if (Current.EnabledRules == null)
+            if (settings.EnabledRules != null && settings.EnabledRules.TryGetValue(key, out bool enabled))
             {
-                Current.EnabledRules = new Dictionary<string, bool>();
+                return enabled;
             }
 
-            if (!Current.EnabledRules.ContainsKey(key))
+            // A scan snapshot is immutable. Missing future rules use their
+            // declared default without mutating a dictionary shared by workers.
+            if (scanSnapshot.Value != null)
             {
-                Current.EnabledRules[key] = rule == null || rule.DefaultEnabled;
+                return rule == null || rule.DefaultEnabled;
             }
 
-            return Current.EnabledRules[key];
+            lock (_lock)
+            {
+                if (_current.EnabledRules == null)
+                {
+                    _current.EnabledRules = new Dictionary<string, bool>();
+                }
+
+                if (!_current.EnabledRules.TryGetValue(key, out enabled))
+                {
+                    enabled = rule == null || rule.DefaultEnabled;
+                    _current.EnabledRules[key] = enabled;
+                }
+
+                return enabled;
+            }
+        }
+
+        public static PluginSettings CreateReadSnapshot()
+        {
+            lock (_lock)
+            {
+                if (_current == null)
+                {
+                    Load();
+                }
+
+                return Clone(_current);
+            }
+        }
+
+        public static IDisposable UseReadSnapshot(PluginSettings snapshot)
+        {
+            PluginSettings previous = scanSnapshot.Value;
+            scanSnapshot.Value = snapshot;
+            return new SettingsSnapshotScope(previous);
+        }
+
+        private static PluginSettings Clone(PluginSettings source)
+        {
+            return new PluginSettings
+            {
+                UseNativeSubscript = source.UseNativeSubscript,
+                EnableElementSubscriptConversion = source.EnableElementSubscriptConversion,
+                UnifyGreekMu = source.UnifyGreekMu,
+                PreserveUserHighlights = source.PreserveUserHighlights,
+                EquationPunctuation = source.EquationPunctuation,
+                CrossRefCapitalization = source.CrossRefCapitalization,
+                AutoBackup = source.AutoBackup,
+                VariableLock = source.VariableLock,
+                DetectExistingItalics = source.DetectExistingItalics,
+                CasingRatioThreshold = source.CasingRatioThreshold,
+                MaxAcronymLagCharacters = source.MaxAcronymLagCharacters,
+                WhitelistCasing = source.WhitelistCasing,
+                WhitelistAcronyms = source.WhitelistAcronyms,
+                Colors = source.Colors == null
+                    ? new Dictionary<string, string>()
+                    : new Dictionary<string, string>(source.Colors),
+                EnabledRules = source.EnabledRules == null
+                    ? new Dictionary<string, bool>()
+                    : new Dictionary<string, bool>(source.EnabledRules)
+            };
+        }
+
+        private sealed class SettingsSnapshotScope : IDisposable
+        {
+            private readonly PluginSettings previous;
+            private bool disposed;
+
+            public SettingsSnapshotScope(PluginSettings previousSnapshot)
+            {
+                previous = previousSnapshot;
+            }
+
+            public void Dispose()
+            {
+                if (disposed)
+                {
+                    return;
+                }
+
+                scanSnapshot.Value = previous;
+                disposed = true;
+            }
         }
 
         public static void Save()
         {
+            TrySave(out _);
+        }
+
+        public static bool TrySave(out string error)
+        {
+            error = null;
             try
             {
                 if (!Directory.Exists(SettingsDir))
@@ -209,10 +307,12 @@ namespace Manuscript_guide.Services
                 
                 // Signal settings change globally
                 EventBus.TriggerSettingsChanged();
+                return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // Suppress save failures silently in office thread
+                error = ex.Message;
+                return false;
             }
         }
 

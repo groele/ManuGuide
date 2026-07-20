@@ -228,12 +228,12 @@
     <Compile Include="Models\ScanResult.cs" />
     <Compile Include="Models\ProtectedRangeIndex.cs" />
     <Compile Include="Models\DocumentSnapshot.cs" />
-    <Compile Include="Models\ScannableSegment.cs" />
     <Compile Include="Models\MutationPlan.cs" />
     <Compile Include="Services\EventBus.cs" />
     <Compile Include="Services\DiagnosticModuleRegistry.cs" />
     <Compile Include="Services\DiagnosticRuleRegistry.cs" />
     <Compile Include="Services\DocumentScanContext.cs" />
+    <Compile Include="Services\DocumentStateManager.cs" />
     <Compile Include="Services\IssueMetadataService.cs" />
     <Compile Include="Services\ProtectedRangeService.cs" />
     <Compile Include="Services\ScannerRuleStats.cs" />
@@ -244,10 +244,7 @@
     <Compile Include="Services\CorrectionTracker.cs" />
     <Compile Include="Services\SubscriptFormatter.cs" />
     <Compile Include="Services\DocumentSnapshotBuilder.cs" />
-    <Compile Include="Services\ScanResultCache.cs" />
     <Compile Include="Services\ScannerOrchestrator.cs" />
-    <Compile Include="Services\ScannableSegmentPlanner.cs" />
-    <Compile Include="Services\AhoCorasickSearcher.cs" />
     <Compile Include="Scanners\ISpecializedScanner.cs" />
     <Compile Include="Scanners\IssueMatchFactory.cs" />
     <Compile Include="Scanners\ScannerRuleRunner.cs" />

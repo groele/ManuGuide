@@ -25,19 +25,6 @@ namespace Manuscript_guide.Scanners
             }
         }
 
-        private static readonly Lazy<AhoCorasickSearcher<FullWidthRule>> FullWidthSearcher = new Lazy<AhoCorasickSearcher<FullWidthRule>>(() =>
-        {
-            var searcher = new AhoCorasickSearcher<FullWidthRule>();
-            searcher.Add("，", new FullWidthRule(", ", "全角逗号", "在英文手稿中误用了中文全角逗号“，”"));
-            searcher.Add("。", new FullWidthRule(". ", "全角句号", "在英文手稿中误用了中文全角句号“。”"));
-            searcher.Add("；", new FullWidthRule("; ", "全角分号", "在英文手稿中误用了中文全角分号“；”"));
-            searcher.Add("：", new FullWidthRule(": ", "全角冒号", "在英文手稿中误用了中文全角冒号“：”"));
-            searcher.Add("（", new FullWidthRule(" (", "全角括号", "在英文手稿中误用了中文全角左括号“（”"));
-            searcher.Add("）", new FullWidthRule(") ", "全角括号", "在英文手稿中误用了中文全角右括号“）”"));
-            searcher.Build();
-            return searcher;
-        });
-
         public List<IssueItem> Scan(Document doc)
         {
             List<IssueItem> issues = new List<IssueItem>();
@@ -47,22 +34,33 @@ namespace Manuscript_guide.Scanners
             // 1. Full-width punctuation checks inside English context (Optimized with Aho-Corasick Automaton O(M))
             if (SettingsManager.IsRuleEnabled(ModuleType, "fullwidth_punctuation"))
             {
-                var matches = FullWidthSearcher.Value.Search(text);
-                foreach (var match in matches)
+                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
                 {
-                    IssueItem issue = IssueMatchFactory.Create(
-                        doc,
-                        text,
-                        ModuleType,
-                        match.Value.Subtype,
-                        match.Index,
-                        match.Keyword.Length,
-                        match.Keyword,
-                        match.Value.Replacement,
-                        match.Value.Description);
-                    if (issue != null)
+                    int start = Math.Max(0, span.Start);
+                    int end = Math.Min(text.Length, span.End);
+                    for (int i = start; i < end; i++)
                     {
-                        issues.Add(issue);
+                        if (!TryGetFullWidthRule(text[i], out FullWidthRule rule) ||
+                            !IsLikelyEnglishContext(text, i))
+                        {
+                            continue;
+                        }
+
+                        string original = text[i].ToString();
+                        IssueItem issue = IssueMatchFactory.Create(
+                            doc,
+                            text,
+                            ModuleType,
+                            rule.Subtype,
+                            i,
+                            1,
+                            original,
+                            rule.Replacement,
+                            rule.Description);
+                        if (issue != null)
+                        {
+                            issues.Add(issue);
+                        }
                     }
                 }
             }
@@ -70,8 +68,7 @@ namespace Manuscript_guide.Scanners
             // 2. Missing half-width space after comma/semicolon/colon
             if (SettingsManager.IsRuleEnabled(ModuleType, "punctuation_spacing"))
             {
-                Regex missingSpaceRegex = new Regex(@"([a-zA-Z0-9])([,;:?!])([a-zA-Z])");
-                foreach (Match match in missingSpaceRegex.Matches(text))
+                foreach (Match match in DocumentScanContext.EnumerateMatches(MissingSpaceRegex, text))
                 {
                     if (LooksLikeUrlOrEmailContext(text, match.Index))
                     {
@@ -101,23 +98,28 @@ namespace Manuscript_guide.Scanners
             // 3. Greek Mu / Micro Symbol normalization
             if (SettingsManager.IsRuleEnabled(ModuleType, "greek_mu_encoding"))
             {
-                for (int i = 0; i < text.Length; i++)
+                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
                 {
-                    if (text[i] == '\u00B5')
+                    int start = Math.Max(0, span.Start);
+                    int end = Math.Min(text.Length, span.End);
+                    for (int i = start; i < end; i++)
                     {
-                        IssueItem issue = IssueMatchFactory.Create(
-                            doc,
-                            text,
-                            ModuleType,
-                            "MicroSymbolEncoding",
-                            i,
-                            1,
-                            "\u00B5",
-                            "\u03BC",
-                            "微符号编码不规范 (U+00B5)，建议自动规范化为学术出版标准的希腊字母 Mu (U+03BC) 以避免 XML 解析错误。");
-                        if (issue != null)
+                        if (text[i] == '\u00B5')
                         {
-                            issues.Add(issue);
+                            IssueItem issue = IssueMatchFactory.Create(
+                                doc,
+                                text,
+                                ModuleType,
+                                "MicroSymbolEncoding",
+                                i,
+                                1,
+                                "\u00B5",
+                                "\u03BC",
+                                "微符号编码不规范 (U+00B5)，建议自动规范化为学术出版标准的希腊字母 Mu (U+03BC) 以避免 XML 解析错误。");
+                            if (issue != null)
+                            {
+                                issues.Add(issue);
+                            }
                         }
                     }
                 }
@@ -308,33 +310,50 @@ namespace Manuscript_guide.Scanners
             return issues;
         }
 
-        private void MatchFullWidth(string text, string target, string replacement, string subtype, string desc, Document doc, List<IssueItem> issues)
+        private static readonly FullWidthRule FullWidthCommaRule =
+            new FullWidthRule(", ", "全角逗号", "在英文手稿中误用了中文全角逗号“，”");
+        private static readonly FullWidthRule FullWidthPeriodRule =
+            new FullWidthRule(". ", "全角句号", "在英文手稿中误用了中文全角句号“。”");
+        private static readonly FullWidthRule FullWidthSemicolonRule =
+            new FullWidthRule("; ", "全角分号", "在英文手稿中误用了中文全角分号“；”");
+        private static readonly FullWidthRule FullWidthColonRule =
+            new FullWidthRule(": ", "全角冒号", "在英文手稿中误用了中文全角冒号“：”");
+        private static readonly FullWidthRule FullWidthOpenParenRule =
+            new FullWidthRule(" (", "全角括号", "在英文手稿中误用了中文全角左括号“（”");
+        private static readonly FullWidthRule FullWidthCloseParenRule =
+            new FullWidthRule(") ", "全角括号", "在英文手稿中误用了中文全角右括号“）”");
+        private static readonly Regex MissingSpaceRegex = new Regex(
+            @"([a-zA-Z0-9])([,;:?!])([a-zA-Z])",
+            RegexOptions.Compiled);
+        private static readonly Regex UrlOrEmailContextRegex = new Regex(
+            @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|@\w|[\w.-]+\.[A-Za-z]{2,})",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static bool TryGetFullWidthRule(char value, out FullWidthRule rule)
         {
-            int index = text.IndexOf(target);
-            while (index != -1)
+            switch (value)
             {
-                if (!IsLikelyEnglishContext(text, index))
-                {
-                    index = text.IndexOf(target, index + 1);
-                    continue;
-                }
-
-                IssueItem issue = IssueMatchFactory.Create(
-                    doc,
-                    text,
-                    ModuleType,
-                    subtype,
-                    index,
-                    target.Length,
-                    target,
-                    replacement,
-                    desc);
-                if (issue != null)
-                {
-                    issues.Add(issue);
-                }
-
-                index = text.IndexOf(target, index + 1);
+                case '，':
+                    rule = FullWidthCommaRule;
+                    return true;
+                case '。':
+                    rule = FullWidthPeriodRule;
+                    return true;
+                case '；':
+                    rule = FullWidthSemicolonRule;
+                    return true;
+                case '：':
+                    rule = FullWidthColonRule;
+                    return true;
+                case '（':
+                    rule = FullWidthOpenParenRule;
+                    return true;
+                case '）':
+                    rule = FullWidthCloseParenRule;
+                    return true;
+                default:
+                    rule = null;
+                    return false;
             }
         }
 
@@ -358,7 +377,7 @@ namespace Manuscript_guide.Scanners
             int start = Math.Max(0, index - 30);
             int end = Math.Min(text.Length, index + 31);
             string window = text.Substring(start, end - start);
-            return Regex.IsMatch(window, @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|@\w|[\w.-]+\.[A-Za-z]{2,})", RegexOptions.IgnoreCase);
+            return UrlOrEmailContextRegex.IsMatch(window);
         }
 
         public static string GetContextSnippet(string text, int index, int length)

@@ -37,8 +37,10 @@ namespace Manuscript_guide
                 taskPane.Visible = true; // Auto-open on startup to showcase premium UI
 
                 // Keep taskpane visible when scans or settings are requested
-                Services.EventBus.ScanTriggered += (module) => { taskPane.Visible = true; };
-                Services.EventBus.OpenSettingsRequested += () => { taskPane.Visible = true; };
+                Services.EventBus.ScanTriggered += ShowTaskPaneForScan;
+                Services.EventBus.OpenSettingsRequested += ShowTaskPaneForSettings;
+                Application.WindowActivate += Application_WindowActivate;
+                Application.DocumentBeforeClose += Application_DocumentBeforeClose;
             }
             catch (Exception ex)
             {
@@ -48,6 +50,47 @@ namespace Manuscript_guide
 
         private void ThisAddIn_Shutdown(object sender, System.EventArgs e)
         {
+            try
+            {
+                Services.EventBus.ScanTriggered -= ShowTaskPaneForScan;
+                Services.EventBus.OpenSettingsRequested -= ShowTaskPaneForSettings;
+                Application.WindowActivate -= Application_WindowActivate;
+                Application.DocumentBeforeClose -= Application_DocumentBeforeClose;
+                taskPaneHost?.WpfControl?.Shutdown();
+                Services.DocumentStateManager.InvalidateAll();
+                Services.ProtectedRangeService.InvalidateCache();
+                Services.CorrectionTracker.Instance.ClearAll();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Manuscript Guide shutdown cleanup failed: " + ex);
+            }
+        }
+
+        private void ShowTaskPaneForScan(string module)
+        {
+            if (taskPane != null)
+            {
+                taskPane.Visible = true;
+            }
+        }
+
+        private void ShowTaskPaneForSettings()
+        {
+            if (taskPane != null)
+            {
+                taskPane.Visible = true;
+            }
+        }
+
+        private void Application_WindowActivate(Word.Document doc, Word.Window window)
+        {
+            taskPaneHost?.WpfControl?.HandleActiveDocumentChanged(doc);
+        }
+
+        private void Application_DocumentBeforeClose(Word.Document doc, ref bool cancel)
+        {
+            taskPaneHost?.WpfControl?.HandleDocumentClosing(doc);
         }
 
         #region VSTO 生成的代码

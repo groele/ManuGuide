@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 
@@ -9,6 +10,15 @@ namespace Manuscript_guide.Services
     {
         private static readonly System.Threading.AsyncLocal<DocumentScanContext> currentLocal = new System.Threading.AsyncLocal<DocumentScanContext>();
         private readonly object statsLock = new object();
+        private readonly object issueBudgetLock = new object();
+        private readonly Dictionary<string, int> issueCountsByModule = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> issueCountsByRule = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<IssueReservationKey> reservedIssues = new HashSet<IssueReservationKey>();
+        private const int MaxIssuesPerRule = 500;
+        private const int MaxIssuesPerModule = 2000;
+        private const int MaxIssuesPerScan = 5000;
+        private int acceptedIssueCount;
+        private int suppressedIssueCount;
 
         private readonly DocumentScanContext previous;
 
@@ -18,7 +28,6 @@ namespace Manuscript_guide.Services
             ContentStart = GetContentStart(doc);
             RawText = doc == null ? string.Empty : doc.Content.Text;
             ProtectedRanges = ProtectedRangeService.GetProtectedRanges(doc, RawText);
-            Text = ProtectedRangeService.MaskProtectedText(RawText, ProtectedRanges, ContentStart);
             RuleStats = new Dictionary<string, ScannerRuleStats>();
             TextSegments = BuildTextSegments(doc, RawText);
             previous = currentLocal.Value;
@@ -32,9 +41,6 @@ namespace Manuscript_guide.Services
             ContentStart = snapshot.ContentStart;
             RawText = snapshot.FullText;
             ProtectedRanges = new List<ProtectedTextRange>(snapshot.ProtectedRanges.Ranges);
-            Text = !string.IsNullOrEmpty(snapshot.ScannableText)
-                ? snapshot.ScannableText
-                : ProtectedRangeService.MaskProtectedText(RawText, ProtectedRanges, ContentStart);
             RuleStats = new Dictionary<string, ScannerRuleStats>();
             
             TextSegments = new List<TextSegment>();
@@ -45,8 +51,7 @@ namespace Manuscript_guide.Services
                     TextStart = p.Start,
                     TextEnd = p.End,
                     DocumentStart = p.Start + ContentStart,
-                    DocumentEnd = p.End + ContentStart,
-                    Text = p.Text
+                    DocumentEnd = p.End + ContentStart
                 });
             }
 
@@ -58,7 +63,6 @@ namespace Manuscript_guide.Services
         public DocumentSnapshot Snapshot { get; private set; }
         public int ContentStart { get; private set; }
         public string RawText { get; private set; }
-        public string Text { get; private set; }
         public List<ProtectedTextRange> ProtectedRanges { get; private set; }
         public Dictionary<string, ScannerRuleStats> RuleStats { get; private set; }
         private List<TextSegment> TextSegments { get; set; }
@@ -81,10 +85,13 @@ namespace Manuscript_guide.Services
         public static string GetText(Document doc)
         {
             var current = currentLocal.Value;
-            // When doc is null (background scan path), use the active context's cached text
+            // Scanners now receive the immutable original text and use the
+            // offset-only ScannableRanges index to skip protected content.
+            // Keeping the original text also prevents sentinel characters from
+            // leaking into issue context snippets.
             if (current != null && (doc == null || ReferenceEquals(current.Document, doc)))
             {
-                return current.Text;
+                return current.RawText;
             }
 
             return doc == null ? string.Empty : doc.Content.Text;
@@ -253,7 +260,13 @@ namespace Manuscript_guide.Services
                 return null;
             }
 
-            int occurrenceIndex = CountPreviousOccurrences(segment.Text, textStart - segment.TextStart, expectedText);
+            var current = currentLocal.Value;
+            string sourceText = current == null ? string.Empty : current.RawText;
+            int occurrenceIndex = CountPreviousOccurrences(
+                sourceText,
+                segment.TextStart,
+                textStart,
+                expectedText);
             if (occurrenceIndex < 0)
             {
                 return null;
@@ -298,15 +311,20 @@ namespace Manuscript_guide.Services
             return null;
         }
 
-        private static int CountPreviousOccurrences(string text, int beforeOffset, string value)
+        private static int CountPreviousOccurrences(
+            string text,
+            int segmentStart,
+            int beforeOffset,
+            string value)
         {
-            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(value) || beforeOffset < 0)
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(value) ||
+                segmentStart < 0 || beforeOffset < segmentStart || segmentStart >= text.Length)
             {
                 return -1;
             }
 
             int count = 0;
-            int index = 0;
+            int index = segmentStart;
             while (index >= 0 && index < beforeOffset)
             {
                 index = text.IndexOf(value, index, StringComparison.Ordinal);
@@ -352,8 +370,7 @@ namespace Manuscript_guide.Services
                         TextStart = textStart,
                         TextEnd = textStart + paragraphText.Length,
                         DocumentStart = paragraph.Range.Start,
-                        DocumentEnd = paragraph.Range.End,
-                        Text = paragraphText
+                        DocumentEnd = paragraph.Range.End
                     });
 
                     cursor = textStart + paragraphText.Length;
@@ -412,6 +429,9 @@ namespace Manuscript_guide.Services
                 case ScannerSkipReason.BookmarkFailed:
                     stats.BookmarkFailedSkipCount++;
                     break;
+                case ScannerSkipReason.ResultBudget:
+                    stats.ResultBudgetSkipCount++;
+                    break;
             }
         }
 
@@ -441,10 +461,122 @@ namespace Manuscript_guide.Services
                     snapshot.RuleFilterSkipCount += stats.RuleFilterSkipCount;
                     snapshot.InvalidRangeSkipCount += stats.InvalidRangeSkipCount;
                     snapshot.BookmarkFailedSkipCount += stats.BookmarkFailedSkipCount;
+                    snapshot.ResultBudgetSkipCount += stats.ResultBudgetSkipCount;
                 }
             }
 
             return snapshot;
+        }
+
+        public static IReadOnlyList<SnapshotTextSpan> GetScannableSpans(string text)
+        {
+            DocumentScanContext current = currentLocal.Value;
+            if (current != null && current.Snapshot != null &&
+                current.Snapshot.ScannableRanges != null)
+            {
+                return current.Snapshot.ScannableRanges;
+            }
+
+            if (string.IsNullOrEmpty(text))
+            {
+                return Array.Empty<SnapshotTextSpan>();
+            }
+
+            return new[] { new SnapshotTextSpan { Start = 0, End = text.Length } };
+        }
+
+        public static IEnumerable<Match> EnumerateMatches(Regex regex, string text)
+        {
+            if (regex == null || string.IsNullOrEmpty(text))
+            {
+                yield break;
+            }
+
+            foreach (SnapshotTextSpan span in GetScannableSpans(text))
+            {
+                int cursor = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                while (cursor < end)
+                {
+                    Match match = regex.Match(text, cursor, end - cursor);
+                    if (!match.Success)
+                    {
+                        break;
+                    }
+
+                    yield return match;
+                    int next = match.Index + Math.Max(1, match.Length);
+                    if (next <= cursor)
+                    {
+                        next = cursor + 1;
+                    }
+                    cursor = next;
+                }
+            }
+        }
+
+        public static bool TryReserveIssue(
+            string moduleType,
+            string subtype,
+            int start,
+            int end,
+            string recommendFix,
+            out bool budgetExceeded)
+        {
+            budgetExceeded = false;
+            DocumentScanContext context = currentLocal.Value;
+            if (context == null)
+            {
+                return true;
+            }
+
+            string ruleId = DiagnosticRuleRegistry.ResolveRuleId(moduleType, subtype);
+            string ruleKey = string.IsNullOrEmpty(ruleId) ? moduleType + "." + subtype : ruleId;
+            var reservationKey = new IssueReservationKey(
+                moduleType,
+                ruleKey,
+                start,
+                end,
+                recommendFix);
+
+            lock (context.issueBudgetLock)
+            {
+                context.issueCountsByModule.TryGetValue(moduleType ?? string.Empty, out int moduleCount);
+                context.issueCountsByRule.TryGetValue(ruleKey ?? string.Empty, out int ruleCount);
+                if (context.acceptedIssueCount >= MaxIssuesPerScan ||
+                    moduleCount >= MaxIssuesPerModule ||
+                    ruleCount >= MaxIssuesPerRule)
+                {
+                    context.suppressedIssueCount++;
+                    budgetExceeded = true;
+                    return false;
+                }
+
+                // Only accepted candidates are retained in the dedupe set.
+                // This keeps memory O(result budget), even when a malformed
+                // million-character document produces hundreds of thousands
+                // of additional candidates after a rule reaches its cap.
+                if (!context.reservedIssues.Add(reservationKey))
+                {
+                    return false;
+                }
+
+                context.acceptedIssueCount++;
+                context.issueCountsByModule[moduleType ?? string.Empty] = moduleCount + 1;
+                context.issueCountsByRule[ruleKey ?? string.Empty] = ruleCount + 1;
+                return true;
+            }
+        }
+
+        public int SuppressedIssueCount
+        {
+            get
+            {
+                lock (issueBudgetLock)
+                {
+                    return suppressedIssueCount;
+                }
+            }
         }
 
         private static ScannerRuleStats GetOrCreateStats(string moduleType, string subtype)
@@ -484,7 +616,51 @@ namespace Manuscript_guide.Services
             public int TextEnd { get; set; }
             public int DocumentStart { get; set; }
             public int DocumentEnd { get; set; }
-            public string Text { get; set; }
+        }
+
+        private struct IssueReservationKey : IEquatable<IssueReservationKey>
+        {
+            private readonly string moduleType;
+            private readonly string ruleKey;
+            private readonly int start;
+            private readonly int end;
+            private readonly string recommendFix;
+
+            public IssueReservationKey(string module, string rule, int issueStart, int issueEnd, string fix)
+            {
+                moduleType = module ?? string.Empty;
+                ruleKey = rule ?? string.Empty;
+                start = issueStart;
+                end = issueEnd;
+                recommendFix = fix ?? string.Empty;
+            }
+
+            public bool Equals(IssueReservationKey other)
+            {
+                return start == other.start && end == other.end &&
+                       string.Equals(moduleType, other.moduleType, StringComparison.Ordinal) &&
+                       string.Equals(ruleKey, other.ruleKey, StringComparison.Ordinal) &&
+                       string.Equals(recommendFix, other.recommendFix, StringComparison.Ordinal);
+            }
+
+            public override bool Equals(object obj)
+            {
+                return obj is IssueReservationKey other && Equals(other);
+            }
+
+            public override int GetHashCode()
+            {
+                unchecked
+                {
+                    int hash = 17;
+                    hash = hash * 31 + moduleType.GetHashCode();
+                    hash = hash * 31 + ruleKey.GetHashCode();
+                    hash = hash * 31 + start;
+                    hash = hash * 31 + end;
+                    hash = hash * 31 + recommendFix.GetHashCode();
+                    return hash;
+                }
+            }
         }
     }
 }

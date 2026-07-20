@@ -75,6 +75,21 @@ namespace Manuscript_guide.Scanners
 
             // v2.3 Core Principle: Separate scanning from Word COM modifications.
             // NO Bookmark creation or Active Shading is performed here.
+            if (!DocumentScanContext.TryReserveIssue(
+                moduleType,
+                subtype,
+                start,
+                start + length,
+                recommendFix,
+                out bool budgetExceeded))
+            {
+                if (budgetExceeded)
+                {
+                    DocumentScanContext.RecordSkip(moduleType, subtype, ScannerSkipReason.ResultBudget);
+                }
+                return null;
+            }
+
             DocumentScanContext.RecordIssue(moduleType, subtype);
 
             return new IssueItem

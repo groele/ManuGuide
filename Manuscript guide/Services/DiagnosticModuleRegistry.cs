@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Manuscript_guide.Scanners;
+using Manuscript_guide.Models;
 
 namespace Manuscript_guide.Services
 {
@@ -94,6 +95,38 @@ namespace Manuscript_guide.Services
         {
             DiagnosticModule module = Find(moduleType);
             return module == null ? null : module.CreateScanner();
+        }
+
+        public static SnapshotFeatures GetRequiredSnapshotFeatures(string moduleType)
+        {
+            SnapshotFeatures features = SnapshotFeatures.StandardText;
+            if (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (DiagnosticModule module in FullScanModules)
+                {
+                    features |= GetRequiredSnapshotFeatures(module.ModuleType);
+                }
+                return features;
+            }
+
+            switch ((moduleType ?? string.Empty).ToLowerInvariant())
+            {
+                case "ital":
+                    return features | SnapshotFeatures.Italics;
+                case "sub":
+                    return features | SnapshotFeatures.Italics | SnapshotFeatures.Subscripts;
+                case "punc":
+                    bool equationRulesEnabled =
+                        SettingsManager.IsRuleEnabled("punc", "equation_spacing") ||
+                        SettingsManager.IsRuleEnabled("punc", "equation_terminal_punctuation");
+                    if (equationRulesEnabled && !ProtectedRangeService.IsFormulaProtectionEnabled())
+                    {
+                        features |= SnapshotFeatures.OMaths;
+                    }
+                    return features;
+                default:
+                    return features;
+            }
         }
 
         public static string GetDisplayName(string moduleType)

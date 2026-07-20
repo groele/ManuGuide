@@ -1,0 +1,33 @@
+# Changelog
+
+## v1.1.0 - 2026-07-20
+
+### Fixed
+
+- Clear plugin traces across native subscript/superscript Word runs by resetting shading texture, foreground/background colors, and legacy highlight state.
+- Prevent all-protected documents from accidentally falling back to full-text scanning.
+- Prevent late progressive-result callbacks from contaminating a later scan.
+- Honor the configured acronym-definition lag threshold.
+- Report partial scanner/index failures instead of silently presenting incomplete results as complete.
+- Detect common compact physical labels such as `E_g`, `E_F`, and `k_B` in short captions and table cells.
+
+### Performance
+
+- Added capability-driven snapshots so modules build only the formatting indexes they need.
+- Replaced whole-document protected-text scanning with offset-only scannable ranges.
+- Added bounded issue budgets and allocation-before-dedup protection.
+- Added conservative per-document snapshot/result caching with settings and file-version invalidation.
+- Made keyword search cancellable and moved pure matching off the Word UI thread.
+- Added a latest-request-wins operation channel for scanning, clearing, searching, and bulk fixes.
+- Reduced avoidable regular-expression passes and removed unused Aho-Corasick and legacy cache implementations.
+
+### Safety and UX
+
+- Added global descending mutation plans, overlap reporting, 10-item Word undo batches, verified backups, and post-backup staleness checks.
+- Added progressive scan results, result filtering, cache/timing status, cancellation, and explicit truncation reporting.
+- Added bounded optional markers for skipped formula regions.
+- Added Release regression benchmarks and a real hidden-Word native-subscript cleanup test.
+
+### Compatibility
+
+Backward compatible; no configuration or document migration is required.
