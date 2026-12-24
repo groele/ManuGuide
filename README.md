@@ -17,7 +17,9 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v1.2.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v1.2.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v1.3.1 for Windows](https://github.com/groele/ManuGuide/releases/tag/v1.3.1) · [Build and installation instructions](Manuscript%20guide/README.md)
+
+退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 校对面板** 首页下方核对 **ManuCheck 1.3.1 · 本机安装**。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
 
 The installer and VSTO manifests use a self-signed certificate. Check the release notes for the SHA-256 checksum, signing identity and installation requirements.
 
@@ -131,7 +133,7 @@ Then:
 1. Open the solution file in Visual Studio 2022.
 2. Restore dependencies if required.
 3. For signed builds, set MANUGUIDE_SIGNING_THUMBPRINT to a local code-signing certificate thumbprint before opening Visual Studio. Build the project in Debug or Release mode.
-4. Press **F5** to launch Word with the add-in loaded.
+4. Build and install the signed per-user EXE to test the installed add-in. Build and Clean leave the Word registration intact. Opt into ManuGuideRegisterDevelopment=true only in a separate development profile.
 5. Open a manuscript and run diagnostics from the Ribbon or task pane.
 
 ---

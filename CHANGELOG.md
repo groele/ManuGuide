@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.3.1 - 2026-12-24
+
+### Added
+
+- Organize 24 Word commands into six ribbon groups. Navigate between the home panel and open findings without losing filters.
+- Filter by status, rule or search term, restore ignored suggestions and export an offline HTML checklist with subscript and superscript previews.
+- Back up the current state of eligible DOCX files from Word, including files opened through OneDrive or SharePoint URLs. Verify media and document structure before batch edits.
+- Show the loaded version in the task pane title and provide copyable source information on the home panel.
+
+### Changed
+
+- Freeze the displayed batch, skip overlapping suggestions and check document identity and edits between batches.
+- Reuse scan data across modules and limit expensive Word formatting calls. Preserve custom keyword colors when using a one-time preset.
+
+### Fixed
+
+- Use the Word registration name declared in the VSTO manifest. Migrate known legacy registrations, verify the installed files and roll back interrupted upgrades.
+- Prevent ordinary Visual Studio builds and cleans from replacing or removing the installed Word registration.
+- Keep ignored findings aligned after edits to repeated text, protect manual formatting and avoid clearing existing markers on empty searches.
+
+### Compatibility
+
+- Close all Word windows before installation. The installer updates the current user only and retains the uninstall program locally.
+- The installer and VSTO manifests are self-signed. Protected, encrypted and macro-enabled documents are excluded from live DOCX snapshot export.
+
 ## v1.2.0 - 2026-12-24
 
 ### Added
