@@ -366,6 +366,7 @@ namespace Manuscript_guide.Services
                 try
                 {
                     Range range = doc.Range(protectedRange.Start, protectedRange.End);
+                    if (!ShadingManager.CanMarkRange(range)) { result.SuppressedCount++; continue; }
                     string bookmark = CorrectionTracker.Instance.CreateBookmark(
                         doc,
                         Guid.NewGuid().ToString(),

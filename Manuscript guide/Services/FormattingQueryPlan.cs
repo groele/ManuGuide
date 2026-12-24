@@ -56,6 +56,17 @@ namespace Manuscript_guide.Services
 
         private bool Add(List<SnapshotTextSpan> spans, int start, int length)
         {
+            // Adjacent digits in one formula need only one font query.
+            // Account for the merged range before applying the COM budget.
+            if (spans.Count > 0)
+            {
+                var previous = spans[spans.Count - 1];
+                if (previous.End == start && start + length - previous.Start <= 128)
+                {
+                    previous.End += length;
+                    return true;
+                }
+            }
             if (italics.Count + subscripts.Count >= limit || length > 128)
             {
                 RequireFullIndex();

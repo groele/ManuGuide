@@ -87,7 +87,7 @@ namespace Manuscript_guide.Scanners
             var snapshot = context?.Snapshot;
 
             // --- 1. Unicode Subscript/Superscript Detection ---
-            if (SettingsManager.IsRuleEnabled(ModuleType, "unicode_subsup_to_native"))
+            if (settings.UseNativeSubscript && SettingsManager.IsRuleEnabled(ModuleType, "unicode_subsup_to_native"))
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(UnicodeSubSupRegex, text))
                 {
@@ -98,9 +98,7 @@ namespace Manuscript_guide.Scanners
                         formatType = "unit";
                     }
 
-                    string recommend = settings.UseNativeSubscript
-                        ? SubscriptFormatter.ConvertToAsciiText(origText, formatType)
-                        : origText;
+                    string recommend = SubscriptFormatter.ConvertToAsciiText(origText, formatType);
 
                     string description = $"当前正文角标规范为 Word 原生角标。检测到 Unicode 编码的上下标字符“{origText}”，建议转换为标准 ASCII 字符并应用 Word 原生上下标格式。";
 

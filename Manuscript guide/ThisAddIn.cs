@@ -32,12 +32,16 @@ namespace Manuscript_guide
                     TimeSpan.FromSeconds(2));
 
                 taskPaneHost = new UI.TaskPaneHost();
-                taskPane = this.CustomTaskPanes.Add(taskPaneHost, "学术论文排版审查 (Manuscript Guide)");
+                taskPane = this.CustomTaskPanes.Add(taskPaneHost,
+                    "ManuCheck · 论文校对  " + UI.TaskPaneWPFControl.RunningVersion);
                 taskPane.Width = 480;
                 taskPane.Visible = true; // Auto-open on startup to showcase premium UI
 
                 // Keep taskpane visible when scans or settings are requested
                 Services.EventBus.ScanTriggered += ShowTaskPaneForScan;
+                Services.EventBus.FullScanRequested += ShowTaskPaneForSettings;
+                Services.EventBus.FullFixRequested += ShowTaskPaneForSettings;
+                Services.EventBus.ReviewRequested += ShowTaskPaneForReview;
                 Services.EventBus.OpenSettingsRequested += ShowTaskPaneForSettings;
                 Application.WindowActivate += Application_WindowActivate;
                 Application.DocumentBeforeClose += Application_DocumentBeforeClose;
@@ -53,6 +57,9 @@ namespace Manuscript_guide
             try
             {
                 Services.EventBus.ScanTriggered -= ShowTaskPaneForScan;
+                Services.EventBus.FullScanRequested -= ShowTaskPaneForSettings;
+                Services.EventBus.FullFixRequested -= ShowTaskPaneForSettings;
+                Services.EventBus.ReviewRequested -= ShowTaskPaneForReview;
                 Services.EventBus.OpenSettingsRequested -= ShowTaskPaneForSettings;
                 Application.WindowActivate -= Application_WindowActivate;
                 Application.DocumentBeforeClose -= Application_DocumentBeforeClose;
@@ -65,6 +72,12 @@ namespace Manuscript_guide
             {
                 Debug.WriteLine("Manuscript Guide shutdown cleanup failed: " + ex);
             }
+        }
+
+        private void ShowTaskPaneForReview(Services.ReviewCommand command)
+        {
+            if (command != Services.ReviewCommand.Backups && command != Services.ReviewCommand.Cancel)
+                ShowTaskPaneForSettings();
         }
 
         private void ShowTaskPaneForScan(string module)

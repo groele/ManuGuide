@@ -1,73 +1,159 @@
 using System;
+using System.Collections.Generic;
+using Manuscript_guide.Models;
 using Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Services
 {
     public static class SubscriptFormatter
     {
-        // Applies formatting based on settings preference
+        private const string UnicodeSubs = "₀₁₂₃₄₅₆₇₈₉ₓ";
+        private const string UnicodeSups = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼";
+
+        // The scanner has already produced the replacement text. Keep its original
+        // marker positions: the plain text "SO42-" alone cannot identify the charge.
+        internal static void ApplyIssue(Document doc, Range range, string original,
+            string replacement, string subtype, bool native)
+        {
+            if (!string.Equals(range.Text, replacement, StringComparison.Ordinal))
+                throw new InvalidOperationException("角标目标已变化。");
+            int origin = range.Start;
+            if (subtype == "UnicodeSubscript")
+            {
+                if (!native || ConvertToAsciiText(original, null) != replacement)
+                    throw new InvalidOperationException("请按当前角标设置重新检测。");
+                ApplyUnicodeRuns(doc, origin, original);
+            }
+            else if (subtype == "LaTeXStyleClean")
+            {
+                int mark = original.IndexOfAny(new[] { '_', '^' });
+                if (mark <= 0 || mark >= replacement.Length ||
+                    (original[mark + 1] == '{') != original.EndsWith("}", StringComparison.Ordinal) ||
+                    original.Substring(0, mark) + original.Substring(mark + 1).Trim('{', '}') != replacement)
+                    throw new InvalidOperationException("无法验证行内角标。");
+                // The recommendation is plain text even in Unicode mode. Use
+                // native formatting for suffixes without Unicode equivalents.
+                Font font = doc.Range(origin + mark, origin + replacement.Length).Font;
+                if (original[mark] == '^') font.Superscript = 1;
+                else
+                {
+                    font.Subscript = 1;
+                    font.Italic = 0;
+                }
+            }
+            else if (subtype == "DescriptiveSubscript")
+                ApplyCorrection(doc, range, replacement, "desc", true);
+            else
+            {
+                string expected = native ? original : ConvertToUnicodeSubSup(original, "chemical");
+                if (expected != replacement)
+                    throw new InvalidOperationException("请按当前角标设置重新检测。");
+                ApplyCorrection(doc, range, replacement, "chemical", native);
+            }
+        }
+
+        private static int Marker(char c) =>
+            UnicodeSubs.IndexOf(c) >= 0 ? -1 : UnicodeSups.IndexOf(c) >= 0 ? 1 : 0;
+
+        // Shared by the WPF card and the offline report. Only change display
+        // positions here. Clipboard text and the actual replacement stay ASCII.
+        internal static IEnumerable<(string Text, int Position)> PreviewRuns(IssueItem issue)
+        {
+            string text = issue?.RecommendFix ?? string.Empty;
+            string original = issue?.OriginalText ?? string.Empty;
+            if (issue == null || issue.Type != "sub" || text.Length > 512 || original.Length > 512)
+            {
+                yield return (text, 0);
+                yield break;
+            }
+            int mark = original.IndexOfAny(new[] { '_', '^' });
+            int Position(int index)
+            {
+                switch (issue.Subtype)
+                {
+                    case "UnicodeSubscript":
+                        return original.Length == text.Length && original != text ? Marker(original[index]) : 0;
+                    case "ChemicalSubscriptMissing":
+                        return text == original && char.IsDigit(text[index]) ? -1 : 0;
+                    case "LaTeXStyleClean":
+                        return mark > 0 && index >= mark ? (original[mark] == '^' ? 1 : -1) : 0;
+                    case "DescriptiveSubscript":
+                        return index > 0 ? -1 : 0;
+                    default: return 0;
+                }
+            }
+            for (int i = 0; i < text.Length;)
+            {
+                int start = i, position = Position(i++);
+                while (i < text.Length && Position(i) == position) i++;
+                yield return (text.Substring(start, i - start), position);
+            }
+        }
+
+        private static void ApplyUnicodeRuns(Document doc, int origin, string source)
+        {
+            for (int i = 0; i < source.Length;)
+            {
+                int kind = Marker(source[i]);
+                if (kind == 0) { i++; continue; }
+                int start = i++;
+                while (i < source.Length && Marker(source[i]) == kind) i++;
+                Font font = doc.Range(origin + start, origin + i).Font;
+                if (kind < 0) font.Subscript = 1;
+                else font.Superscript = 1;
+            }
+        }
+
         public static void ApplyCorrection(Document doc, Range range, string rawText, string formatType, bool useNativeFormat)
         {
-            if (!useNativeFormat)
+            if (string.IsNullOrEmpty(rawText)) return;
+            int origin = range.Start;
+            bool desc = formatType == "desc";
+            string text = useNativeFormat || desc ? ConvertToAsciiText(rawText, formatType)
+                : ConvertToUnicodeSubSup(rawText, formatType);
+            if (!string.Equals(range.Text, text, StringComparison.Ordinal)) range.Text = text;
+            if (desc)
             {
-                // Fallback Mode: Physical Unicode character rewrite (Al₂O₃, cm⁻³)
-                string unicodeText = ConvertToUnicodeSubSup(rawText, formatType);
-                if (!string.Equals(range.Text, unicodeText, StringComparison.Ordinal))
-                {
-                    range.Text = unicodeText;
-                }
-                range.Font.Subscript = 0;
-                range.Font.Superscript = 0;
-                range.Font.Italic = 0;
+                if (text.Length < 2) return;
+                Font suffix = doc.Range(origin + 1, origin + text.Length).Font;
+                suffix.Subscript = 1;
+                suffix.Italic = 0;
                 return;
             }
-
-            // Primary Native Mode: Keep standard ASCII and apply Font Subscript/Superscript
-            string cleanAscii = ConvertToAsciiText(rawText, formatType);
-            if (!string.Equals(range.Text, cleanAscii, StringComparison.Ordinal))
+            if (!useNativeFormat)
             {
-                range.Text = cleanAscii;
-            }
-
-            // Define the range of the newly inserted text
-            Range formattedRange = doc.Range(range.Start, range.Start + cleanAscii.Length);
-            formattedRange.Font.Subscript = 0;
-            formattedRange.Font.Superscript = 0;
-
-            if (formatType == "chemical" || formatType == "unit")
-            {
-                // The corrected token is already in memory. Format consecutive
-                // digits/signs together without touching Word's shared Find state.
-                bool unit = formatType == "unit";
-                int origin = formattedRange.Start;
-                int run = -1;
-                for (int i = 0; i <= cleanAscii.Length; i++)
+                // Do not reset italics or positions on the base letters.
+                for (int i = 0; i < text.Length;)
                 {
-                    if (i < cleanAscii.Length && (char.IsDigit(cleanAscii[i]) ||
-                        (unit && "-−+=".IndexOf(cleanAscii[i]) >= 0)))
-                    {
-                        if (run < 0) run = i;
-                    }
-                    else if (run >= 0)
-                    {
-                        Font font = doc.Range(origin + run, origin + i).Font;
-                        if (unit) font.Superscript = 1;
-                        else font.Subscript = 1;
-                        run = -1;
-                    }
+                    if (Marker(text[i]) == 0) { i++; continue; }
+                    int start = i++;
+                    while (i < text.Length && Marker(text[i]) != 0) i++;
+                    Font font = doc.Range(origin + start, origin + i).Font;
+                    font.Subscript = 0;
+                    font.Superscript = 0;
                 }
+                return;
             }
-            else if (formatType == "desc")
+            if (text != rawText)
             {
-                // Academic descriptions: e.g., Eg -> E_g, where g is standard subscript (upright)
-                // Use absolute character offset (Start + 1) instead of the slow Characters[2] COM call
-                if (cleanAscii.Length > 1)
-                {
-                    Range subRange = doc.Range(formattedRange.Start + 1, formattedRange.End);
-                    subRange.Font.Subscript = 1;
-                    subRange.Font.Superscript = 0;
-                    subRange.Font.Italic = 0; // Upright subscripts for physical labels
-                }
+                ApplyUnicodeRuns(doc, origin, rawText);
+                return;
+            }
+            if (formatType == "unit")
+            {
+                int start = text.Length;
+                while (start > 0 && char.IsDigit(text[start - 1])) start--;
+                if (start > 0 && "-−+=".IndexOf(text[start - 1]) >= 0) start--;
+                if (start < text.Length) doc.Range(origin + start, origin + text.Length).Font.Superscript = 1;
+                return;
+            }
+            if (formatType != "chemical") return;
+            for (int i = 0; i < text.Length;)
+            {
+                if (!char.IsDigit(text[i])) { i++; continue; }
+                int start = i++;
+                while (i < text.Length && char.IsDigit(text[i])) i++;
+                doc.Range(origin + start, origin + i).Font.Subscript = 1;
             }
         }
 
@@ -77,24 +163,22 @@ namespace Manuscript_guide.Services
             if (string.IsNullOrEmpty(input)) return input;
 
             // Subscript translations
-            string unicodeSubs = "₀₁₂₃₄₅₆₇₈₉ₓ";
             string asciiSubs   = "0123456789x";
 
             // Superscript translations
-            string unicodeSups = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼";
             string asciiSups   = "0123456789+-=";
 
             char[] chars = input.ToCharArray();
             for (int i = 0; i < chars.Length; i++)
             {
-                int subIdx = unicodeSubs.IndexOf(chars[i]);
+                int subIdx = UnicodeSubs.IndexOf(chars[i]);
                 if (subIdx >= 0)
                 {
                     chars[i] = asciiSubs[subIdx];
                     continue;
                 }
 
-                int supIdx = unicodeSups.IndexOf(chars[i]);
+                int supIdx = UnicodeSups.IndexOf(chars[i]);
                 if (supIdx >= 0)
                 {
                     chars[i] = asciiSups[supIdx];

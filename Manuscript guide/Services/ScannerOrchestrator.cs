@@ -24,17 +24,25 @@ namespace Manuscript_guide.Services
             var settings = SettingsManager.CreateReadSnapshot();
             string hash = DocumentStateManager.ComputeSettingsHash(settings);
             string module = (moduleType ?? string.Empty).ToLowerInvariant();
+            if (doc == null) throw new ArgumentNullException(nameof(doc));
+            if (module != "all" && DiagnosticModuleRegistry.Find(module)?.IncludeInFullScan != true)
+                throw new ArgumentException("无法识别检测模块。", nameof(moduleType));
+            var epoch = DocumentStateManager.GetScanEpoch(doc);
             using (SettingsManager.UseReadSnapshot(settings))
             {
                 var required = DiagnosticModuleRegistry.GetRequiredSnapshotFeatures(module);
                 progress?.Report(5);
-                var snapshotProgress = new Progress<int>(p => progress?.Report(5 + p * 80 / 100));
+                cancellationToken.ThrowIfCancellationRequested();
+                var snapshotProgress = progress == null ? null : new SnapshotProgress(progress);
                 bool reuse = DocumentStateManager.TryGetReusableSnapshot(
                     doc, required, hash, out DocumentSnapshot snapshot, module, allowStructureOnly: true);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (reuse && (snapshot.Features & required) == required && DocumentStateManager.TryGetCachedIssues(
                     doc, module, snapshot, hash, out List<IssueItem> cached))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (!ReferenceEquals(epoch, DocumentStateManager.GetScanEpoch(doc)))
+                        throw new OperationCanceledException("文档状态已更新，请重新扫描。");
                     progress?.Report(100);
                     return new ScanResult
                     {
@@ -59,8 +67,6 @@ namespace Manuscript_guide.Services
                     var group = (snapshot.Features & needs) == needs ? ready : deferred;
                     group.Add(definition.CreateScanner());
                 }
-                if (ready.Count + deferred.Count == 0)
-                    throw new ArgumentException("无法识别检测模块。", nameof(moduleType));
 
                 // Publish text diagnostics while the owning STA is still reading fonts.
                 // Await both branches even when cancelled, so no worker outlives its scan.
@@ -96,8 +102,16 @@ namespace Manuscript_guide.Services
                 var warnings = new List<string>(snapshot.Warnings);
                 int suppressed = first.Suppressed + last.Suppressed;
                 progress?.Report(95);
+                cancellationToken.ThrowIfCancellationRequested();
                 bool current = DocumentStateManager.IsSnapshotCurrent(doc, snapshot, out string reason);
-                if (!current)
+                if (!ReferenceEquals(epoch, DocumentStateManager.GetScanEpoch(doc)))
+                {
+                    // A concurrent close, edit or settings reset invalidated this read.
+                    // Do not evict a newer scan's results or republish the old ones.
+                    warnings.Add("扫描期间文档或设置已变化，请重新扫描。");
+                    current = false;
+                }
+                else if (!current)
                 {
                     warnings.Add(reason + "；结果已过期，请重新扫描。");
                     DocumentStateManager.InvalidateDocument(doc);
@@ -105,9 +119,15 @@ namespace Manuscript_guide.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 bool complete = current && snapshot.IsComplete && failures.Count == 0;
                 if (complete && (!reuse || deferred.Count > 0))
-                    DocumentStateManager.StoreSnapshot(doc, snapshot, hash);
+                    DocumentStateManager.StoreSnapshot(doc, snapshot, hash, epoch);
                 if (complete && suppressed == 0)
                     DocumentStateManager.StoreIssues(doc, module, snapshot, hash, issues);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (complete && !ReferenceEquals(epoch, DocumentStateManager.GetScanEpoch(doc)))
+                {
+                    warnings.Add("扫描期间文档或设置已变化，请重新扫描。");
+                    complete = false;
+                }
                 progress?.Report(100);
                 return new ScanResult
                 {
@@ -118,6 +138,24 @@ namespace Manuscript_guide.Services
                     SnapshotDuration = structureTime + formattingTime,
                     ScanDuration = first.Duration + last.Duration, TotalDuration = clock.Elapsed
                 };
+            }
+        }
+
+        // The caller's own IProgress performs any desired dispatch. A second
+        // Progress<T> hop could deliver an old stage after completion/cancellation.
+        private sealed class SnapshotProgress : IProgress<int>
+        {
+            private readonly IProgress<int> sink;
+            private int last = 5;
+
+            public SnapshotProgress(IProgress<int> sink) { this.sink = sink; }
+
+            public void Report(int value)
+            {
+                int mapped = 5 + value * 80 / 100;
+                if (mapped <= last) return;
+                last = mapped;
+                sink.Report(mapped);
             }
         }
 

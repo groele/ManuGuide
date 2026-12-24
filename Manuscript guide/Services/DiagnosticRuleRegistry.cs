@@ -49,7 +49,7 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("global", "mark_skipped_formula_regions", "标记已跳过的 LaTeX 公式区域", "使用插件专属高亮标记被保护的公式区域，便于检查；清除插件标记时可一键移除，不影响用户手动高亮。", false),
             new DiagnosticRuleDefinition("global", "preserve_user_highlights", "清除时保护用户手动标记", "执行清除插件痕迹时，只清除带有 Manuscript Guide 私有标识的书签、底纹和旧版本遗留审阅项，不清理用户手动添加的高亮或审阅内容。"),
             new DiagnosticRuleDefinition("global", "recover_orphan_shading", "清理无书签的旧版底纹", "清理时额外按颜色查找失去书签的标记。耗时会增加，也可能移除同色的手动底纹。仅在处理旧版痕迹时启用。", false),
-            new DiagnosticRuleDefinition("global", "auto_backup_before_bulk_fix", "一键修复前自动备份", "执行一键修复前，在原文档目录生成时间戳备份，降低批量修改带来的误改风险。"),
+            new DiagnosticRuleDefinition("global", "auto_backup_before_bulk_fix", "一键修复前自动备份", @"本地文档优先备份到原目录，路径过长或目录不可写时改用本机备份目录。云端 .docx 在本机 %LOCALAPPDATA%\ManuGuide\Backups 保存副本。备份失败时停止批量修复。"),
 
             new DiagnosticRuleDefinition("punc", "fullwidth_punctuation", "全角标点识别", "识别英文论文中误用的中文全角逗号、句号、分号和冒号。"),
             new DiagnosticRuleDefinition("punc", "punctuation_spacing", "半角标点后空格", "识别英文半角逗号、分号、冒号、问号、感叹号后缺失空格的情况。"),
@@ -78,7 +78,7 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("ital", "existing_italics_review", "已存在斜体复核", "额外列出正文中所有已存在斜体文本，供人工复核。", false, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("ital", "variable_italic", "单字母变量斜体", "检查独立单字母物理/数学变量是否应设为斜体。", true, AutoFixPolicy.PreviewOnly),
 
-            new DiagnosticRuleDefinition("sub", "unicode_subsup_to_native", "Unicode 角标识别与规范", "全文识别 MoSe₂、SiO₂、cm⁻² 等 Unicode 上下标字符；在 Word 原生角标规范下建议转为 ASCII + Word 原生格式，在 Unicode 输出规范下作为可复核的角标命中项。"),
+            new DiagnosticRuleDefinition("sub", "unicode_subsup_to_native", "Unicode 角标识别与规范", "全文识别 MoSe₂、SiO₂、cm⁻² 等 Unicode 上下标字符；在 Word 原生角标规范下建议转为 ASCII + Word 原生格式，选择 Unicode 输出时跳过已符合要求的角标。"),
             new DiagnosticRuleDefinition("sub", "element_formula_subscript", "元素化学式数字下标", "识别 WSe2、MoS2、Bi2O2Se 等化学式并标注未下标化数字。"),
             new DiagnosticRuleDefinition("sub", "descriptive_subscript", "描述性物理角标", "检查 Eg、EF、kB、Vg 等描述性物理角标是否规范。"),
             new DiagnosticRuleDefinition("sub", "latex_inline_subsup", "LaTeX 行内上下标", "识别 E_g、T_{c}、x^2 等 LaTeX 风格行内上下标并转换为 Word 格式。"),

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using Word = Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 
@@ -56,48 +55,13 @@ namespace Manuscript_guide.Services
 
         public Action<Word.Range> CreateAction(IssueItem issue, Word.Document doc)
         {
-            if (issue.Subtype == "UnicodeSubscript" && !SettingsManager.Current.UseNativeSubscript)
-            {
-                return null;
-            }
-
-            string formatType = ResolveFormatType(issue);
-            return (newRange) =>
-            {
-                SubscriptFormatter.ApplyCorrection(
-                    doc,
-                    newRange,
-                    issue.RecommendFix,
-                    formatType,
-                    SettingsManager.Current.UseNativeSubscript
-                );
-            };
-        }
-
-        private string ResolveFormatType(IssueItem issue)
-        {
-            string originalText = issue.OriginalText ?? string.Empty;
-            string subtype = issue.Subtype ?? string.Empty;
-
-            if (subtype == "UnicodeSubscript" && Regex.IsMatch(originalText, @"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼]"))
-            {
-                return "unit";
-            }
-
-            if (subtype == "LaTeXStyleClean" && originalText.Contains("^"))
-            {
-                return "unit";
-            }
-
-            if (subtype == "DescriptiveSubscript" ||
-                originalText.StartsWith("E_") ||
-                originalText.StartsWith("k_") ||
-                originalText.StartsWith("V_"))
-            {
-                return "desc";
-            }
-
-            return "chemical";
+            bool native = SettingsManager.Current.UseNativeSubscript;
+            string original = issue.OriginalText;
+            string replacement = issue.RecommendFix;
+            string subtype = issue.Subtype;
+            if (subtype == "UnicodeSubscript" && !native && original == replacement) return null;
+            return range => SubscriptFormatter.ApplyIssue(
+                doc, range, original, replacement, subtype, native);
         }
     }
 

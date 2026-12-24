@@ -1,57 +1,26 @@
-; Inno Setup Script for Manuscript Guide Word VSTO Add-In
-
-#define MyAppName "Manuscript guide"
-#define MyAppVersion "1.2.0"
-#define MyAppPublisher "ManuGuide"
-#define MyAppExeName "Manuscript guide.vsto"
-#define AddInRegKey "Software\Microsoft\Office\Word\Addins\Manuscript_guide"
-
+﻿; Optional wizard. Use the already signed installer for all file, upgrade,
+; rollback and registration operations. Never create a second add-in identity.
+#define Payload "ManuscriptGuide_Setup_v1.3.1.exe"
+#define ProductVersion GetVersionNumbersString("dist\" + Payload)
 [Setup]
-AppId={{D814B2C3-9549-4280-ADB5-D75CA7FEB18B}
-AppName={#MyAppName}
-AppVersion={#MyAppVersion}
-AppPublisher={#MyAppPublisher}
-DefaultDirName={userappdata}\ManuscriptGuide
-DefaultGroupName={#MyAppName}
-DisableProgramGroupPage=yes
-OutputDir=dist
-OutputBaseFilename=ManuscriptGuide_Setup_v{#MyAppVersion}
-Compression=lzma2/max
-SolidCompression=yes
-WizardStyle=modern
+AppName=ManuCheck
+AppVersion={#ProductVersion}
+AppPublisher=ManuGuide
 PrivilegesRequired=lowest
-UninstallDisplayIcon={app}\{#MyAppExeName}
-
-[Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Default.isl"
-
+CreateAppDir=no
+Uninstallable=no
+OutputDir=dist
+OutputBaseFilename=ManuCheck_Wizard_{#ProductVersion}
+WizardStyle=modern
 [Files]
-Source: "bin\Release\Manuscript guide.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "bin\Release\Manuscript guide.vsto"; DestDir: "{app}"; Flags: ignoreversion
-Source: "bin\Release\Manuscript guide.dll.manifest"; DestDir: "{app}"; Flags: ignoreversion
-Source: "bin\Release\Microsoft.Office.Tools.Common.v4.0.Utilities.dll"; DestDir: "{app}"; Flags: ignoreversion
-
-[Registry]
-Root: HKCU; Subkey: "{#AddInRegKey}"; ValueType: string; ValueName: "FriendlyName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "{#AddInRegKey}"; ValueType: string; ValueName: "Description"; ValueData: "Word 论文写作辅助插件"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "{#AddInRegKey}"; ValueType: string; ValueName: "Manifest"; ValueData: "file:///{app}\Manuscript guide.vsto|vstolocal"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "{#AddInRegKey}"; ValueType: dword; ValueName: "LoadBehavior"; ValueData: 3; Flags: uninsdeletekey
-
+Source: "dist\{#Payload}"; Flags: dontcopy
 [Code]
-function InitializeSetup(): Boolean;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExitCode: Integer;
 begin
-  Result := True;
-  if CheckForMutexes('WINWORD') then
-  begin
-    MsgBox('检测到 Microsoft Word 正在运行。为了顺利安装插件，请先关闭 Word 后再继续安装。', mbInformation, MB_OK);
-  end;
-end;
-
-function InitializeUninstall(): Boolean;
-begin
-  Result := True;
-  if CheckForMutexes('WINWORD') then
-  begin
-    MsgBox('检测到 Microsoft Word 正在运行。在卸载插件之前，请先关闭 Word。', mbInformation, MB_OK);
-  end;
+  Result := '';
+  ExtractTemporaryFile('{#Payload}');
+  if not Exec(ExpandConstant('{tmp}\{#Payload}'), '/install', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
+    Result := '未完成安装。请关闭 Word，直接运行原始安装包以查看详细信息。';
 end;

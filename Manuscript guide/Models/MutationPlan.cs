@@ -11,18 +11,14 @@ namespace Manuscript_guide.Models
 
         public static List<IssueItem> BuildDescending(List<IssueItem> issues, out int overlappingIssueCount)
         {
-            var sorted = new List<IssueItem>(issues);
-            sorted.Sort((a, b) => b.Start.CompareTo(a.Start));
+            if (issues == null) throw new System.ArgumentNullException(nameof(issues));
+            var sorted = issues.FindAll(i => i != null && i.Start >= 0 && i.End > i.Start);
+            sorted.Sort((a, b) => a.Start == b.Start ? b.End.CompareTo(a.End) : b.Start.CompareTo(a.Start));
             var nonOverlapping = new List<IssueItem>(sorted.Count);
             int nextHigherStart = int.MaxValue;
             overlappingIssueCount = 0;
             foreach (IssueItem issue in sorted)
             {
-                if (issue == null || issue.End <= issue.Start)
-                {
-                    continue;
-                }
-
                 if (issue.End > nextHigherStart)
                 {
                     overlappingIssueCount++;

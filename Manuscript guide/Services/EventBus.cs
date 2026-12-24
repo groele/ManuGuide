@@ -4,8 +4,43 @@ using Manuscript_guide.Models;
 
 namespace Manuscript_guide.Services
 {
+    internal enum ReviewCommand
+    {
+        Panel, Rescan, Export, Cancel, Previous, Next, AutoOnly, FixVisible, Backup, Backups, RestoreIgnored, ExportSettings
+    }
+
+    internal sealed class ReviewState
+    {
+        public bool Busy { get; set; }
+        public bool CanExport { get; set; }
+        public bool CanFix { get; set; }
+        public bool CanNavigate { get; set; }
+        public bool CanRescan { get; set; }
+        public bool HasResults { get; set; }
+        public bool CanRestoreIgnored { get; set; }
+        public bool AutoOnly { get; set; }
+    }
+
     public static class EventBus
     {
+        internal static event Action<ReviewCommand> ReviewRequested;
+        internal static event Action<ReviewState> ReviewStateChanged;
+        internal static ReviewState CurrentReviewState { get; private set; } = new ReviewState();
+        internal static void TriggerReview(ReviewCommand command) => ReviewRequested?.Invoke(command);
+
+        internal static void PublishReviewState(ReviewState state)
+        {
+            CurrentReviewState = state;
+            // A disappearing Office window must never block the task pane's cancellation gate.
+            var listeners = ReviewStateChanged;
+            if (listeners == null) return;
+            foreach (Action<ReviewState> handler in listeners.GetInvocationList())
+            {
+                try { handler(state); }
+                catch (Exception error) { System.Diagnostics.Debug.WriteLine("Ribbon state: " + error.Message); }
+            }
+        }
+
         // Event triggered when a specialized scan is requested from the Ribbon
         public static event Action<string> ScanTriggered;
 

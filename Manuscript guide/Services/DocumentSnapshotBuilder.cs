@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Office.Interop.Word;
@@ -58,10 +57,8 @@ namespace Manuscript_guide.Services
                 contentEnd = content.End;
                 rawText = content.Text ?? string.Empty;
                 wasDocumentSaved = doc.Saved;
-                if (wasDocumentSaved && !string.IsNullOrEmpty(doc.FullName) && File.Exists(doc.FullName))
-                {
-                    sourceFileWriteTimeUtc = File.GetLastWriteTimeUtc(doc.FullName);
-                }
+                if (wasDocumentSaved)
+                    DocumentStateManager.TryGetStamp(doc.FullName, out sourceFileWriteTimeUtc);
             }
             catch (Exception ex)
             {
@@ -76,7 +73,7 @@ namespace Manuscript_guide.Services
             rawText = await ReadPositionedTextAsync(doc, sourceText, contentStart, contentEnd,
                 fieldRanges, cancellationToken);
             List<ParagraphRange> paragraphs = (features & SnapshotFeatures.Paragraphs) != 0
-                ? await Task.Run(() => BuildParagraphs(rawText, contentStart), cancellationToken)
+                ? await Task.Run(() => BuildParagraphs(rawText, cancellationToken), cancellationToken)
                 : new List<ParagraphRange>();
 
             progress?.Report(14);
@@ -88,7 +85,7 @@ namespace Manuscript_guide.Services
             var protectedIndex = new ProtectedRangeIndex(protectedRanges);
 
             List<SnapshotTextSpan> scannableRanges = await Task.Run(
-                () => BuildScannableRanges(rawText.Length, protectedRanges, contentStart),
+                () => BuildScannableRanges(rawText.Length, protectedRanges, contentStart, cancellationToken),
                 cancellationToken);
 
             progress?.Report(30);
@@ -97,7 +94,8 @@ namespace Manuscript_guide.Services
             var omaths = (features & SnapshotFeatures.OMaths) != 0
                 ? await BuildOMathIndexAsync(doc, contentStart, 30, 34, progress, cancellationToken, warnings)
                 : FormattingIndex.Empty;
-            return new DocumentSnapshot
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = new DocumentSnapshot
             {
                 ContentStart = contentStart,
                 ContentEnd = contentEnd,
@@ -113,6 +111,8 @@ namespace Manuscript_guide.Services
                 ProtectedRanges = protectedIndex,
                 OMaths = omaths
             };
+            DocumentStateManager.BindOwner(result, doc);
+            return result;
         }
 
         // Return a separate snapshot. Text-only workers may still be reading
@@ -126,7 +126,9 @@ namespace Manuscript_guide.Services
 
             var plan = module == null ? null : await Task.Run(
                 () => FormattingQueryPlan.Create(source, module, token), token);
+            token.ThrowIfCancellationRequested();
             var snapshot = source.WithFormatting(features, plan, module);
+            DocumentStateManager.BindOwner(snapshot, doc);
             bool sparse = snapshot.FormattingScope != null;
             var spans = snapshot.ScannableRanges;
             int start = snapshot.ContentStart;
@@ -140,6 +142,7 @@ namespace Manuscript_guide.Services
             if ((features & SnapshotFeatures.Superscripts) != 0)
                 snapshot.Superscripts = await BuildFormattingIndexAsync(doc, start,
                     spans, FormattingType.Superscript, 95, 99, progress, token, warnings);
+            token.ThrowIfCancellationRequested();
             snapshot.IsComplete = source.IsComplete && warnings.Count == 0;
             return snapshot;
         }
@@ -150,6 +153,7 @@ namespace Manuscript_guide.Services
         internal static async Task<string> ReadPositionedTextAsync(Document doc, string source,
             int start, int end, List<ProtectedTextRange> fields, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             int length = end - start;
             var collection = doc.Fields;
             int count = collection.Count;
@@ -163,6 +167,13 @@ namespace Manuscript_guide.Services
             for (int i = 1; i <= count; i++)
             {
                 token.ThrowIfCancellationRequested();
+                // Nested fields continue early. Yield before the next field so
+                // a long chain of nested fields cannot monopolize the STA.
+                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                {
+                    await YieldToWordAsync(token);
+                    slice.Restart();
+                }
                 var field = collection[i];
                 var code = field.Code;
                 var result = field.Result;
@@ -190,12 +201,8 @@ namespace Manuscript_guide.Services
                     buffer.Append('\u0001');
                 }
                 cursor = right;
-                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
-                {
-                    await YieldToWordAsync(token);
-                    slice.Restart();
-                }
             }
+            token.ThrowIfCancellationRequested();
             if (cursor < end) buffer.Append(NormalizeGap(doc.Range(cursor, end).Text, end - cursor));
             if (buffer.Length != length) throw new InvalidOperationException("Word 正文坐标校验失败。");
             return buffer.ToString();
@@ -209,38 +216,18 @@ namespace Manuscript_guide.Services
             return gap;
         }
 
-        private static List<ParagraphRange> BuildParagraphs(string rawText, int contentStart)
+        private static List<ParagraphRange> BuildParagraphs(string rawText, CancellationToken token)
         {
             var paragraphs = new List<ParagraphRange>();
-            if (string.IsNullOrEmpty(rawText))
+            int start = 0;
+            while (start < rawText.Length)
             {
-                return paragraphs;
+                if ((paragraphs.Count & 255) == 0) token.ThrowIfCancellationRequested();
+                int next = rawText.IndexOf('\r', start);
+                int end = next < 0 ? rawText.Length : next + 1;
+                paragraphs.Add(new ParagraphRange { Start = start, End = end });
+                start = end;
             }
-
-            try
-            {
-                int start = 0;
-                while (start < rawText.Length)
-                {
-                    int nextBreak = rawText.IndexOf('\r', start);
-                    int end = nextBreak >= 0 ? nextBreak + 1 : rawText.Length;
-                    if (end > start)
-                    {
-                        paragraphs.Add(new ParagraphRange
-                        {
-                            Start = start,
-                            End = end
-                        });
-                    }
-
-                    start = end;
-                }
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine("Failed to build paragraphs: " + ex.Message);
-            }
-
             return paragraphs;
         }
 
@@ -254,7 +241,7 @@ namespace Manuscript_guide.Services
         private static List<SnapshotTextSpan> BuildScannableRanges(
             int textLength,
             List<ProtectedTextRange> protectedRanges,
-            int contentStart)
+            int contentStart, CancellationToken token)
         {
             var spans = new List<SnapshotTextSpan>();
             if (textLength <= 0)
@@ -267,6 +254,7 @@ namespace Manuscript_guide.Services
             {
                 foreach (ProtectedTextRange range in protectedRanges)
                 {
+                    token.ThrowIfCancellationRequested();
                     int start = Math.Max(0, Math.Min(textLength, range.Start - contentStart));
                     int end = Math.Max(start, Math.Min(textLength, range.End - contentStart));
                     if (cursor < start)
@@ -435,13 +423,14 @@ namespace Manuscript_guide.Services
             var index = new FormattingIndex();
             try
             {
-                int count = doc.OMaths.Count;
+                var collection = doc.OMaths;
+                int count = collection.Count;
                 Stopwatch sliceWatch = Stopwatch.StartNew();
                 for (int i = 1; i <= count; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    OMath omath = doc.OMaths[i];
-                    index.AddRange(omath.Range.Start - contentStart, omath.Range.End - contentStart);
+                    Range range = collection[i].Range;
+                    index.AddRange(range.Start - contentStart, range.End - contentStart);
                     if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
                     {
                         progress?.Report(progressStart + i * (progressEnd - progressStart) / Math.Max(1, count));

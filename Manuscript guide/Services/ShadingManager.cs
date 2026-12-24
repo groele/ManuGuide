@@ -16,6 +16,10 @@ namespace Manuscript_guide.Services
         private const string BookmarkPrefix = "mg_";
         private const string CommentPrefix = "Manuscript Guide";
         private const int UiSliceBudgetMilliseconds = 32;
+        internal const string KeywordYellow = "#FFFF33";
+        internal const string KeywordGreen = "#5CFF5C";
+        internal const string KeywordCyan = "#00E5E5";
+        internal const string KeywordPink = "#FF66FF";
 
         public static void ApplyActiveShading(Range range, string moduleType)
         {
@@ -32,6 +36,7 @@ namespace Manuscript_guide.Services
             PluginSettings settings = SettingsManager.Current;
             if (settings.Colors.ContainsKey(moduleType))
             {
+                if ((moduleType == "protected" || moduleType == "keyword") && !CanMarkRange(range)) return;
                 range.Shading.BackgroundPatternColor = SettingsManager.HexToWdColor(settings.Colors[moduleType]);
             }
         }
@@ -115,12 +120,13 @@ namespace Manuscript_guide.Services
                 string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase);
             string protectedPrefix = CorrectionTracker.GetBookmarkPrefixForModule("protected");
 
+            var colors = GetBookmarkShadingColors(moduleType);
             var targets = new List<Bookmark>();
             foreach (Bookmark bookmark in doc.Bookmarks)
             {
                 try
                 {
-                    if (bookmark.Name.StartsWith(modulePrefix, StringComparison.OrdinalIgnoreCase))
+                    if (ShouldClearBookmark(bookmark.Name, modulePrefix, allowProtectedClear, protectedPrefix))
                     {
                         targets.Add(bookmark);
                     }
@@ -140,7 +146,7 @@ namespace Manuscript_guide.Services
                         continue;
                     }
 
-                    ClearPluginRangeTrace(bookmark.Range);
+                    ClearPluginRangeTrace(bookmark.Range, colors);
                     bookmark.Delete();
                 }
                 catch
@@ -162,6 +168,7 @@ namespace Manuscript_guide.Services
                 string.Equals(moduleType, "protected", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase);
             string protectedPrefix = CorrectionTracker.GetBookmarkPrefixForModule("protected");
+            var colors = GetBookmarkShadingColors(moduleType);
             int removed = 0, failures = 0;
             var slice = Stopwatch.StartNew();
             for (int i = bookmarks.Count; i >= 1; i--)
@@ -172,7 +179,7 @@ namespace Manuscript_guide.Services
                     Bookmark bookmark = bookmarks[i];
                     if (ShouldClearBookmark(bookmark.Name, modulePrefix, allowProtectedClear, protectedPrefix))
                     {
-                        ClearPluginRangeTrace(bookmark.Range);
+                        ClearPluginRangeTrace(bookmark.Range, colors);
                         bookmark.Delete();
                         removed++;
                     }
@@ -201,8 +208,35 @@ namespace Manuscript_guide.Services
                 return false;
             }
 
+            if (!IsPluginBookmark(name)) return false;
             return allowProtectedClear ||
                    !name.StartsWith(protectedPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsPluginBookmark(string name)
+        {
+            if (string.IsNullOrEmpty(name) || !name.StartsWith(BookmarkPrefix, StringComparison.OrdinalIgnoreCase)) return false;
+            int offset = name.LastIndexOf('_') + 1;
+            if (name.Length - offset != 32 || !Guid.TryParseExact(name.Substring(offset), "N", out _)) return false;
+            if (offset == BookmarkPrefix.Length) return true;
+            if (offset != 7) return false;
+            switch (name.Substring(3, 3).ToLowerInvariant())
+            {
+                case "pun": case "cap": case "das": case "dat": case "ita": case "sub":
+                case "wor": case "key": case "pro": return true;
+                default: return false;
+            }
+        }
+
+        internal static bool CanMarkRange(Range range)
+        {
+            return range != null && range.Shading.BackgroundPatternColor == WdColor.wdColorAutomatic;
+        }
+
+        private static bool IsLegacyComment(Comment comment, string text)
+        {
+            return text.StartsWith(CommentPrefix, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(comment.Author, CommentPrefix, StringComparison.OrdinalIgnoreCase);
         }
 
         private static async Task ClearPluginCommentsAsync(Document doc, CancellationToken cancellationToken)
@@ -215,7 +249,7 @@ namespace Manuscript_guide.Services
                 {
                     Comment comment = doc.Comments[i];
                     string commentText = comment.Range.Text ?? string.Empty;
-                    if (commentText.StartsWith(CommentPrefix, StringComparison.OrdinalIgnoreCase))
+                    if (IsLegacyComment(comment, commentText))
                     {
                         ClearPluginRangeTrace(comment.Scope);
                         comment.Delete();
@@ -386,7 +420,7 @@ namespace Manuscript_guide.Services
                 if (pluginColors.Contains(color))
                 {
                     if (DocumentScanContext.RangeTextMatches(candidate, match.Term))
-                        ClearPluginRangeTrace(candidate);
+                        ClearPluginRangeTrace(candidate, pluginColors);
                 }
                 else if (color == (int)WdConstants.wdUndefined && match.Length > 1 &&
                     DocumentScanContext.RangeTextMatches(candidate, match.Term))
@@ -419,7 +453,7 @@ namespace Manuscript_guide.Services
                 Range characterRange = characters[i].Duplicate;
                 if (pluginColors.Contains(GetBackgroundColor(characterRange)))
                 {
-                    ClearPluginRangeTrace(characterRange);
+                    ClearPluginRangeTrace(characterRange, pluginColors);
                 }
 
                 if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
@@ -531,6 +565,20 @@ namespace Manuscript_guide.Services
             }
         }
 
+        private static HashSet<int> GetBookmarkShadingColors(string moduleType)
+        {
+            var colors = GetPluginShadingColors(moduleType);
+            // One-off keyword colors are never saved to settings. Only recognize
+            // these additional fills on tracked bookmarks, not on arbitrary text.
+            if (string.Equals(moduleType, "keyword", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (string preset in new[] { KeywordYellow, KeywordGreen, KeywordCyan, KeywordPink })
+                    colors.Add((int)SettingsManager.HexToWdColor(preset));
+            }
+            return colors;
+        }
+
         private static HashSet<int> GetPluginShadingColors(string moduleType)
         {
             var colors = new HashSet<int>();
@@ -582,7 +630,7 @@ namespace Manuscript_guide.Services
                 {
                     Comment comment = doc.Comments[i];
                     string commentText = comment.Range.Text ?? string.Empty;
-                    if (commentText.StartsWith(CommentPrefix, StringComparison.OrdinalIgnoreCase))
+                    if (IsLegacyComment(comment, commentText))
                     {
                         ClearPluginRangeTrace(comment.Scope);
                         comment.Delete();
@@ -594,16 +642,20 @@ namespace Manuscript_guide.Services
             }
         }
 
-        internal static void ClearPluginRangeTrace(Range range)
+        internal static void ClearPluginRangeTrace(Range range) => ClearPluginRangeTrace(range, GetPluginShadingColors("all"));
+
+        private static void ClearPluginRangeTrace(Range range, HashSet<int> colors)
         {
             if (range == null)
             {
                 return;
             }
 
-            // ApplyActiveShading and ApplyFadedShading own only the background.
-            // Avoid two extra Word layout changes and preserve the author's pattern.
-            range.Shading.BackgroundPatternColor = WdColor.wdColorAutomatic;
+            // A tracked bookmark can survive manual changes to the fill. Do not
+            // remove an author's newer shade or a mixed range on bookmark cleanup.
+            var shading = range.Shading;
+            if (colors.Contains((int)shading.BackgroundPatternColor))
+                shading.BackgroundPatternColor = WdColor.wdColorAutomatic;
 
             // User highlights and plugin shading are independent Word channels.
             if (SettingsManager.IsRuleEnabled("global", "preserve_user_highlights")) return;

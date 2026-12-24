@@ -14,6 +14,20 @@ namespace Manuscript_guide.Models
 
         private bool _isFixed = false;
         private bool _isIgnored = false;
+        private bool _hasBatchConflict;
+
+        public bool IsExplanationOpen { get; set; }
+
+        public bool HasBatchConflict
+        {
+            get => _hasBatchConflict;
+            internal set
+            {
+                if (_hasBatchConflict == value) return;
+                _hasBatchConflict = value;
+                OnPropertyChanged(nameof(HasBatchConflict));
+            }
+        }
 
         public string IssueId { get; set; }
         public string Type { get; set; }        // e.g., "punc", "cap", "dash", "data", "ital", "sub", "word"
