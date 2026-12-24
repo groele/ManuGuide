@@ -34,19 +34,47 @@ namespace Manuscript_guide.Scanners
 
         private static readonly Regex UnicodeSubSupRegex = new Regex(
             @"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_]|[₀₁₂₃₄₅₆₇₈₉ₓ]|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼])*(?:[₀₁₂₃₄₅₆₇₈₉ₓ]|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼])(?:[A-Za-z0-9_]|[₀₁₂₃₄₅₆₇₈₉ₓ]|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼])*(?![A-Za-z0-9_])",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex ElementFormulaRegex = new Regex(
             @"(?<![A-Za-z0-9_])(?:[A-Z][a-z]?\d{0,3})*\d(?:[A-Z][a-z]?\d{0,3})*(?![A-Za-z0-9_])",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex DescriptiveSubscriptRegex = new Regex(
-            @"(?<![A-Za-z0-9_])(?:E[gF]|kB|V(?:g|th)|T(?:c|m)|R(?:s|sh)|I(?:d|sd|ph|PL)|PL)(?![A-Za-z0-9_])",
-            RegexOptions.Compiled);
+            @"(?<![A-Za-z0-9_])(?:E[gF]|kB|V(?:g|th)|T(?:c|m)|R(?:s|sh)|I(?:d|sd|ph|PL))(?![A-Za-z0-9_])",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex LatexInlineSubSupRegex = new Regex(
             @"(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})_\{?[A-Za-z0-9\-]{1,8}\}?|(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})\^\{?[A-Za-z0-9+\-=]{1,8}\}?",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        internal static void PlanFormatting(string text, FormattingQueryPlan plan)
+        {
+            if (SettingsManager.Current.UseNativeSubscript &&
+                SettingsManager.IsRuleEnabled("sub", "element_formula_subscript"))
+            {
+                foreach (var m in DocumentScanContext.EnumerateMatches(ElementFormulaRegex, text))
+                {
+                    if (!IsFormulaCandidate(text, m.Index, m.Value)) continue;
+                    for (int i = m.Index; i < m.Index + m.Length; i++)
+                        if (char.IsDigit(text[i]) && !plan.AddSubscript(i, 1)) return;
+                }
+            }
+            if (SettingsManager.IsRuleEnabled("sub", "descriptive_subscript"))
+            {
+                foreach (var m in DocumentScanContext.EnumerateMatches(DescriptiveSubscriptRegex, text))
+                {
+                    if (!LooksLikeDescriptiveSubscriptContext(text, m.Index, m.Value)) continue;
+                    if (!plan.AddSubscript(m.Index + 1, m.Length - 1) ||
+                        !plan.AddItalic(m.Index + 1, m.Length - 1)) return;
+                }
+            }
+        }
+
+        private static bool IsFormulaCandidate(string text, int index, string token)
+        {
+            return !LooksLikeSupplementalReferenceToken(text, index, token) && IsLikelyElementFormulaToken(token);
+        }
 
         public List<IssueItem> Scan(Document doc)
         {
@@ -87,14 +115,7 @@ namespace Manuscript_guide.Scanners
                 foreach (Match match in DocumentScanContext.EnumerateMatches(ElementFormulaRegex, text))
                 {
                     string formula = match.Value;
-                    if (LooksLikeSupplementalReferenceToken(text, match.Index, formula))
-                    {
-                        DocumentScanContext.RecordCandidate(ModuleType, "ChemicalSubscriptMissing");
-                        DocumentScanContext.RecordSkip(ModuleType, "ChemicalSubscriptMissing", ScannerSkipReason.RuleFilter);
-                        continue;
-                    }
-
-                    if (!IsLikelyElementFormulaToken(formula))
+                    if (!IsFormulaCandidate(text, match.Index, formula))
                     {
                         DocumentScanContext.RecordCandidate(ModuleType, "ChemicalSubscriptMissing");
                         DocumentScanContext.RecordSkip(ModuleType, "ChemicalSubscriptMissing", ScannerSkipReason.RuleFilter);
@@ -358,12 +379,6 @@ namespace Manuscript_guide.Scanners
             if (token == "Eg" || token == "EF" || token == "kB")
             {
                 return true;
-            }
-
-            if (token == "PL")
-            {
-                return LooksLikePhysicalContext(text, index) &&
-                       Regex.IsMatch(GetWindow(text, index, 40), @"\b(intensity|peak|spectrum|spectra|mapping|signal|emission)\b", RegexOptions.IgnoreCase);
             }
 
             return LooksLikePhysicalContext(text, index);

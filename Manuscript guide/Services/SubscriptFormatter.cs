@@ -34,73 +34,27 @@ namespace Manuscript_guide.Services
             formattedRange.Font.Subscript = 0;
             formattedRange.Font.Superscript = 0;
 
-            if (formatType == "chemical")
+            if (formatType == "chemical" || formatType == "unit")
             {
-                // Chemical subscripts: set all numbers to Subscript using native Find
-                Range findRange = doc.Range(formattedRange.Start, formattedRange.End);
-                Find find = findRange.Find;
-                find.ClearFormatting();
-                find.Text = "^#"; // Any digit
-                find.Forward = true;
-                find.Wrap = WdFindWrap.wdFindStop;
-                while (find.Execute())
+                // The corrected token is already in memory. Format consecutive
+                // digits/signs together without touching Word's shared Find state.
+                bool unit = formatType == "unit";
+                int origin = formattedRange.Start;
+                int run = -1;
+                for (int i = 0; i <= cleanAscii.Length; i++)
                 {
-                    if (findRange.Start >= formattedRange.End) break;
-                    findRange.Font.Subscript = 1;
-                    findRange.Font.Superscript = 0;
-                    findRange.Collapse(WdCollapseDirection.wdCollapseEnd);
-                    findRange.End = formattedRange.End;
-                }
-            }
-            else if (formatType == "unit")
-            {
-                // Physical units: e.g. cm-3, set negative symbols and numbers to Superscript using native Find
-                // 1. Find and superscript digits
-                Range findRange = doc.Range(formattedRange.Start, formattedRange.End);
-                Find find = findRange.Find;
-                find.ClearFormatting();
-                find.Text = "^#";
-                find.Forward = true;
-                find.Wrap = WdFindWrap.wdFindStop;
-                while (find.Execute())
-                {
-                    if (findRange.Start >= formattedRange.End) break;
-                    findRange.Font.Superscript = 1;
-                    findRange.Font.Subscript = 0;
-                    findRange.Collapse(WdCollapseDirection.wdCollapseEnd);
-                    findRange.End = formattedRange.End;
-                }
-
-                // 2. Find and superscript minus sign '-'
-                findRange = doc.Range(formattedRange.Start, formattedRange.End);
-                find = findRange.Find;
-                find.ClearFormatting();
-                find.Text = "-";
-                find.Forward = true;
-                find.Wrap = WdFindWrap.wdFindStop;
-                while (find.Execute())
-                {
-                    if (findRange.Start >= formattedRange.End) break;
-                    findRange.Font.Superscript = 1;
-                    findRange.Font.Subscript = 0;
-                    findRange.Collapse(WdCollapseDirection.wdCollapseEnd);
-                    findRange.End = formattedRange.End;
-                }
-
-                // 3. Find and superscript minus sign '−' (Unicode minus)
-                findRange = doc.Range(formattedRange.Start, formattedRange.End);
-                find = findRange.Find;
-                find.ClearFormatting();
-                find.Text = "−";
-                find.Forward = true;
-                find.Wrap = WdFindWrap.wdFindStop;
-                while (find.Execute())
-                {
-                    if (findRange.Start >= formattedRange.End) break;
-                    findRange.Font.Superscript = 1;
-                    findRange.Font.Subscript = 0;
-                    findRange.Collapse(WdCollapseDirection.wdCollapseEnd);
-                    findRange.End = formattedRange.End;
+                    if (i < cleanAscii.Length && (char.IsDigit(cleanAscii[i]) ||
+                        (unit && "-−+=".IndexOf(cleanAscii[i]) >= 0)))
+                    {
+                        if (run < 0) run = i;
+                    }
+                    else if (run >= 0)
+                    {
+                        Font font = doc.Range(origin + run, origin + i).Font;
+                        if (unit) font.Superscript = 1;
+                        else font.Subscript = 1;
+                        run = -1;
+                    }
                 }
             }
             else if (formatType == "desc")
@@ -171,11 +125,48 @@ namespace Manuscript_guide.Services
             }
             if (formatType == "unit")
             {
-                // cm-3 -> cm⁻³
-                return input.Replace("-3", "⁻³").Replace("-2", "⁻²").Replace("-1", "⁻¹")
-                            .Replace("^-3", "⁻³").Replace("^-2", "⁻²").Replace("^-1", "⁻¹");
+                return ConvertUnitExponentToUnicode(input);
             }
             return input;
+        }
+
+        private static string ConvertUnitExponentToUnicode(string input)
+        {
+            int exponentStart = input.LastIndexOf('^');
+            string prefix;
+            string exponent;
+            if (exponentStart >= 0)
+            {
+                prefix = input.Substring(0, exponentStart);
+                exponent = input.Substring(exponentStart + 1).Trim('{', '}');
+            }
+            else
+            {
+                int index = input.Length - 1;
+                while (index >= 0 && char.IsDigit(input[index])) index--;
+                if (index >= 0 && (input[index] == '-' || input[index] == '+' || input[index] == '=')) index--;
+                exponentStart = index + 1;
+                if (exponentStart >= input.Length)
+                {
+                    return input;
+                }
+                prefix = input.Substring(0, exponentStart);
+                exponent = input.Substring(exponentStart);
+            }
+
+            const string ascii = "0123456789+-=";
+            const string unicode = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼";
+            char[] chars = exponent.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                int mapped = ascii.IndexOf(chars[i]);
+                if (mapped < 0)
+                {
+                    return input;
+                }
+                chars[i] = unicode[mapped];
+            }
+            return prefix + new string(chars);
         }
     }
 }

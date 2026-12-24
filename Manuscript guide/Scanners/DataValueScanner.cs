@@ -11,25 +11,32 @@ namespace Manuscript_guide.Scanners
     {
         public string ModuleType => "data";
 
+        private static readonly Regex FigurePrefix = new Regex(
+            @"\b(?:fig(?:ure)?s?\.?|tables?|schemes?|panels?)\s*(?:S)?$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex Identifier = new Regex(
+            @"(?<!\d)\d{4}-\d{4}-\d{4}-\d{3}[\dXx](?!\d)",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
         private static readonly Regex UnitSpacingRegex = new Regex(
             @"\b(\d+(?:\.\d+)?)\s*(K|nm|µm|um|pm|mA|A|GHz|MHz|kHz|Hz|cm|mm|m|eV|meV|keV|V|Pa|GPa|MPa|s|min|h|kg|g|mg|mW|W|MW|dB|mol|M)\b",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex ScientificRegex = new Regex(
-            @"(\d+(?:\.\d+)?)\s*[xX*×]\s*10\s*(\^?\{?[-+]?\d+\}?|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)",
-            RegexOptions.Compiled);
+            @"(?<!\d)((?>\d+)(?:\.(?>\d+))?)\s*[xX*]\s*10\s*(\^\{[-+]?\d+\}|\^[-+]?\d+|\{[-+]?\d+\}|[-+]?\d+|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex FromRangeRegex = new Regex(
             @"\bfrom\s+(-?\d+(?:\.\d+)?)\s*[-–—]\s*(-?\d+(?:\.\d+)?)\b",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex RangeHyphenRegex = new Regex(
             @"\b(-?\d+(?:\.\d+)?)\s*[-—]\s*(-?\d+(?:\.\d+)?)\b",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex NegativeNumberRegex = new Regex(
             @"(?<=\s|^)-(\d+(\.\d+)?)\b",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         public List<IssueItem> Scan(Document doc)
         {
@@ -48,7 +55,7 @@ namespace Manuscript_guide.Scanners
                     string unit = match.Groups[2].Value;
 
                     // If there's no space between value and unit, flag it
-                    if (!origText.Contains(" ") && !origText.Contains("\u00A0")) // check space or non-breaking space
+                    if (origText.Length == value.Length + unit.Length && !IsFigureLabel(text, match.Index))
                     {
                         IssueItem issue = IssueMatchFactory.Create(
                             doc,
@@ -182,6 +189,7 @@ namespace Manuscript_guide.Scanners
                     int end = Math.Min(text.Length, span.End);
                     while (cursor <= end - 3)
                     {
+                        DocumentScanContext.CheckCancellation();
                         int index = text.IndexOf("+/-", cursor, end - cursor, StringComparison.Ordinal);
                         if (index < 0)
                         {
@@ -250,14 +258,41 @@ namespace Manuscript_guide.Scanners
                 return exponent;
             }
 
-            return exponent.Trim().Trim('{', '}');
+            string value = exponent.Trim();
+            if (Regex.IsMatch(value, @"^[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+$"))
+            {
+                return value;
+            }
+
+            if (value.StartsWith("^", StringComparison.Ordinal))
+            {
+                value = value.Substring(1);
+            }
+            if (value.Length >= 2 && value[0] == '{' && value[value.Length - 1] == '}')
+            {
+                value = value.Substring(1, value.Length - 2);
+            }
+
+            return "^" + value;
+        }
+
+        private static bool IsFigureLabel(string text, int index)
+        {
+            int start = Math.Max(0, index - 32);
+            return FigurePrefix.IsMatch(text.Substring(start, index - start));
         }
 
         private static bool LooksLikeDatePageOrDoi(string text, int index, int length)
         {
             int start = Math.Max(0, index - 24);
             int end = Math.Min(text.Length, index + length + 24);
+            if (IsFigureLabel(text, index)) return true;
             string window = text.Substring(start, end - start);
+            foreach (Match id in Identifier.Matches(window))
+            {
+                if (start + id.Index < index + length && start + id.Index + id.Length > index)
+                    return true;
+            }
             return Regex.IsMatch(window, @"(doi\s*:|10\.\d{4,9}/|pp\.?\s*$|pages?\s*$|Fig\.?\s*$|Table\s*$|\b\d{4}\s*[-–—]\s*\d{1,2}\s*[-–—]\s*\d{1,2}\b|\b\d{1,2}\s*[-–—]\s*\d{1,2}\s*[-–—]\s*\d{2,4}\b)", RegexOptions.IgnoreCase);
         }
     }

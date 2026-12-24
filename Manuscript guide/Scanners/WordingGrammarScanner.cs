@@ -18,7 +18,7 @@ namespace Manuscript_guide.Scanners
                 SettingKey = settingKey;
                 Subtype = subtype;
                 Pattern = pattern;
-                Regex = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
+                Regex = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
                 Replacement = replacement;
                 Description = description;
             }
@@ -55,7 +55,7 @@ namespace Manuscript_guide.Scanners
 
         private static readonly Regex DataPluralRegex = new Regex(
             @"\b(data)\s+(is|has|was)\b",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         public List<IssueItem> Scan(Document doc)
         {

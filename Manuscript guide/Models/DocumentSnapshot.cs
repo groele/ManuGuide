@@ -38,16 +38,18 @@ namespace Manuscript_guide.Models
         public void SortAndMerge()
         {
             _ranges.Sort((a, b) => a.Start.CompareTo(b.Start));
-            for (int i = _ranges.Count - 2; i >= 0; i--)
+            int used = 0;
+            for (int i = 0; i < _ranges.Count; i++)
             {
-                var current = _ranges[i];
-                var next = _ranges[i + 1];
-                if (current.End >= next.Start)
+                var next = _ranges[i];
+                if (used > 0 && _ranges[used - 1].End >= next.Start)
                 {
-                    _ranges[i] = (current.Start, Math.Max(current.End, next.End));
-                    _ranges.RemoveAt(i + 1);
+                    var last = _ranges[used - 1];
+                    _ranges[used - 1] = (last.Start, Math.Max(last.End, next.End));
                 }
+                else _ranges[used++] = next;
             }
+            _ranges.RemoveRange(used, _ranges.Count - used);
             _sortedRanges = _ranges.ToArray();
         }
 
@@ -120,6 +122,36 @@ namespace Manuscript_guide.Models
 
     public sealed class DocumentSnapshot
     {
+        // Null means the available indexes cover the entire scannable text.
+        // A targeted index is valid only for its frozen settings and module.
+        public string FormattingScope { get; internal set; }
+        public int FormattingQueryCount { get; internal set; }
+
+        internal DocumentSnapshot WithoutFormatting()
+        {
+            var copy = (DocumentSnapshot)MemberwiseClone();
+            copy.SnapshotId = Guid.NewGuid().ToString("N");
+            copy.Features &= ~Services.DocumentSnapshotBuilder.FontFeatures;
+            copy.FormattingScope = null;
+            copy.FormattingQueryCount = 0;
+            copy.Italics = copy.Subscripts = copy.Superscripts = FormattingIndex.Empty;
+            return copy;
+        }
+
+        internal DocumentSnapshot WithFormatting(SnapshotFeatures features, Services.FormattingQueryPlan plan, string module)
+        {
+            var copy = (DocumentSnapshot)MemberwiseClone();
+            copy.SnapshotId = Guid.NewGuid().ToString("N");
+            copy.Features = features;
+            copy.Warnings = new List<string>(Warnings);
+            if (plan != null && !plan.FullIndex)
+            {
+                copy.FormattingScope = module;
+                copy.FormattingQueryCount = plan.Italics.Count + plan.Subscripts.Count;
+            }
+            return copy;
+        }
+
         public string SnapshotId { get; set; } = Guid.NewGuid().ToString("N");
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public SnapshotFeatures Features { get; set; } = SnapshotFeatures.None;
@@ -131,6 +163,9 @@ namespace Manuscript_guide.Models
         public int ContentStart { get; set; }
         public int ContentEnd { get; set; }
 
+        // Word's visible text omits field instructions and expands end-of-cell
+        // marks. Keep it for version checks, never use it as a Word coordinate.
+        public string SourceText { get; set; }
         public string FullText { get; set; } = string.Empty;
 
         public IReadOnlyList<ParagraphRange> Paragraphs { get; set; } = Array.Empty<ParagraphRange>();

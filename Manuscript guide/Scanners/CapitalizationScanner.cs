@@ -13,33 +13,33 @@ namespace Manuscript_guide.Scanners
         private const int MaxStoredPositionsPerVariant = 500;
 
         private static readonly Regex DefinitionRegex = new Regex(
-            @"\b([a-zA-Z\s\-]{3,50}) \(([A-Z]{2,6})\)\b",
-            RegexOptions.Compiled);
-        private static readonly Regex AcronymRegex = new Regex(@"\b[A-Z]{2,6}\b", RegexOptions.Compiled);
+            @"\b([a-zA-Z0-9 \t\-]{3,80}) \(([A-Z]{2,6})\)(?![A-Za-z0-9_])",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex AcronymRegex = new Regex(@"\b[A-Z]{2,6}\b", RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex SentenceStartRegex = new Regex(
             @"(^|\r|\n|[.!?]\s+)([a-zA-Z]+)",
-            RegexOptions.Compiled);
-        private static readonly Regex WordRegex = new Regex(@"\b[a-zA-Z]{3,20}\b", RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex WordRegex = new Regex(@"\b[a-zA-Z]{3,20}\b", RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex CrossRefRegex = new Regex(
             @"\b(fig\.|figure|table|eq\.|equation|ref\.)(\s+)(\d+[A-Za-z]?|[A-Z])\b",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex RomanNumeralRegex = new Regex(
             @"^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex UnitTokenRegex = new Regex(
             @"^(K|V|A|W|Hz|GHz|MHz|THz|eV|meV|keV|nm|um|cm|mm|Pa|GPa|MPa|mol|M)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex MaterialTokenRegex = new Regex(
             @"^(MoS|WS|WSe|MoSe|hBN|SiO|AlO|TiO|ITO|FTO)\d*$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex NonNameCharacterRegex = new Regex(
             @"[^a-zA-Z\s\-]",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly HashSet<string> CommonShortWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "THE", "AND", "FOR", "BUT", "NOT", "YES", "WHO", "YOU", "ITS", "HAS", "HAD", "WAS", "ARE",
             "SI", "DOI", "URL", "PDF", "XML", "HTML", "CSV", "AFM", "SEM", "TEM", "XRD", "XPS",
-            "PL", "DFT", "DOS", "PDOS", "FET", "LED", "OLED", "TMD", "TMDC"
+            "PL", "DFT", "DOS", "PDOS", "FET", "LED", "OLED", "TMD", "TMDC", "FIG", "EQ", "REF"
         };
 
         public List<IssueItem> Scan(Document doc)
@@ -153,6 +153,7 @@ namespace Manuscript_guide.Scanners
             // Check acronyms for missing definition or definition lag
             foreach (var kvp in firstUsagePositions)
             {
+                DocumentScanContext.CheckCancellation();
                 string acronym = kvp.Key;
                 int firstUseIndex = kvp.Value;
 
@@ -231,6 +232,7 @@ namespace Manuscript_guide.Scanners
             // Majority-decision check
             foreach (var kvp in casingMap)
             {
+                DocumentScanContext.CheckCancellation();
                 var variants = kvp.Value;
                 if (variants.Count > 1)
                 {
@@ -241,7 +243,7 @@ namespace Manuscript_guide.Scanners
 
                     foreach (var varKvp in variants)
                     {
-                            int c = varKvp.Value.Count;
+                        int c = varKvp.Value.Count;
                         totalCount += c;
                         if (c > maxCount)
                         {
@@ -259,8 +261,12 @@ namespace Manuscript_guide.Scanners
                             string spelling = varKvp.Key;
                             if (spelling == majorityVariant) continue;
 
-                            // All minority occurrences are flagged as inconsistent
-                            foreach (int charIndex in varKvp.Value.Positions)
+                            // Stored positions still pass through the normal shared issue
+                            // budget. Only the unretained tail needs separate accounting.
+                            var minority = varKvp.Value;
+                            DocumentScanContext.RecordOmittedCandidates(ModuleType, "CasingInconsistency",
+                                minority.Count - minority.Positions.Count);
+                            foreach (int charIndex in minority.Positions)
                             {
                                 AddIssue(doc, text, issues, "CasingInconsistency", charIndex, spelling.Length, spelling, majorityVariant,
                                     $"大小写全局不一致。全篇主要使用 '{majorityVariant}' （{maxCount}次，占比 {ratio:F1}%），而此处拼写为 '{spelling}'。");
@@ -276,21 +282,25 @@ namespace Manuscript_guide.Scanners
             string cleanFull = NonNameCharacterRegex.Replace(fullName, "");
             string[] words = cleanFull.Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries);
 
-            if (words.Length < acronym.Length) return false;
-
-            // Check if the letters of acronym roughly match the first letters of words
-            int acronymIndex = 0;
-            for (int i = 0; i < words.Length; i++)
+            // Read backwards from the parenthesis. An established abbreviation
+            // can contribute several initials, e.g. time-resolved PL (TRPL).
+            int acronymIndex = acronym.Length - 1;
+            for (int i = words.Length - 1; i >= 0 && acronymIndex >= 0; i--)
             {
-                if (acronymIndex < acronym.Length && 
-                    words[i].Length > 0 && 
-                    char.ToLower(words[i][0]) == char.ToLower(acronym[acronymIndex]))
-                {
-                    acronymIndex++;
-                }
+                string word = words[i];
+                if (word.Length > 1 && word.Length <= acronymIndex + 1 &&
+                    string.CompareOrdinal(acronym, acronymIndex + 1 - word.Length, word, 0, word.Length) == 0)
+                    acronymIndex -= word.Length;
+                else if (char.ToUpperInvariant(word[0]) == acronym[acronymIndex])
+                    acronymIndex--;
+                else if (acronymIndex >= 1 && acronym[acronymIndex - 1] == 'H' &&
+                    acronym[acronymIndex] == 'B' &&
+                    (word.StartsWith("homobilayer", StringComparison.OrdinalIgnoreCase) ||
+                     word.StartsWith("heterobilayer", StringComparison.OrdinalIgnoreCase)))
+                    acronymIndex -= 2;
             }
 
-            return acronymIndex == acronym.Length;
+            return acronymIndex < 0;
         }
 
         private bool IsRomanNumeral(string text)

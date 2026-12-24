@@ -26,7 +26,7 @@ namespace Manuscript_guide.Services
             Document doc,
             SnapshotFeatures requiredFeatures,
             string settingsHash,
-            out DocumentSnapshot snapshot)
+            out DocumentSnapshot snapshot, string module = null, bool allowStructureOnly = false)
         {
             snapshot = null;
             if (!CanReuseSavedDocument(doc, out DateTime fileStampUtc))
@@ -40,23 +40,41 @@ namespace Manuscript_guide.Services
                 if (!States.TryGetValue(key, out DocumentState state) ||
                     state.Snapshot == null ||
                     !state.Snapshot.IsComplete ||
-                    (state.Snapshot.Features & requiredFeatures) != requiredFeatures ||
                     !string.Equals(state.SettingsHash, settingsHash, StringComparison.Ordinal) ||
                     state.FileStampUtc != fileStampUtc)
                 {
                     return false;
                 }
 
+                var stored = state.Snapshot;
+                var structure = requiredFeatures & ~DocumentSnapshotBuilder.FontFeatures;
+                if ((stored.Features & structure) != structure) return false;
+                bool scopeMatches = stored.FormattingScope == null || stored.FormattingScope == "all" ||
+                    stored.FormattingScope == module || structure == requiredFeatures;
+                if (!scopeMatches || (stored.Features & requiredFeatures) != requiredFeatures)
+                {
+                    if (!allowStructureOnly) return false;
+                    // A subscript pass may have read only the italic suffix of Vth.
+                    // Reuse field coordinates, never those partial font indexes.
+                    snapshot = stored.WithoutFormatting();
+                }
+                else snapshot = stored;
                 state.LastAccessUtc = DateTime.UtcNow;
-                snapshot = state.Snapshot;
-                return true;
             }
+            // A field refresh can change same-length visible results without a disk write.
+            // Never read Word objects while holding the shared cache lock.
+            if (IsSnapshotCurrent(doc, snapshot, out _)) return true;
+            snapshot = null;
+            InvalidateDocument(doc);
+            return false;
         }
 
         public static void StoreSnapshot(Document doc, DocumentSnapshot snapshot, string settingsHash)
         {
-            if (doc == null || snapshot == null || !snapshot.IsComplete ||
-                !CanReuseSavedDocument(doc, out DateTime fileStampUtc))
+            if (doc == null || snapshot == null || !snapshot.IsComplete || !snapshot.WasDocumentSaved ||
+                snapshot.SourceFileWriteTimeUtc == DateTime.MinValue ||
+                !CanReuseSavedDocument(doc, out DateTime fileStampUtc) ||
+                snapshot.SourceFileWriteTimeUtc != fileStampUtc)
             {
                 return;
             }
@@ -101,6 +119,16 @@ namespace Manuscript_guide.Services
                 {
                     state.LastAccessUtc = DateTime.UtcNow;
                     issues = CloneIssues(cached);
+                    return true;
+                }
+
+                // Only complete, untruncated scans reach StoreIssues. A module
+                // view of "all" therefore needs no additional regex or Word pass.
+                if (state != null && moduleType != "all" && state.Results.TryGetValue(
+                    BuildResultKey("all", snapshot.SnapshotId, settingsHash), out var full))
+                {
+                    state.LastAccessUtc = DateTime.UtcNow;
+                    issues = CloneIssues(full.Where(i => i.Type == moduleType));
                     return true;
                 }
             }
@@ -179,8 +207,10 @@ namespace Manuscript_guide.Services
 
             try
             {
-                string currentText = doc.Content.Text ?? string.Empty;
-                if (!string.Equals(currentText, snapshot.FullText, StringComparison.Ordinal))
+                var content = doc.Content;
+                string currentText = content.Text ?? string.Empty;
+                if (content.End != snapshot.ContentEnd ||
+                    !string.Equals(currentText, snapshot.SourceText ?? snapshot.FullText, StringComparison.Ordinal))
                 {
                     reason = "扫描后正文内容已经变化";
                     return false;
@@ -315,7 +345,9 @@ namespace Manuscript_guide.Services
                     RecommendFix = issue.RecommendFix,
                     Desc = issue.Desc,
                     Context = issue.Context,
-                    TargetMark = issue.TargetMark
+                    TargetMark = issue.TargetMark,
+                    CanAutoFix = issue.CanAutoFix,
+                    AutoFixReason = issue.AutoFixReason
                 });
             }
             return clone;

@@ -28,6 +28,8 @@ namespace Manuscript_guide.Models
         public string Desc { get; set; }        // Diagnostic details
         public string Context { get; set; }     // Context snippet around the issue
         public string TargetMark { get; set; }  // Highlight element identifier
+        public bool CanAutoFix { get; set; } = true;
+        public string AutoFixReason { get; set; }
 
         /// <summary>
         /// Whether this issue has been accepted and corrected.

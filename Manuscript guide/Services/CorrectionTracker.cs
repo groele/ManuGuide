@@ -98,26 +98,15 @@ namespace Manuscript_guide.Services
                 return legacyName;
             }
 
-            string compactIssueId = issueId.Replace("-", "");
-            string legacySuffix = "_" + normalizedIssueId;
-            string compactSuffix = "_" + compactIssueId;
-            for (int i = 1; i <= doc.Bookmarks.Count; i++)
+            // Resolve legacy names with a fixed set of direct lookups. A missing
+            // bookmark must never trigger a synchronous scan of the Word collection.
+            string compactName = CreateBookmarkName(issueId, null);
+            if (doc.Bookmarks.Exists(compactName)) return compactName;
+            if (!string.IsNullOrEmpty(moduleType))
             {
-                try
-                {
-                    string name = doc.Bookmarks[i].Name;
-                    if (name.StartsWith("mg_", StringComparison.OrdinalIgnoreCase) &&
-                        (name.EndsWith(legacySuffix, StringComparison.OrdinalIgnoreCase) ||
-                         name.EndsWith(compactSuffix, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        return name;
-                    }
-                }
-                catch
-                {
-                }
+                string legacyModule = GetBookmarkPrefixForModule(moduleType) + normalizedIssueId;
+                if (legacyModule.Length <= 40 && doc.Bookmarks.Exists(legacyModule)) return legacyModule;
             }
-
             return legacyName;
         }
 
@@ -143,23 +132,38 @@ namespace Manuscript_guide.Services
             return "mg_" + shortModule + "_";
         }
 
+        public bool ExecuteTextCorrection(Document doc, string issueId, string moduleType, string newText)
+        {
+            return ExecuteCorrection(doc, issueId, moduleType, newText);
+        }
+
         // Executes correction and creates a backup
-        public bool ExecuteCorrection(Document doc, string issueId, string moduleType, string newText, Action<Range> customFormatAction = null)
+        public bool ExecuteCorrection(
+            Document doc,
+            string issueId,
+            string moduleType,
+            string newText,
+            Action<Range> customFormatAction = null,
+            bool protectionAlreadyValidated = false)
         {
             string bookmarkName = FindBookmarkName(doc, issueId, moduleType);
             if (!doc.Bookmarks.Exists(bookmarkName)) return false;
 
+            IssueBackup backup = null;
+            int originalStart = -1;
+
             try
             {
                 Range range = doc.Bookmarks[bookmarkName].Range;
-                if (ProtectedRangeService.IsRangeProtected(range))
+                if (!protectionAlreadyValidated && ProtectedRangeService.IsRangeProtected(range))
                 {
                     return false;
                 }
 
                 string originalText = range.Text;
+                originalStart = range.Start;
 
-                var backup = new IssueBackup
+                backup = new IssueBackup
                 {
                     IssueId = issueId,
                     BookmarkName = bookmarkName,
@@ -178,40 +182,84 @@ namespace Manuscript_guide.Services
                     range.Text = newText;
                 }
 
-                // Re-establish range and bookmark on the corrected text
-                Range newRange = doc.Range(range.Start, range.Start + newText.Length);
-                if (doc.Bookmarks.Exists(bookmarkName))
-                {
-                    doc.Bookmarks[bookmarkName].Delete();
-                }
-                doc.Bookmarks.Add(bookmarkName, newRange);
-
-                // Apply formatting (e.g. subscript formatting or variable uprighting).
-                // A provider may itself rewrite the range, so recreate the
-                // bookmark after it finishes and only then apply review shading.
-                customFormatAction?.Invoke(newRange);
-                int finalStart = newRange.Start;
-                int finalEnd = Math.Max(finalStart, newRange.End);
-                Range finalRange = doc.Range(finalStart, finalEnd);
-                if (doc.Bookmarks.Exists(bookmarkName))
-                {
-                    doc.Bookmarks[bookmarkName].Delete();
-                }
+                // Word Bookmarks.Add redefines a named bookmark. Only anchor
+                // the final range, after a formatter has made any text changes.
+                Range finalRange = doc.Range(originalStart, originalStart + newText.Length);
+                customFormatAction?.Invoke(finalRange);
                 doc.Bookmarks.Add(bookmarkName, finalRange);
 
                 // Keep a lightweight visible review trace without entering Word comment mode.
-                ShadingManager.ApplyFadedShading(finalRange, moduleType);
+                ShadingManager.ApplyFadedShading(finalRange, moduleType, protectionAlreadyValidated);
                 return true;
             }
             catch (Exception)
             {
-                // Safety guard for Word Interop thread exceptions
+                // Word edits are not inherently transactional. If formatting or
+                // shading fails after the text write, restore the original text,
+                // aggregate formatting and bookmark before reporting failure.
+                TryRollbackFailedCorrection(doc, issueId, bookmarkName, newText, backup, originalStart);
                 return false;
             }
         }
 
+        private void TryRollbackFailedCorrection(
+            Document doc,
+            string issueId,
+            string bookmarkName,
+            string attemptedText,
+            IssueBackup backup,
+            int originalStart)
+        {
+            if (doc == null || backup == null || originalStart < 0)
+            {
+                return;
+            }
+
+            try
+            {
+                Range changedRange;
+                if (doc.Bookmarks.Exists(bookmarkName))
+                {
+                    changedRange = doc.Bookmarks[bookmarkName].Range;
+                }
+                else
+                {
+                    int attemptedLength = (attemptedText ?? string.Empty).Length;
+                    int end = Math.Min(doc.Content.End, originalStart + attemptedLength);
+                    changedRange = doc.Range(originalStart, Math.Max(originalStart, end));
+                }
+
+                // A failed shading write must not prevent rollback of the text.
+                try { ShadingManager.ClearPluginRangeTrace(changedRange); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
+                changedRange.Text = backup.OriginalText;
+                Range restored = doc.Range(originalStart, originalStart + backup.OriginalText.Length);
+                restored.Font.Subscript = backup.IsSubscript;
+                restored.Font.Superscript = backup.IsSuperscript;
+                restored.Font.Italic = backup.IsItalic;
+
+                if (doc.Bookmarks.Exists(bookmarkName))
+                {
+                    doc.Bookmarks[bookmarkName].Delete();
+                }
+                doc.Bookmarks.Add(bookmarkName, restored);
+
+                Dictionary<string, IssueBackup> backups = GetBackups(doc, false);
+                backups?.Remove(issueId);
+            }
+            catch
+            {
+                // The caller still receives false. A document-level backup and
+                // Word's undo record remain the final recovery boundary.
+            }
+        }
+
         // Reverts a previous correction
-        public bool ExecuteUndo(Document doc, string issueId, string moduleType)
+        public bool ExecuteUndo(
+            Document doc,
+            string issueId,
+            string moduleType,
+            bool protectionAlreadyValidated = false)
         {
             Dictionary<string, IssueBackup> backups = GetBackups(doc, false);
             if (backups == null || !backups.ContainsKey(issueId)) return false;
@@ -222,7 +270,7 @@ namespace Manuscript_guide.Services
             try
             {
                 Range currentRange = doc.Bookmarks[backup.BookmarkName].Range;
-                if (ProtectedRangeService.IsRangeProtected(currentRange))
+                if (!protectionAlreadyValidated && ProtectedRangeService.IsRangeProtected(currentRange))
                 {
                     return false;
                 }
@@ -240,7 +288,10 @@ namespace Manuscript_guide.Services
                 revertedRange.Font.Italic = backup.IsItalic;
 
                 // Restore high-contrast active diagnostic highlight color
-                ShadingManager.ApplyActiveShading(revertedRange, moduleType);
+                ShadingManager.ApplyActiveShading(
+                    revertedRange,
+                    moduleType,
+                    protectionAlreadyValidated);
 
                 // Clean up backup entry
                 backups.Remove(issueId);

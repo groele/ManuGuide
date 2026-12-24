@@ -40,6 +40,7 @@ namespace Manuscript_guide.Scanners
                     int end = Math.Min(text.Length, span.End);
                     for (int i = start; i < end; i++)
                     {
+                        if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
                         if (!TryGetFullWidthRule(text[i], out FullWidthRule rule) ||
                             !IsLikelyEnglishContext(text, i))
                         {
@@ -55,7 +56,7 @@ namespace Manuscript_guide.Scanners
                             i,
                             1,
                             original,
-                            rule.Replacement,
+                            BuildFullWidthReplacement(text, i, rule),
                             rule.Description);
                         if (issue != null)
                         {
@@ -104,6 +105,7 @@ namespace Manuscript_guide.Scanners
                     int end = Math.Min(text.Length, span.End);
                     for (int i = start; i < end; i++)
                     {
+                        if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
                         if (text[i] == '\u00B5')
                         {
                             IssueItem issue = IssueMatchFactory.Create(
@@ -311,23 +313,23 @@ namespace Manuscript_guide.Scanners
         }
 
         private static readonly FullWidthRule FullWidthCommaRule =
-            new FullWidthRule(", ", "全角逗号", "在英文手稿中误用了中文全角逗号“，”");
+            new FullWidthRule(",", "全角逗号", "在英文手稿中误用了中文全角逗号“，”");
         private static readonly FullWidthRule FullWidthPeriodRule =
-            new FullWidthRule(". ", "全角句号", "在英文手稿中误用了中文全角句号“。”");
+            new FullWidthRule(".", "全角句号", "在英文手稿中误用了中文全角句号“。”");
         private static readonly FullWidthRule FullWidthSemicolonRule =
-            new FullWidthRule("; ", "全角分号", "在英文手稿中误用了中文全角分号“；”");
+            new FullWidthRule(";", "全角分号", "在英文手稿中误用了中文全角分号“；”");
         private static readonly FullWidthRule FullWidthColonRule =
-            new FullWidthRule(": ", "全角冒号", "在英文手稿中误用了中文全角冒号“：”");
+            new FullWidthRule(":", "全角冒号", "在英文手稿中误用了中文全角冒号“：”");
         private static readonly FullWidthRule FullWidthOpenParenRule =
-            new FullWidthRule(" (", "全角括号", "在英文手稿中误用了中文全角左括号“（”");
+            new FullWidthRule("(", "全角括号", "在英文手稿中误用了中文全角左括号“（”");
         private static readonly FullWidthRule FullWidthCloseParenRule =
-            new FullWidthRule(") ", "全角括号", "在英文手稿中误用了中文全角右括号“）”");
+            new FullWidthRule(")", "全角括号", "在英文手稿中误用了中文全角右括号“）”");
         private static readonly Regex MissingSpaceRegex = new Regex(
             @"([a-zA-Z0-9])([,;:?!])([a-zA-Z])",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex UrlOrEmailContextRegex = new Regex(
             @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|@\w|[\w.-]+\.[A-Za-z]{2,})",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static bool TryGetFullWidthRule(char value, out FullWidthRule rule)
         {
@@ -355,6 +357,24 @@ namespace Manuscript_guide.Scanners
                     rule = null;
                     return false;
             }
+        }
+
+        private static string BuildFullWidthReplacement(string text, int index, FullWidthRule rule)
+        {
+            string replacement = rule.Replacement;
+            if (replacement == "(" || replacement == ")")
+            {
+                return replacement;
+            }
+
+            int next = index + 1;
+            if (next >= text.Length || char.IsWhiteSpace(text[next]) ||
+                ",.;:?!)]}".IndexOf(text[next]) >= 0)
+            {
+                return replacement;
+            }
+
+            return replacement + " ";
         }
 
         private static bool IsLikelyEnglishContext(string text, int index)
@@ -385,7 +405,7 @@ namespace Manuscript_guide.Scanners
             int start = Math.Max(0, index - 20);
             int end = Math.Min(text.Length, index + length + 20);
             string snippet = text.Substring(start, end - start);
-            snippet = snippet.Replace("\r", " ").Replace("\n", " ");
+            snippet = snippet.Replace('\u0001', ' ').Replace("\r", " ").Replace("\n", " ");
 
             int matchOffset = index - start;
             if (matchOffset >= 0 && matchOffset < snippet.Length)

@@ -29,3 +29,10 @@ Desktop.ini
 ## Rider
 .idea/
 *.sln.iml
+
+## Local signing material and generated installers
+*.pfx
+*.p12
+*.snk
+*.key
+/Manuscript guide/dist/

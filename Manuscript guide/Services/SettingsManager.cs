@@ -220,6 +220,7 @@ namespace Manuscript_guide.Services
 
         public static PluginSettings CreateReadSnapshot()
         {
+            if (scanSnapshot.Value != null) return Clone(scanSnapshot.Value);
             lock (_lock)
             {
                 if (_current == null)

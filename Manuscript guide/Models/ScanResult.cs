@@ -19,6 +19,9 @@ namespace Manuscript_guide.Models
         public bool UsedResultCache { get; set; }
         public bool WasTruncated { get; set; }
         public int SuppressedIssueCount { get; set; }
+        public TimeSpan TotalDuration { get; set; }
+        public TimeSpan StructureDuration { get; set; }
+        public TimeSpan FormattingDuration { get; set; }
         public TimeSpan SnapshotDuration { get; set; }
         public TimeSpan ScanDuration { get; set; }
     }

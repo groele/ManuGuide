@@ -112,9 +112,19 @@ namespace Manuscript_guide.Services
             switch ((moduleType ?? string.Empty).ToLowerInvariant())
             {
                 case "ital":
-                    return features | SnapshotFeatures.Italics;
+                    foreach (var rule in DiagnosticRuleRegistry.GetRulesForModule("ital"))
+                    {
+                        if (SettingsManager.IsRuleEnabled("ital", rule.RuleId))
+                            return features | SnapshotFeatures.Italics;
+                    }
+                    return features;
                 case "sub":
-                    return features | SnapshotFeatures.Italics | SnapshotFeatures.Subscripts;
+                    if (SettingsManager.IsRuleEnabled("sub", "descriptive_subscript"))
+                        return features | SnapshotFeatures.Italics | SnapshotFeatures.Subscripts;
+                    if (SettingsManager.Current.UseNativeSubscript &&
+                        SettingsManager.IsRuleEnabled("sub", "element_formula_subscript"))
+                        return features | SnapshotFeatures.Subscripts;
+                    return features;
                 case "punc":
                     bool equationRulesEnabled =
                         SettingsManager.IsRuleEnabled("punc", "equation_spacing") ||

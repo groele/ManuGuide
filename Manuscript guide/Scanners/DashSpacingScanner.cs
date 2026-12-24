@@ -13,16 +13,16 @@ namespace Manuscript_guide.Scanners
 
         private static readonly Regex CjkToLatinRegex = new Regex(
             @"([\u4e00-\u9fa5])([a-zA-Z0-9])",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex LatinToCjkRegex = new Regex(
             @"([a-zA-Z0-9])([\u4e00-\u9fa5])",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex CompoundPatternRegex = new Regex(
-            @"\b(?:exciton-polariton|spin-orbit|metal-semiconductor|gate-doping|electron-phonon|density-functional|metal-insulator|structure-property|donor-acceptor|hole-electron|vapor-liquid-solid|temperature-dependent)\b",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"\b(?:exciton-polariton|spin-orbit|metal-semiconductor|gate-doping|electron-phonon|metal-insulator|structure-property|donor-acceptor|hole-electron|vapor-liquid-solid)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex MixedSpacingExclusionRegex = new Regex(
             @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|[A-Z][a-z]?\d+[A-Za-z]*|[A-Za-z]*\d+[A-Z][a-z]?|sample\s*[A-Z]?\d+|Fig\.?\s*\d+|Table\s*\d+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         public List<IssueItem> Scan(Document doc)
         {

@@ -235,6 +235,7 @@
     <Compile Include="Services\DocumentScanContext.cs" />
     <Compile Include="Services\DocumentStateManager.cs" />
     <Compile Include="Services\IssueMetadataService.cs" />
+    <Compile Include="Services\MultiPatternTextMatcher.cs" />
     <Compile Include="Services\ProtectedRangeService.cs" />
     <Compile Include="Services\ScannerRuleStats.cs" />
     <Compile Include="Services\ScannerTestCorpus.cs" />
@@ -244,6 +245,7 @@
     <Compile Include="Services\CorrectionTracker.cs" />
     <Compile Include="Services\SubscriptFormatter.cs" />
     <Compile Include="Services\DocumentSnapshotBuilder.cs" />
+    <Compile Include="Services\FormattingQueryPlan.cs" />
     <Compile Include="Services\ScannerOrchestrator.cs" />
     <Compile Include="Scanners\ISpecializedScanner.cs" />
     <Compile Include="Scanners\IssueMatchFactory.cs" />
@@ -278,18 +280,35 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <SignManifests>true</SignManifests>
-  </PropertyGroup>
-  <PropertyGroup>
-    <ManifestKeyFile>Manuscript guide_TemporaryKey.pfx</ManifestKeyFile>
-  </PropertyGroup>
-  <PropertyGroup>
-    <ManifestCertificateThumbprint>4AD4DF0236BB41233BF7E10457314814644DF227</ManifestCertificateThumbprint>
+    <ApplicationVersion>1.2.0.0</ApplicationVersion>
+    <PublisherName>ManuGuide</PublisherName>
+    <!-- Signing uses a certificate from the local personal store. -->
+    <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>
+    <SignManifests Condition="'$(ManifestCertificateThumbprint)' != ''">true</SignManifests>
+    <SignManifests Condition="'$(ManifestCertificateThumbprint)' == ''">false</SignManifests>
   </PropertyGroup>
   <!-- Include the build rules for a C# project. -->
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- Include additional build rules for an Office application add-in. -->
   <Import Project="$(VSToolsPath)\OfficeTools\Microsoft.VisualStudio.Tools.Office.targets" Condition="'$(VSToolsPath)' != ''" />
+  <!-- Do not register the staging directory in Word when packaging. -->
+  <PropertyGroup Condition="'$(ManuGuidePackageOnly)' == 'true'">
+    <PrepareForRunDependsOn>CopyFilesToOutputDirectory;VisualStudioForApplicationsBuild</PrepareForRunDependsOn>
+  </PropertyGroup>
+  <!-- The Office build target uses the local machine's registered organization.
+       Generate the distributable descriptor with explicit product metadata. -->
+  <Target Name="SetPackagePublisher" AfterTargets="VisualStudioForApplicationsBuild"
+          Condition="'$(ManuGuidePackageOnly)' == 'true'">
+    <GenerateDeploymentManifest
+        EntryPoint="@(ApplicationManifestWithPathForBuildCollection)"
+        AssemblyName="$(DeploymentManifestFileName)" AssemblyVersion="$(PublishVersion)"
+        OutputManifest="@(DeploymentManifestWithPathCollection)" Platform="$(PlatformTarget)"
+        Product="ManuGuide" Publisher="$(PublisherName)" Install="false"
+        TargetFrameworkMoniker="$(TargetFrameworkMoniker)" TargetFrameworkVersion="$(TargetFrameworkVersion)" />
+    <SignFile CertificateThumbprint="$(CertificateThumbprint)"
+              SigningTarget="$(OutDir)$(DeploymentManifestFileName)"
+              TimestampUrl="$(ManifestTimestampUrl)" TargetFrameworkVersion="$(TargetFrameworkVersion)" />
+  </Target>
   <!-- This section defines VSTO properties that describe the host-changeable project properties. -->
   <ProjectExtensions>
     <VisualStudio>

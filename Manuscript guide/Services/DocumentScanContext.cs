@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 
@@ -9,6 +10,14 @@ namespace Manuscript_guide.Services
     public sealed class DocumentScanContext : IDisposable
     {
         private static readonly System.Threading.AsyncLocal<DocumentScanContext> currentLocal = new System.Threading.AsyncLocal<DocumentScanContext>();
+        internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
+        private readonly CancellationToken cancellationToken;
+
+        internal static void CheckCancellation()
+        {
+            currentLocal.Value?.cancellationToken.ThrowIfCancellationRequested();
+        }
+
         private readonly object statsLock = new object();
         private readonly object issueBudgetLock = new object();
         private readonly Dictionary<string, int> issueCountsByModule = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -16,7 +25,8 @@ namespace Manuscript_guide.Services
         private readonly HashSet<IssueReservationKey> reservedIssues = new HashSet<IssueReservationKey>();
         private const int MaxIssuesPerRule = 500;
         private const int MaxIssuesPerModule = 2000;
-        private const int MaxIssuesPerScan = 5000;
+        internal const int MaxIssuesPerScan = 5000;
+        private readonly int capacity = MaxIssuesPerScan;
         private int acceptedIssueCount;
         private int suppressedIssueCount;
 
@@ -34,8 +44,11 @@ namespace Manuscript_guide.Services
             currentLocal.Value = this;
         }
 
-        private DocumentScanContext(Document doc, DocumentSnapshot snapshot)
+        private DocumentScanContext(Document doc, DocumentSnapshot snapshot, CancellationToken token, int remaining)
         {
+            cancellationToken = token;
+            capacity = remaining;
+            token.ThrowIfCancellationRequested();
             Document = doc;
             Snapshot = snapshot;
             ContentStart = snapshot.ContentStart;
@@ -43,18 +56,8 @@ namespace Manuscript_guide.Services
             ProtectedRanges = new List<ProtectedTextRange>(snapshot.ProtectedRanges.Ranges);
             RuleStats = new Dictionary<string, ScannerRuleStats>();
             
-            TextSegments = new List<TextSegment>();
-            foreach (var p in snapshot.Paragraphs)
-            {
-                TextSegments.Add(new TextSegment
-                {
-                    TextStart = p.Start,
-                    TextEnd = p.End,
-                    DocumentStart = p.Start + ContentStart,
-                    DocumentEnd = p.End + ContentStart
-                });
-            }
-
+            // Snapshot offsets are relative to ContentStart. Only the legacy live
+            // context needs paragraph mappings.
             previous = currentLocal.Value;
             currentLocal.Value = this;
         }
@@ -79,7 +82,17 @@ namespace Manuscript_guide.Services
 
         public static DocumentScanContext Begin(Document doc, DocumentSnapshot snapshot)
         {
-            return new DocumentScanContext(doc, snapshot);
+            return Begin(doc, snapshot, CancellationToken.None);
+        }
+
+        public static DocumentScanContext Begin(Document doc, DocumentSnapshot snapshot, CancellationToken token)
+        {
+            return new DocumentScanContext(doc, snapshot, token, MaxIssuesPerScan);
+        }
+
+        internal static DocumentScanContext BeginBatch(DocumentSnapshot snapshot, CancellationToken token, int used)
+        {
+            return new DocumentScanContext(null, snapshot, token, Math.Max(0, MaxIssuesPerScan - used));
         }
 
         public static string GetText(Document doc)
@@ -190,7 +203,9 @@ namespace Manuscript_guide.Services
                 Range range = doc.Range(start, end);
                 if (!string.IsNullOrEmpty(expectedText) && !RangeTextMatches(range, expectedText))
                 {
-                    return FindRangeByTextOccurrence(doc, textStart, length, expectedText);
+                    // A repeated word is not a reliable anchor after edits or field expansion.
+                    // Never run a synchronous paragraph-wide Word Find loop on a mismatch.
+                    return null;
                 }
 
                 return range;
@@ -250,94 +265,6 @@ namespace Manuscript_guide.Services
             }
 
             return null;
-        }
-
-        private static Range FindRangeByTextOccurrence(Document doc, int textStart, int length, string expectedText)
-        {
-            TextSegment segment = FindTextSegment(doc, textStart);
-            if (segment == null || string.IsNullOrEmpty(expectedText))
-            {
-                return null;
-            }
-
-            var current = currentLocal.Value;
-            string sourceText = current == null ? string.Empty : current.RawText;
-            int occurrenceIndex = CountPreviousOccurrences(
-                sourceText,
-                segment.TextStart,
-                textStart,
-                expectedText);
-            if (occurrenceIndex < 0)
-            {
-                return null;
-            }
-
-            try
-            {
-                Range searchRange = doc.Range(segment.DocumentStart, segment.DocumentEnd);
-                searchRange.Find.ClearFormatting();
-                searchRange.Find.Text = expectedText;
-                searchRange.Find.Forward = true;
-                searchRange.Find.Wrap = WdFindWrap.wdFindStop;
-                searchRange.Find.MatchWildcards = false;
-
-                int found = 0;
-                while (searchRange.Find.Execute())
-                {
-                    if (found == occurrenceIndex && RangeTextMatches(searchRange, expectedText))
-                    {
-                        return doc.Range(searchRange.Start, searchRange.End);
-                    }
-
-                    found++;
-                    int nextStart = Math.Max(searchRange.End, searchRange.Start + 1);
-                    if (nextStart >= segment.DocumentEnd)
-                    {
-                        break;
-                    }
-
-                    searchRange.SetRange(nextStart, segment.DocumentEnd);
-                    searchRange.Find.ClearFormatting();
-                    searchRange.Find.Text = expectedText;
-                    searchRange.Find.Forward = true;
-                    searchRange.Find.Wrap = WdFindWrap.wdFindStop;
-                    searchRange.Find.MatchWildcards = false;
-                }
-            }
-            catch
-            {
-            }
-
-            return null;
-        }
-
-        private static int CountPreviousOccurrences(
-            string text,
-            int segmentStart,
-            int beforeOffset,
-            string value)
-        {
-            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(value) ||
-                segmentStart < 0 || beforeOffset < segmentStart || segmentStart >= text.Length)
-            {
-                return -1;
-            }
-
-            int count = 0;
-            int index = segmentStart;
-            while (index >= 0 && index < beforeOffset)
-            {
-                index = text.IndexOf(value, index, StringComparison.Ordinal);
-                if (index < 0 || index >= beforeOffset)
-                {
-                    break;
-                }
-
-                count++;
-                index += Math.Max(1, value.Length);
-            }
-
-            return count;
         }
 
         private static List<TextSegment> BuildTextSegments(Document doc, string rawText)
@@ -492,25 +419,20 @@ namespace Manuscript_guide.Services
                 yield break;
             }
 
+            var token = currentLocal.Value?.cancellationToken ?? CancellationToken.None;
             foreach (SnapshotTextSpan span in GetScannableSpans(text))
             {
-                int cursor = Math.Max(0, span.Start);
+                token.ThrowIfCancellationRequested();
+                int start = Math.Max(0, span.Start);
                 int end = Math.Min(text.Length, span.End);
-                while (cursor < end)
+                if (start >= end) continue;
+                // NextMatch keeps the original region and lookbehind boundaries.
+                for (Match match = regex.Match(text, start, end - start);
+                     match.Success && match.Index < end; match = match.NextMatch())
                 {
-                    Match match = regex.Match(text, cursor, end - cursor);
-                    if (!match.Success)
-                    {
-                        break;
-                    }
-
+                    token.ThrowIfCancellationRequested();
                     yield return match;
-                    int next = match.Index + Math.Max(1, match.Length);
-                    if (next <= cursor)
-                    {
-                        next = cursor + 1;
-                    }
-                    cursor = next;
+                    token.ThrowIfCancellationRequested();
                 }
             }
         }
@@ -543,9 +465,13 @@ namespace Manuscript_guide.Services
             {
                 context.issueCountsByModule.TryGetValue(moduleType ?? string.Empty, out int moduleCount);
                 context.issueCountsByRule.TryGetValue(ruleKey ?? string.Empty, out int ruleCount);
-                if (context.acceptedIssueCount >= MaxIssuesPerScan ||
+                // All snapshot rules report discarded candidates, including the
+                // stricter limits for manual italic review and variable hints.
+                int ruleLimit = ruleKey == "ital.variable_italic" ? 300 :
+                    ruleKey == "ital.existing_italics_review" ? 150 : MaxIssuesPerRule;
+                if (context.acceptedIssueCount >= context.capacity ||
                     moduleCount >= MaxIssuesPerModule ||
-                    ruleCount >= MaxIssuesPerRule)
+                    ruleCount >= ruleLimit)
                 {
                     context.suppressedIssueCount++;
                     budgetExceeded = true;
@@ -565,6 +491,26 @@ namespace Manuscript_guide.Services
                 context.issueCountsByModule[moduleType ?? string.Empty] = moduleCount + 1;
                 context.issueCountsByRule[ruleKey ?? string.Empty] = ruleCount + 1;
                 return true;
+            }
+        }
+
+        // Some scanners cap retained positions before a frequency decision.
+        // Count the overflow only once those matches qualify as findings.
+        internal static void RecordOmittedCandidates(string moduleType, string subtype, int count)
+        {
+            var context = currentLocal.Value;
+            if (count <= 0 || context == null) return;
+            lock (context.issueBudgetLock)
+            {
+                context.suppressedIssueCount += count;
+            }
+
+            var stats = GetOrCreateStats(moduleType, subtype);
+            if (stats == null) return;
+            lock (context.statsLock)
+            {
+                stats.CandidateCount += count;
+                stats.ResultBudgetSkipCount += count;
             }
         }
 

@@ -11,20 +11,19 @@ namespace Manuscript_guide.Scanners
     {
         public string ModuleType => "ital";
 
-        private const int MaxVariableIssues = 300;
-        private const int MaxExistingItalicIssues = 150;
+        private const int LegacyFindLimit = 150;
 
         private static readonly Regex LatinPhraseRegex = new Regex(
             @"\b(et\s+al\.|in\s+situ|in\s+vivo|in\s+vitro|vs\.|e\.g\.|i\.e\.|ca\.)\b",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex MathFunctionRegex = new Regex(
             @"\b(sin|cos|tan|exp|log|ln|lim|max|min|det)\b(?=\s*[\(\[])",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex SingleLetterTokenRegex = new Regex(
             @"(?<![A-Za-z0-9_])([A-Za-z])(?![A-Za-z0-9_])",
-            RegexOptions.Compiled);
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly HashSet<string> EnglishSingleWords = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -37,6 +36,11 @@ namespace Manuscript_guide.Scanners
             'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
             'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
             'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'
+        };
+
+        private static readonly HashSet<char> SingleLetterUnitSymbols = new HashSet<char>
+        {
+            'A', 'C', 'F', 'H', 'K', 'S', 'T', 'V', 'W', 'g', 'h', 'm', 's'
         };
 
         public List<IssueItem> Scan(Document doc)
@@ -115,20 +119,19 @@ namespace Manuscript_guide.Scanners
 
             if (snapshot != null)
             {
-                int count = 0;
                 foreach (var range in snapshot.Italics.Ranges)
                 {
-                    if (++count > MaxExistingItalicIssues)
-                    {
-                        break;
-                    }
+                    DocumentScanContext.CheckCancellation();
 
                     int start = range.Start;
                     int end = range.End;
                     if (start < 0 || end > documentText.Length) continue;
 
-                    string text = documentText.Substring(start, end - start).Trim();
-                    if (!string.IsNullOrEmpty(text) && !snapshot.ProtectedRanges.Intersects(start, end))
+                    while (start < end && char.IsWhiteSpace(documentText[start])) start++;
+                    while (end > start && char.IsWhiteSpace(documentText[end - 1])) end--;
+                    if (start == end) continue;
+                    string text = documentText.Substring(start, end - start);
+                    if (!snapshot.ProtectedRanges.Intersects(start, end))
                     {
                         AddIssue(doc, documentText, "ExistingItalicReview", start, end - start, text, text,
                             $"检测到已存在的斜体文本“{text}”。此项仅用于复核正文中所有斜体位置，确认其是否确实应作为变量、物种名或期刊要求的斜体保留。",
@@ -149,7 +152,7 @@ namespace Manuscript_guide.Scanners
                 int guard = 0;
                 while (italicRange.Find.Execute())
                 {
-                    if (++guard > MaxExistingItalicIssues)
+                    if (++guard > LegacyFindLimit)
                     {
                         break;
                     }
@@ -179,26 +182,44 @@ namespace Manuscript_guide.Scanners
             }
         }
 
+        private static bool IsVariableCandidate(string text, int index, string token)
+        {
+            return !EnglishSingleWords.Contains(token) && CandidateVariables.Contains(token[0]) &&
+                !LooksLikeSingleLetterUnit(text, index, token[0]) &&
+                IsStandaloneVariableToken(text, index) && LooksLikeVariableContext(text, index, token[0]);
+        }
+
+        // The planning pass and the diagnostic pass share the same match boundaries
+        // and filters. Do not cap the former at the display limit: some candidates
+        // may already be italic and therefore not count towards the result limit.
+        internal static void PlanFormatting(string text, FormattingQueryPlan plan)
+        {
+            if (SettingsManager.IsRuleEnabled("ital", "existing_italics_review"))
+            {
+                plan.RequireFullIndex();
+                return;
+            }
+            if (SettingsManager.IsRuleEnabled("ital", "latin_phrase_upright"))
+                foreach (var m in DocumentScanContext.EnumerateMatches(LatinPhraseRegex, text))
+                    if (!plan.AddItalic(m.Index, m.Length)) return;
+            if (SettingsManager.IsRuleEnabled("ital", "math_function_upright"))
+                foreach (var m in DocumentScanContext.EnumerateMatches(MathFunctionRegex, text))
+                    if (!plan.AddItalic(m.Index, m.Length)) return;
+            if (SettingsManager.IsRuleEnabled("ital", "variable_italic"))
+                foreach (var m in DocumentScanContext.EnumerateMatches(SingleLetterTokenRegex, text))
+                    if (IsVariableCandidate(text, m.Index, m.Value) && !plan.AddItalic(m.Index, m.Length)) return;
+        }
+
         private void AddVariableItalicIssues(Document doc, string documentText, List<IssueItem> issues)
         {
             var context = DocumentScanContext.Current;
             var snapshot = context?.Snapshot;
 
-            int count = 0;
             foreach (Match match in DocumentScanContext.EnumerateMatches(SingleLetterTokenRegex, documentText))
             {
                 string text = match.Groups[1].Value;
                 int tokenIndex = match.Groups[1].Index;
-                if (EnglishSingleWords.Contains(text) || !CandidateVariables.Contains(text[0]))
-                {
-                    continue;
-                }
-
-                if (!IsStandaloneVariableToken(documentText, tokenIndex) ||
-                    !LooksLikeVariableContext(documentText, tokenIndex, text[0]))
-                {
-                    continue;
-                }
+                if (!IsVariableCandidate(documentText, tokenIndex, text)) continue;
 
                 if (snapshot != null)
                 {
@@ -223,12 +244,6 @@ namespace Manuscript_guide.Scanners
                 AddIssue(doc, documentText, "VariableItalic", tokenIndex, text.Length, text, text,
                     $"作为物理或数学公式变量的单字母“{text}”在学术规范中应设为斜体（Italic）排版。",
                     issues);
-
-                count++;
-                if (count >= MaxVariableIssues)
-                {
-                    break;
-                }
             }
         }
 
@@ -255,6 +270,24 @@ namespace Manuscript_guide.Scanners
             }
 
             return false;
+        }
+
+        private static bool LooksLikeSingleLetterUnit(string text, int index, char symbol)
+        {
+            if (!SingleLetterUnitSymbols.Contains(symbol))
+            {
+                return false;
+            }
+
+            int beforeStart = Math.Max(0, index - 24);
+            string before = text.Substring(beforeStart, index - beforeStart);
+            if (Regex.IsMatch(before, @"\d(?:\.\d+)?\s*$"))
+            {
+                return true;
+            }
+
+            return index > 0 && index + 1 < text.Length &&
+                   text[index - 1] == '(' && text[index + 1] == ')';
         }
 
         private static bool IsStandaloneVariableToken(string text, int index)

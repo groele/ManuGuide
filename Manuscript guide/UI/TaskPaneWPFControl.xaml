@@ -11,6 +11,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Premium Header Area -->
@@ -48,7 +49,6 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <!-- Current Module Local Config Box -->
@@ -245,27 +245,6 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Footer statistics -->
-                <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#EDEBE9" BorderThickness="0,1,0,0" Padding="16,10">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="txtFooterStatus" Text="专项诊断" FontSize="11" Foreground="#605E5C" TextWrapping="Wrap" Margin="0,0,8,6"/>
-                            <Button x:Name="btnCancelOperation" Grid.Column="1" Content="取消" Visibility="Collapsed"
-                                    Background="Transparent" Foreground="#A4262C" BorderThickness="0" Padding="6,1"
-                                    FontSize="11" Cursor="Hand" Click="CancelCurrentOperation_Click"
-                                    ToolTip="取消当前扫描或下一批批量操作。"/>
-                        </Grid>
-                        <ProgressBar x:Name="progressAudit" Grid.Row="1" Height="4" Maximum="100" Value="0" Foreground="#107C41" Background="#EDEBE9" BorderThickness="0"/>
-                    </Grid>
-                </Border>
             </Grid>
 
             <!-- 3. Keyword Search Panel -->
@@ -288,7 +267,7 @@
                         <RadioButton x:Name="radColorPink" Content="粉色" FontSize="11" Foreground="#B4009E"/>
                     </StackPanel>
 
-                    <Button Content="开始专项查找与标记" Background="#D87C00" Foreground="#FFFFFF" BorderThickness="0" Padding="0,8" FontSize="12" FontWeight="SemiBold" Cursor="Hand" Click="StartKeywordSearch_Click" Margin="0,0,0,16" ToolTip="按输入的关键词扫描全文，并用所选颜色高亮所有匹配位置。不会改写正文。">
+                    <Button Content="开始专项查找与标记" Background="#D87C00" Foreground="#FFFFFF" BorderThickness="0" Padding="0,8" FontSize="12" FontWeight="SemiBold" Cursor="Hand" Click="StartKeywordSearch_Click" Margin="0,0,0,16" ToolTip="按输入的关键词扫描全文，并用所选颜色最多标记 300 处匹配位置。不会改写正文。">
                         <Button.Resources>
                             <Style TargetType="Border">
                                 <Setter Property="CornerRadius" Value="4"/>
@@ -534,6 +513,28 @@
             </Grid>
         </Grid>
         
+        <!-- Shared operation status, including keyword marking and cleanup. -->
+        <Border x:Name="operationFooter" Visibility="Collapsed" Grid.Row="2" Background="#FFFFFF" BorderBrush="#EDEBE9" BorderThickness="0,1,0,0" Padding="16,10">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="txtFooterStatus" Text="专项诊断" FontSize="11" Foreground="#605E5C" TextWrapping="Wrap" Margin="0,0,8,6"/>
+                    <Button x:Name="btnCancelOperation" Grid.Column="1" Content="取消" Visibility="Collapsed"
+                            Background="Transparent" Foreground="#A4262C" BorderThickness="0" Padding="6,1"
+                            FontSize="11" Cursor="Hand" Click="CancelCurrentOperation_Click"
+                            ToolTip="在当前 Word 调用结束后停止任务，已完成的修改会保留。"/>
+                </Grid>
+                <ProgressBar x:Name="progressAudit" Grid.Row="1" Height="4" Maximum="100" Value="0" Foreground="#107C41" Background="#EDEBE9" BorderThickness="0"/>
+            </Grid>
+        </Border>
+
         <!-- Toast pop-up -->
         <Border x:Name="borderToast" Grid.Row="1" Background="#323130" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24" Padding="16,8" Visibility="Collapsed" SnapsToDevicePixels="True" MaxWidth="260">
             <StackPanel Orientation="Horizontal">

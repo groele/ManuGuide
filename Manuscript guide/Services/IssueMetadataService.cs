@@ -34,6 +34,22 @@ namespace Manuscript_guide.Services
 
             DiagnosticRuleDefinition rule = DiagnosticRuleRegistry.FindByKey(issue.RuleId);
             issue.RuleTitle = rule == null ? issue.Subtype : rule.Title;
+            issue.CanAutoFix = rule == null || rule.AutoFixPolicy == AutoFixPolicy.Safe;
+            if ((issue.OriginalText?.Length ?? 0) > 512 || (issue.RecommendFix?.Length ?? 0) > 512)
+            {
+                issue.CanAutoFix = false;
+                issue.AutoFixReason = "匹配内容过长，请手动核实，避免大范围改写。";
+            }
+            else if (!issue.CanAutoFix)
+            {
+                issue.AutoFixReason = rule.AutoFixPolicy == AutoFixPolicy.ManualOnly
+                    ? "该规则需要结合上下文人工判断，已禁止自动改写。"
+                    : "该规则属于预览建议，批量修复不会自动应用。";
+            }
+            else
+            {
+                issue.AutoFixReason = null;
+            }
 
             if (string.IsNullOrEmpty(issue.MatchReason))
             {
