@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.2.0 - 2026-12-24
+
+### Added
+
+- Show text findings while Word checks italic and subscript candidates. Use a bounded full index for dense formatting and explicit review of existing italics.
+- Reuse validated document structure across modules and let users opt into legacy shading recovery.
+
+### Changed
+
+- Keep ordinary scans read-only by default and preserve manual highlights during normal cleanup.
+- Select a local signing certificate at build time. The source distribution no longer includes a temporary signing file.
+
+### Fixed
+
+- Map positions across Word fields and tables, protect equations, and avoid stale findings after cancellation, edits or settings changes.
+- Report truncated casing and italic findings and prevent bulk correction of incomplete results.
+- Bound expensive searches and improve handling of scientific labels, number ranges and native subscripts.
+
+### Compatibility
+
+Windows desktop Word, VSTO Runtime and .NET Framework 4.7.2 are required. No document migration is needed. The new signing identity may require publisher approval under local Office policies.
+
 ## v1.1.1 - 2026-07-20
 
 ### Fixed

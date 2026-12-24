@@ -17,6 +17,10 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
+[Download v1.2.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v1.2.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+
+The installer and VSTO manifests use a self-signed certificate. Check the release notes for the SHA-256 checksum, signing identity and installation requirements.
+
 ## 01. Overview
 
 **ManuGuide** is a Microsoft Word add-in for scientific manuscript checking. It detects formatting, punctuation, capitalization, spacing, data-value expression, italicization, subscript/superscript, and academic wording issues, with special attention to Chinese-English mixed scientific writing.
@@ -126,7 +130,7 @@ Then:
 
 1. Open the solution file in Visual Studio 2022.
 2. Restore dependencies if required.
-3. Build the project in Debug or Release mode.
+3. For signed builds, set MANUGUIDE_SIGNING_THUMBPRINT to a local code-signing certificate thumbprint before opening Visual Studio. Build the project in Debug or Release mode.
 4. Press **F5** to launch Word with the add-in loaded.
 5. Open a manuscript and run diagnostics from the Ribbon or task pane.
 
