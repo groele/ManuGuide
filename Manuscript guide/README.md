@@ -2,9 +2,13 @@
 
 Manuscript Guide 是一款专为 Microsoft Word 打造的论文写作与排版辅助 VSTO 插件。
 
-## 1.3.1 安装与界面核对
+## 1.3.2 选项卡位置
 
-退出 Word 后运行新版 EXE。安装后重新打开 Word，在「ManuCheck → 校对面板」首页底部核对运行版本及来源。正常应显示「ManuCheck 1.3.1 · 本机安装」。可点「复制版本信息」核对 DLL 路径。诊断只包含版本及路径，不会读取论文。
+ManuCheck 不再固定插到「开始」之前。Word 默认在内置选项卡之后追加它。若另一个加载项排在后面，在功能区右键选择「自定义功能区」，选中 ManuCheck 并移至主选项卡列表的最下方，然后点「确定」。Word 会为当前用户保存这一顺序。
+
+## 安装与界面核对
+
+退出 Word 后运行新版 EXE。安装后重新打开 Word，在「ManuCheck → 校对面板」首页底部核对运行版本及来源。正常应显示「ManuCheck 1.3.2 · 本机安装」。可点「复制版本信息」核对 DLL 路径。诊断只包含版本及路径，不会读取论文。
 
 VSTO 清单和安装器使用同一个加载名 Manuscript guide。安装时会识别旧版下划线名称，迁移本插件的加载设置。发现归属不明的旧路径时停止，避免覆盖其他程序。旧开发目录保留原文件。普通 Build、Clean 和 Rebuild 不会注册或注销 Word 加载项。开发者只有在单独的测试用户下才应显式设置 ManuGuideRegisterDevelopment=true 来测试开发版加载，打包时此开关无效。
 
@@ -50,15 +54,15 @@ VSTO 清单和安装器使用同一个加载名 Manuscript guide。安装时会�
 
 ### 打包产物 (Packaging Output)
 打包完成后，生成的安装包将存放在 `dist\` 目录下：
-- `dist\ManuscriptGuide_Setup_v1.3.1.exe`
+- `dist\ManuscriptGuide_Setup_v1.3.2.exe`
 
 ---
 
 ## 🚀 插件安装与卸载 (Installation & Uninstallation)
 
 ### 插件安装
-1. 双击运行 `dist\ManuscriptGuide_Setup_v1.3.1.exe` 安装包。
-2. 关闭 Word 后确认安装。发布包使用自签名证书，其他设备可能不信任该证书。1.3.1 自解压版会保留一份安装器供卸载使用，可移动下载的 EXE。
+1. 双击运行 `dist\ManuscriptGuide_Setup_v1.3.2.exe` 安装包。
+2. 关闭 Word 后确认安装。发布包使用自签名证书，其他设备可能不信任该证书。1.3.2 自解压版会保留一份安装器供卸载使用，可移动下载的 EXE。
 3. 打开 Microsoft Word，在顶部功能区中即可看到 **ManuCheck** 选项卡。
 
 ### 插件卸载

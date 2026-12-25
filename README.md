@@ -17,9 +17,9 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v1.3.1 for Windows](https://github.com/groele/ManuGuide/releases/tag/v1.3.1) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v1.3.2 for Windows](https://github.com/groele/ManuGuide/releases/tag/v1.3.2) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 校对面板** 首页下方核对 **ManuCheck 1.3.1 · 本机安装**。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
+退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 校对面板** 首页下方核对 **ManuCheck 1.3.2 · 本机安装**。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
 
 The installer and VSTO manifests use a self-signed certificate. Check the release notes for the SHA-256 checksum, signing identity and installation requirements.
 

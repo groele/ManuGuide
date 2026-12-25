@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.2 - 2026-12-25
+
+- Let Word append ManuCheck after the built-in tabs. Users can order it after other add-ins in Customize Ribbon. All six groups and 24 commands are unchanged.
+
 ## v1.3.1 - 2026-12-24
 
 ### Added
