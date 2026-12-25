@@ -76,7 +76,6 @@ namespace Manuscript_guide
             this.ManuCheck.KeyTip = "MG";
             this.ManuCheck.Label = "ManuCheck";
             this.ManuCheck.Name = "ManuCheck";
-            this.ManuCheck.Position = this.Factory.RibbonPosition.BeforeOfficeId("TabHome");
             //
             // groupReview
             //
