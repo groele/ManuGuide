@@ -27,6 +27,7 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.IO.Compression" />
     <Reference Include="System.Drawing" />
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
@@ -46,6 +47,49 @@
     <Compile Include="BackupSafetyTests.cs" />
     <Compile Include="CorrectionTests.cs" />
     <Compile Include="ReviewTests.cs" />
+    <Compile Include="JournalScannerTests.cs" />
+    <Compile Include="JournalFileTests.cs" />
+    <Compile Include="JournalScriptCompilerTests.cs" />
+    <Compile Include="JournalScriptIntegrationTests.cs" />
+    <Compile Include="JournalScriptStorageTests.cs" />
+    <Compile Include="SubmissionHostTests.cs" />
+    <Compile Include="SubmissionReferenceTests.cs" />
+    <Compile Include="SubmissionStructureTests.cs" />
+    <Compile Include="SubmissionReportTests.cs" />
+    <Compile Include="SubmissionQueueTests.cs" />
+    <Compile Include="SubmissionPolicyTests.cs" />
+    <Compile Include="SubmissionAuthorYearTests.cs" />
+    <Compile Include="SubmissionSectionsTests.cs" />
+    <Compile Include="SubmissionLengthTests.cs" />
+    <Compile Include="JournalRevisionTests.cs" />
+    <Compile Include="PackageAuditTests.cs" />
+    <Compile Include="SubmissionIdentityTests.cs" />
+    <Compile Include="PlatformIntegrationTests.cs" />
+    <Compile Include="SubmissionCatalogTests.cs" />
+    <Compile Include="ManuscriptProfileTests.cs" />
+    <Compile Include="JournalScriptPaneTests.cs" />
+    <Compile Include="ScannerSpeedTests.cs" />
+    <Compile Include="ContinuousReviewTests.cs" />
+    <Compile Include="SettingsStoreTests.cs" />
+    <Compile Include="DeterministicScanTests.cs" />
+    <Compile Include="ArchitectureTests.cs" />
+    <Compile Include="KeywordSearchTests.cs" />
+    <Compile Include="WordWriteGuardTests.cs" />
+    <Compile Include="JournalPaneTests.cs" />
+    <Compile Include="JournalSettingsTests.cs" />
+    <Compile Include="ReviewIndexTests.cs" />
+    <Compile Include="FormattingProbeTests.cs" />
+    <Compile Include="DefinitionScanTests.cs" />
+    <Compile Include="FormattingProfileTests.cs" />
+    <Compile Include="ScopedReviewTests.cs" />
+    <Compile Include="SelectionBudgetTests.cs" />
+    <Compile Include="MarkerPerformanceTests.cs" />
+    <Compile Include="SelectionFormattingTests.cs" />
+    <Compile Include="ConsistencyTests.cs" />
+    <Compile Include="ManuscriptCleanupTests.cs" />
+    <Compile Include="ManuscriptPaneTests.cs" />
+    <Compile Include="SettingsRoundTripTests.cs" />
+    <Compile Include="SelectionSamplerTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Manuscript guide\Manuscript guide.csproj">

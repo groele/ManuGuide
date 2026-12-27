@@ -1,0 +1,89 @@
+using System;
+using System.Linq;
+using System.Threading;
+using Manuscript_guide.Services;
+
+namespace ManuscriptGuide.RegressionTests
+{
+    internal static partial class Program
+    {
+        private static void RunSubmissionLengthTests()
+        {
+            Run("Body length separates English tokens and Han characters, including inner headings and captions", () =>
+            {
+                var policy = new SubmissionPolicy { BodyWords = 9, BodyHan = 4 };
+                const string sample = "Title and names\rAbstract\rExcluded words.\r\nChapter 1: INTRODUCTION\r\n" +
+                    "A well-known co‑author’s sample, MoS2 and café. 中文，层𠀀。\r" +
+                    "2. Results\rFigure 1. Test.\r6. References\rThese extra words and 字 are excluded.";
+                var rows = SubmissionLength.Inspect(sample, policy, CancellationToken.None);
+                AssertTrue(rows.Count == 3 && rows[0].Level == SubmissionLevel.Attention &&
+                    rows[0].Detail.Contains("10 个英文词") && rows[0].Detail.Contains("超出 1 个") &&
+                    rows[1].Level == SubmissionLevel.Info && rows[1].Detail.Contains("4 个汉字") &&
+                    rows[2].Detail.Contains("小标题") && rows[2].Detail.Contains("图注") &&
+                    rows.All(row => row.Target == null && !row.Detail.Contains("MoS2")), "incorrect mixed counts or leaked evidence");
+                policy.BodyWords = 10;
+                policy.BodyHan = 3;
+                rows = SubmissionLength.Inspect(sample, policy, CancellationToken.None);
+                AssertTrue(rows[0].Level == SubmissionLevel.Info && rows[1].Level == SubmissionLevel.Attention &&
+                    rows[1].Detail.Contains("超出 1 个"), "independent limits or inclusive maximum");
+            });
+            Run("Body length shares aliases and numbering and stops at the earliest explicit closing heading", () =>
+            {
+                var policy = new SubmissionPolicy { BodyWords = 2 };
+                policy.AddSection("研究动机", new[] { "Introduction", "Private Motivation" }, 1);
+                foreach (var ending in new[] { "致谢", "Acknowledgments", "Declarations", "Author contributions",
+                    "Data sharing statement", "Availability of data", "Funding statement", "Sources of funding",
+                    "资助信息", "Data availability statement", "Competing interests", "参考文献", "References",
+                    "6. Reference list", "Supplementary information", "附录 A", "Appendix B: More" })
+                {
+                    string sample = "目录\r研究动机……1\rPrivate Motivation\t3\rReferences\t9\r摘要\r不要计数\r" +
+                        "II. PRIVATE MOTIVATION\rTwo words.\r" + ending + "\rExclude extra content.\rReferences\rOne entry.";
+                    var rows = SubmissionLength.Inspect(sample, policy, CancellationToken.None);
+                    AssertTrue(rows.Count == 2 && rows.All(r => r.Level == SubmissionLevel.Info &&
+                        !r.Detail.Contains("MOTIVATION") && !r.Title.Contains("研究动机")) &&
+                        rows[0].Detail.Contains("2 个英文词"), "incorrect end " + ending);
+                }
+                var custom = new SubmissionPolicy { BodyWords = 2 };
+                custom.AddSection("Introduction", new[] { "overview" }, 1);
+                AssertTrue(SubmissionLength.Inspect("overview\rTwo words\rReferences", custom, CancellationToken.None)
+                    .First().Detail.Contains("2 个英文词"), "custom initial omitted by heading filter");
+                var han = SubmissionLength.Inspect("第 一 章 绪 论\v科 学\r引 言。\r二、声 明\r其他",
+                    new SubmissionPolicy { BodyHan = 5 }, CancellationToken.None);
+                AssertTrue(han[0].Detail.Contains("4 个汉字"), "prose mistaken for heading");
+            });
+            Run("Body length rejects ambiguous boundaries, field codes and truncated stories without a passing verdict", () =>
+            {
+                var policy = new SubmissionPolicy { BodyWords = 20 };
+                foreach (string sample in new[] { null, "", "Introduction here.\rBody.\rReferences",
+                    "Introduction\rWithout end.", "Introduction\t1\rBody.\rReferences",
+                    "Introduction\rThis refers to the References section.", "Introduction\r\rReferences",
+                    "引言\rBody\rReferences\rIntroduction\rLater\rReferences", "References\r引言\rBody\r致谢",
+                    "Introduction\r\u0013 ADDIN\u0014visible\u0015\rReferences", "Introduction\rCSL_CITATION payload\rReferences",
+                    "Introduction\rADDIN EN.CITE payload\rReferences",
+                    "Introduction\r" + new string('a', 16385) + "\rReferences", new string('a', 2000001),
+                    "Introduction\r" + string.Concat(Enumerable.Repeat("A\r", 50000)) + "References" })
+                {
+                    var rows = SubmissionLength.Inspect(sample, policy, CancellationToken.None);
+                    AssertTrue(rows.Count == 1 && rows[0].Level == SubmissionLevel.Unknown && rows[0].Target == null,
+                        "partial body count");
+                }
+                policy.AddSection("Introduction", new[] { "Funding" }, 1);
+                AssertTrue(SubmissionLength.Inspect("Introduction\rBody\rFunding", policy, CancellationToken.None)
+                    .Single().Level == SubmissionLevel.Unknown, "closing alias ambiguity");
+            });
+            Run("Body length remains opt-in, language aware and cancellable", () =>
+            {
+                const string sample = "引言\r汉字\r参考文献";
+                AssertTrue(SubmissionLength.Inspect(sample, new SubmissionPolicy(), CancellationToken.None).Count == 0 &&
+                    SubmissionLength.Inspect(sample, new SubmissionPolicy { BodyWords = 30 }, CancellationToken.None)
+                        .First().Level == SubmissionLevel.Unknown, "missing language approved or implicit requirement");
+                AssertTrue(SubmissionLength.Inspect("Introduction\rALADDIN optics\rReferences", new SubmissionPolicy { BodyWords = 2 },
+                    CancellationToken.None).First().Detail.Contains("2 个英文词"), "embedded marker mistaken for field");
+                bool cancelled = false;
+                try { SubmissionLength.Inspect(sample, new SubmissionPolicy { BodyHan = 1 }, new CancellationToken(true)); }
+                catch (OperationCanceledException) { cancelled = true; }
+                AssertTrue(cancelled, "ignored cancellation");
+            });
+        }
+    }
+}

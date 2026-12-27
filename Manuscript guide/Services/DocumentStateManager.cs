@@ -51,6 +51,10 @@ namespace Manuscript_guide.Services
             out DocumentSnapshot snapshot, string module = null, bool allowStructureOnly = false)
         {
             snapshot = null;
+            // A definite miss does not need a Word Saved/FullName round trip
+            // or filesystem metadata. This check can only deny reuse. Every
+            // possible hit still passes the owner, version and text checks.
+            if (doc == null || !HasCachedView(doc, settingsHash)) return false;
             if (!CanReuseSavedDocument(doc, out DateTime fileStampUtc, out string path))
                 return false;
 
@@ -97,6 +101,20 @@ namespace Manuscript_guide.Services
             }
             snapshot = null;
             return false;
+        }
+
+        private static bool HasCachedView(Document doc, string settingsHash)
+        {
+            lock (Sync)
+            {
+                foreach (var state in States.Values)
+                {
+                    if (state.SettingsHash != settingsHash) continue;
+                    foreach (var view in state.Views)
+                        if (BelongsTo(view, doc)) return true;
+                }
+                return false;
+            }
         }
 
         public static void StoreSnapshot(Document doc, DocumentSnapshot snapshot, string settingsHash) =>
@@ -293,12 +311,32 @@ namespace Manuscript_guide.Services
             AppendString(sb, settings.WhitelistCasing);
             AppendString(sb, settings.WhitelistAcronyms);
 
+            var journal = JournalStandards.ActiveForScan(settings);
+            if (journal != null)
+            {
+                AppendString(sb, journal.Id);
+                AppendString(sb, journal.Name);
+                foreach (var rule in journal.Rules)
+                {
+                    AppendString(sb, rule.Id);
+                    AppendString(sb, rule.Category);
+                    AppendString(sb, rule.Source);
+                    AppendString(sb, rule.Replacement);
+                    AppendString(sb, rule.Note);
+                    sb.Append(rule.Italic.HasValue ? (rule.Italic.Value ? 1 : 0) : -1).Append(rule.Enabled).Append(rule.MatchCase).Append(rule.WholeWord).Append(rule.AllowFix).Append(';');
+                }
+            }
+
             if (settings.EnabledRules != null)
             {
                 foreach (KeyValuePair<string, bool> entry in settings.EnabledRules.OrderBy(
                     value => value.Key,
                     StringComparer.Ordinal))
                 {
+                    // Cleanup and backup preferences are checked when invoked.
+                    // They cannot affect scanner candidates or cached positions.
+                    if (entry.Key == "global.auto_backup_before_bulk_fix" || entry.Key == "global.recover_orphan_shading" ||
+                        entry.Key == "global.preserve_user_highlights") continue;
                     AppendString(sb, entry.Key);
                     sb.Append(entry.Value).Append(';');
                 }
@@ -371,7 +409,8 @@ namespace Manuscript_guide.Services
 
         private static List<IssueItem> CloneIssues(IEnumerable<IssueItem> source)
         {
-            var clone = new List<IssueItem>();
+            var clone = source is ICollection<IssueItem> collection
+                ? new List<IssueItem>(collection.Count) : new List<IssueItem>();
             foreach (IssueItem issue in source)
             {
                 if (issue == null)
@@ -393,6 +432,9 @@ namespace Manuscript_guide.Services
                     Desc = issue.Desc,
                     Context = issue.Context,
                     TargetMark = issue.TargetMark,
+                    JournalRuleStamp = issue.JournalRuleStamp,
+                    JournalConflict = issue.JournalConflict,
+                    JournalItalic = issue.JournalItalic,
                     CanAutoFix = issue.CanAutoFix,
                     AutoFixReason = issue.AutoFixReason
                 });

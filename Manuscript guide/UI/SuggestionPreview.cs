@@ -21,7 +21,9 @@ namespace Manuscript_guide.UI
             if (!(change.NewValue is IssueItem issue)) return;
             foreach (var piece in SubscriptFormatter.PreviewRuns(issue))
             {
-                var run = new Run(piece.Text);
+                var run = new Run(issue.ShowSpacing(piece.Text));
+                if (issue.JournalItalic.HasValue)
+                    run.FontStyle = issue.JournalItalic.Value ? FontStyles.Italic : FontStyles.Normal;
                 if (piece.Position != 0)
                 {
                     run.BaselineAlignment = piece.Position < 0 ? BaselineAlignment.Subscript : BaselineAlignment.Superscript;
@@ -29,6 +31,8 @@ namespace Manuscript_guide.UI
                 }
                 label.Inlines.Add(run);
             }
+            if (issue.JournalItalic.HasValue)
+                label.Inlines.Add(new Run(issue.JournalItalic.Value ? "  斜体" : "  正体") { FontSize = 11, FontWeight = FontWeights.Normal });
         }
     }
 }

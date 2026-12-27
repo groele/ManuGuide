@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,32 +30,13 @@ namespace Manuscript_guide.Services
     public static class ProtectedRangeService
     {
         private const int UiSliceBudgetMilliseconds = 32;
-        private static readonly object CacheLock = new object();
-        private static readonly Dictionary<string, ProtectedRangeCache> Cache = new Dictionary<string, ProtectedRangeCache>();
+        // Only cache pure text analysis. Word fields, equations and objects can
+        // move without changing text, document length or collection counts.
+        private static ConditionalWeakTable<object, TextEvidence> textEvidence =
+            new ConditionalWeakTable<object, TextEvidence>();
 
-        public static void InvalidateCache()
-        {
-            lock (CacheLock)
-            {
-                Cache.Clear();
-            }
-        }
-
-        private static readonly string[] CitationFieldMarkers =
-        {
-            "ADDIN ZOTERO_ITEM",
-            "CSL_CITATION",
-            "CSL_BIBLIOGRAPHY",
-            "ADDIN EN.CITE",
-            "ADDIN EN.REFLIST",
-            "ADDIN MENDELEY CITATION",
-            "ADDIN MENDELEY BIBLIOGRAPHY",
-            "MENDELEY CITATION",
-            "MENDELEY BIBLIOGRAPHY",
-            "REFWORKS",
-            "CITAVI",
-            "NOTEEXPRESS"
-        };
+        public static void InvalidateCache() =>
+            Interlocked.Exchange(ref textEvidence, new ConditionalWeakTable<object, TextEvidence>());
 
         private static readonly string[] FormulaFieldMarkers =
         {
@@ -63,9 +46,15 @@ namespace Manuscript_guide.Services
             "OMATH"
         };
 
+        private static readonly char[] ReferenceBreaks = { '\r', '\n', '\v', '\f', '\a', '\u2028', '\u2029' };
+        private const string ReferenceInitials = "rRbBwWlL参引";
+        private const string NumberSuffixes = ".．、)）";
+        // Keep standalone bibliography titles in sync with SubmissionReferences
+        // and SubmissionAuthorYear. Never accept a prefix of a sentence or TOC row.
         private static readonly Regex ReferencesHeadingRegex = new Regex(
-            @"^\s*(references|reference|bibliography|works\s+cited|literature\s+cited|参考文献|参考资料)\s*[:：]?\s*$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+            @"\A(?:references?|reference\s+list|bibliography|works\s+cited|literature\s+cited|references\s+cited|" +
+            @"references\s+and\s+notes|参考文献|参考资料|引用文献|参考文献（references）|references\s+\(参考文献\))\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex LatexBlockRegex = new Regex(
             @"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(?:equation|equation\*|align|align\*|gather|gather\*|multline|multline\*)\}[\s\S]*?\\end\{(?:equation|equation\*|align|align\*|gather|gather\*|multline|multline\*)\}",
@@ -100,30 +89,27 @@ namespace Manuscript_guide.Services
 
         public static bool IsRangeProtected(Range range)
         {
-            if (range == null)
-            {
-                return false;
-            }
-
             try
             {
-                return IsRangeProtected(range.Document, range.Start, range.End);
+                return range == null || range.StoryType != WdStoryType.wdMainTextStory ||
+                    IsRangeProtected(range.Document, range.Start, range.End);
             }
-            catch
-            {
-                return false;
-            }
+            catch (Exception) { return true; }
         }
 
         public static bool IsRangeProtected(Document doc, int start, int end)
         {
-            if (!IsProtectionEnabled() || doc == null)
+            if (doc == null || start < 0 || end < start) return true;
+            try
             {
-                return false;
+                if (!IsProtectionEnabled()) return false;
+                var context = DocumentScanContext.Current;
+                if (context?.Snapshot != null && ReferenceEquals(context.Document, doc) &&
+                    (!context.Snapshot.IsComplete || (context.Snapshot.Features & SnapshotFeatures.ProtectedRanges) == 0))
+                    return true;
+                return IntersectsAnyRange(GetProtectedRanges(doc), start, end);
             }
-
-            List<ProtectedTextRange> ranges = DocumentScanContext.GetProtectedRanges(doc) ?? GetProtectedRanges(doc);
-            return IntersectsAnyRange(ranges, start, end);
+            catch (Exception) { return true; }
         }
 
         public static bool IntersectsAnyRange(IReadOnlyList<ProtectedTextRange> ranges, int start, int end)
@@ -212,48 +198,8 @@ namespace Manuscript_guide.Services
                 return new List<ProtectedTextRange>();
             }
 
-            string key = GetCacheKey(doc);
-            int contentEnd = SafeContentEnd(doc);
-            int fieldCount = SafeFieldCount(doc);
-            int omathCount = SafeOMathCount(doc);
-            int inlineShapeCount = SafeInlineShapeCount(doc);
-            ulong textFingerprint = ComputeTextFingerprint(documentText);
-            int protectionConfigHash = GetProtectionConfigHash();
-
-            lock (CacheLock)
-            {
-                if (Cache.ContainsKey(key))
-                {
-                    ProtectedRangeCache cached = Cache[key];
-                    if (cached.ContentEnd == contentEnd &&
-                        cached.FieldCount == fieldCount &&
-                        cached.OMathCount == omathCount &&
-                        cached.InlineShapeCount == inlineShapeCount &&
-                        cached.TextFingerprint == textFingerprint &&
-                        cached.ProtectionConfigHash == protectionConfigHash)
-                    {
-                        return cached.Ranges;
-                    }
-                }
-            }
-
-            List<ProtectedTextRange> ranges = BuildProtectedRanges(doc, documentText);
+            var ranges = BuildProtectedRanges(doc, documentText);
             MergeRanges(ranges);
-
-            lock (CacheLock)
-            {
-                Cache[key] = new ProtectedRangeCache
-                {
-                    ContentEnd = contentEnd,
-                    FieldCount = fieldCount,
-                    OMathCount = omathCount,
-                    InlineShapeCount = inlineShapeCount,
-                    TextFingerprint = textFingerprint,
-                    ProtectionConfigHash = protectionConfigHash,
-                    Ranges = ranges
-                };
-            }
-
             return ranges;
         }
 
@@ -267,7 +213,8 @@ namespace Manuscript_guide.Services
             string documentText,
             CancellationToken cancellationToken,
             ICollection<string> warnings = null,
-            List<ProtectedTextRange> positionedFields = null)
+            List<ProtectedTextRange> positionedFields = null,
+            FormattingIndex equations = null)
         {
             if (doc == null)
             {
@@ -288,8 +235,7 @@ namespace Manuscript_guide.Services
                 doc,
                 documentText,
                 cancellationToken,
-                diagnostics, positionedFields);
-            await Task.Run(() => MergeRanges(ranges), cancellationToken);
+                diagnostics, positionedFields, equations);
             cancellationToken.ThrowIfCancellationRequested();
             if (diagnostics.Count != before)
             {
@@ -398,71 +344,151 @@ namespace Manuscript_guide.Services
             return result;
         }
 
+        private sealed class TextEvidence
+        {
+            internal int Start;
+            internal string Text;
+            internal bool References, Formula;
+            internal List<ProtectedTextRange> Ranges;
+        }
+
         private static List<ProtectedTextRange> BuildProtectedRanges(Document doc, string documentText)
         {
-            List<ProtectedTextRange> ranges = new List<ProtectedTextRange>();
-            if (IsReferenceProtectionEnabled())
+            var ranges = new List<ProtectedTextRange>();
+            bool references = IsReferenceProtectionEnabled(), formula = IsFormulaProtectionEnabled();
+            var content = doc.Content;
+            int origin = content.Start, end = content.End;
+            var fields = doc.Fields;
+            int count = fields.Count;
+            if (count == 0)
+                documentText = CheckedGap(documentText, end - origin);
+            else
             {
-                AddCitationFieldRanges(doc, ranges);
+                // Legacy synchronous callers have no positioned snapshot. Word's
+                // visible string omits field instructions, so rebuild only the gaps.
+                var buffer = new StringBuilder(end - origin);
+                int cursor = origin;
+                for (int i = 1; i <= count; i++)
+                {
+                    var field = fields[i];
+                    int left = field.Code.Start - 1, right = field.Result.End + 1;
+                    if (left < cursor && right <= cursor) continue;
+                    if (left < cursor || right <= left || right > end)
+                        throw new InvalidOperationException("Word 域坐标无法核实。");
+                    if (cursor < left) buffer.Append(CheckedGap(doc.Range(cursor, left).Text, left - cursor));
+                    ranges.Add(new ProtectedTextRange { Start = left, End = right, Source = "word-field" });
+                    buffer.Append('\u0001', right - left);
+                    cursor = right;
+                }
+                if (cursor < end) buffer.Append(CheckedGap(doc.Range(cursor, end).Text, end - cursor));
+                documentText = buffer.ToString();
             }
-            if (IsFormulaProtectionEnabled())
+            if (formula)
             {
-                AddFormulaFieldRanges(doc, ranges);
-                AddWordEquationRanges(doc, ranges);
-                AddMathTypeRanges(doc, ranges);
-                AddLatexTextRanges(doc, documentText, ranges);
+                var equations = doc.OMaths;
+                int total = equations.Count;
+                for (int i = 1; i <= total; i++) AddRange(ranges, equations[i].Range, "word-omath");
+                var shapes = doc.InlineShapes;
+                total = shapes.Count;
+                for (int i = 1; i <= total; i++)
+                {
+                    var shape = shapes[i];
+                    if (IsMathTypeInlineShape(shape)) AddRange(ranges, shape.Range, "mathtype-object");
+                }
             }
-            if (IsReferenceProtectionEnabled())
+
+            var evidence = textEvidence.GetValue(doc, _ => new TextEvidence());
+            lock (evidence)
             {
-                var section = FindReferencesSectionInText(documentText,
-                    DocumentScanContext.GetContentStart(doc), CancellationToken.None);
-                if (section != null) ranges.Add(section);
+                if (evidence.Text != documentText || evidence.Start != origin ||
+                    evidence.References != references || evidence.Formula != formula)
+                {
+                    var matches = formula ? BuildLatexTextRanges(documentText, origin, CancellationToken.None) :
+                        new List<ProtectedTextRange>();
+                    if (references)
+                    {
+                        var section = FindReferencesSectionInText(documentText, origin, CancellationToken.None);
+                        if (section != null) matches.Add(section);
+                    }
+                    evidence.Text = documentText;
+                    evidence.Start = origin;
+                    evidence.References = references;
+                    evidence.Formula = formula;
+                    evidence.Ranges = matches;
+                }
+                // MergeRanges mutates its input. Never expose a cached range object.
+                foreach (var match in evidence.Ranges)
+                    ranges.Add(new ProtectedTextRange { Start = match.Start, End = match.End, Source = match.Source });
             }
             return ranges;
+        }
+
+        private static string CheckedGap(string text, int length)
+        {
+            string normalized = (text ?? string.Empty).Replace("\r\a", "\r");
+            if (normalized.Length != length) throw new InvalidOperationException("Word 正文位置无法核实。");
+            return normalized;
+        }
+
+        internal static async Task ReadNativeEquationsAsync(Document doc, int contentStart,
+            List<ProtectedTextRange> protection, FormattingIndex index,
+            CancellationToken token, ICollection<string> warnings, int? verifiedEnd = null)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var items = doc.OMaths;
+                int count = items.Count;
+                int limit = verifiedEnd ?? doc.Content.End;
+                var slice = Stopwatch.StartNew();
+                for (int i = 1; i <= count; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Range range = items[i].Range;
+                    int start = range.Start, end = range.End;
+                    if (start < contentStart || end <= start || end > limit)
+                        throw new InvalidOperationException("公式坐标已失效，请重新检查。");
+                    protection?.Add(new ProtectedTextRange { Start = start, End = end, Source = "word-omath" });
+                    index?.AddRange(start - contentStart, end - contentStart);
+                    if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                    {
+                        await YieldToWordAsync(token);
+                        slice.Restart();
+                    }
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                if (warnings == null) throw;
+                warnings.Add("Word 公式索引未完整建立：" + ex.Message);
+            }
+            index?.SortAndMerge();
         }
 
         private static async Task<List<ProtectedTextRange>> BuildProtectedRangesAsync(
             Document doc,
             string documentText,
             CancellationToken cancellationToken,
-            ICollection<string> warnings, List<ProtectedTextRange> positionedFields)
+            ICollection<string> warnings, List<ProtectedTextRange> positionedFields, FormattingIndex equations)
         {
             var ranges = positionedFields;
             bool protectReferences = IsReferenceProtectionEnabled();
             bool protectFormulae = IsFormulaProtectionEnabled();
-            int contentStart = DocumentScanContext.GetContentStart(doc);
+            // Read both bounds from the same live main-story range. A failed
+            // origin read must not silently move every protected span to zero.
+            var content = doc.Content;
+            int contentStart = content.Start, contentEnd = content.End;
+            if (contentStart < 0 || contentEnd < contentStart || documentText == null ||
+                documentText.Length != contentEnd - contentStart)
+                throw new InvalidOperationException("Word 正文长度已变化，请重新检查。");
+
+            if (protectFormulae || equations != null)
+                await ReadNativeEquationsAsync(doc, contentStart, protectFormulae ? ranges : null,
+                    equations, cancellationToken, warnings, contentEnd);
 
             if (protectFormulae)
             {
-                try
-                {
-                    var items = doc.OMaths;
-                    int count = items.Count;
-                    Stopwatch sliceWatch = Stopwatch.StartNew();
-                    for (int i = 1; i <= count; i++)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        Range math = items[i].Range;
-                        int start = math.Start;
-                        int end = math.End;
-                        if (end > start)
-                            ranges.Add(new ProtectedTextRange { Start = start, End = end, Source = "word-omath" });
-                        if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
-                        {
-                            await YieldToWordAsync(cancellationToken);
-                            sliceWatch.Restart();
-                        }
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    warnings?.Add("Word 公式保护区索引未完整建立：" + ex.Message);
-                }
-
                 try
                 {
                     var items = doc.InlineShapes;
@@ -477,7 +503,8 @@ namespace Manuscript_guide.Services
                             var range = shape.Range;
                             int start = range.Start;
                             int end = range.End;
-                            if (end <= start) throw new InvalidOperationException("内嵌公式坐标无效。");
+                            if (start < contentStart || end <= start || end > contentEnd)
+                                throw new InvalidOperationException("内嵌公式坐标无效。");
                             ranges.Add(new ProtectedTextRange { Start = start, End = end, Source = "mathtype-object" });
                         }
 
@@ -496,47 +523,64 @@ namespace Manuscript_guide.Services
                 {
                     warnings?.Add("MathType/内嵌对象保护区索引未完整建立：" + ex.Message);
                 }
-
-                try
-                {
-                    List<ProtectedTextRange> latexRanges = await Task.Run(
-                        () => BuildLatexTextRanges(documentText, contentStart, cancellationToken),
-                        cancellationToken);
-                    ranges.AddRange(latexRanges);
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    System.Diagnostics.Debug.WriteLine("LaTeX protection scan timed out; native formula ranges remain protected.");
-                    warnings?.Add("LaTeX 保护区扫描超时，当前仅保留原生公式保护区。");
-                }
             }
 
-            if (protectReferences)
+            // One worker builds both text-only providers and merges the finished
+            // intervals. Publish diagnostics only after returning to the Word STA.
+            var notices = await Task.Run(() => CompleteTextProtection(ranges, documentText, contentStart,
+                protectFormulae, protectReferences, cancellationToken), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var notice in notices) warnings.Add(notice);
+            return ranges;
+        }
+
+        internal static List<string> CompleteTextProtection(List<ProtectedTextRange> ranges,
+            string text, int origin, bool formulae, bool references, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var notices = new List<string>();
+            if (formulae)
+            {
+                try { ranges.AddRange(BuildLatexTextRanges(text, origin, token)); }
+                catch (RegexMatchTimeoutException)
+                {
+                    Debug.WriteLine("LaTeX protection scan timed out; native formula ranges remain protected.");
+                    notices.Add("LaTeX 保护区扫描超时，当前仅保留原生公式保护区。");
+                }
+            }
+            if (references)
             {
                 try
                 {
-                    ProtectedTextRange referenceSection = await Task.Run(
-                        () => FindReferencesSectionInText(documentText, contentStart, cancellationToken),
-                        cancellationToken);
-                    if (referenceSection != null)
-                    {
-                        ranges.Add(referenceSection);
-                    }
+                    var section = FindReferencesSectionInText(text, origin, token);
+                    if (section != null) ranges.Add(section);
                 }
                 catch (RegexMatchTimeoutException)
                 {
-                    System.Diagnostics.Debug.WriteLine("References heading scan timed out.");
-                    warnings?.Add("参考文献标题扫描超时，参考文献区可能未完整排除。");
+                    Debug.WriteLine("References heading scan timed out.");
+                    notices.Add("参考文献标题扫描超时，参考文献区可能未完整排除。");
                 }
             }
+            token.ThrowIfCancellationRequested();
+            MergeRanges(ranges, token);
+            token.ThrowIfCancellationRequested();
+            return notices;
+        }
 
-            return ranges;
+        internal static bool MayContainLatex(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            int first = text.IndexOf('$');
+            return (first >= 0 && text.IndexOf('$', first + 1) >= 0) ||
+                (text.IndexOf('\\') >= 0 && (text.IndexOf(@"\(", StringComparison.Ordinal) >= 0 ||
+                    text.IndexOf(@"\[", StringComparison.Ordinal) >= 0 ||
+                    text.IndexOf(@"\begin{", StringComparison.Ordinal) >= 0));
         }
 
         private static List<ProtectedTextRange> BuildLatexTextRanges(string documentText, int contentStart, CancellationToken token)
         {
             var ranges = new List<ProtectedTextRange>();
-            if (string.IsNullOrEmpty(documentText))
+            if (!MayContainLatex(documentText))
             {
                 return ranges;
             }
@@ -566,33 +610,86 @@ namespace Manuscript_guide.Services
             return ranges;
         }
 
-        private static ProtectedTextRange FindReferencesSectionInText(string documentText, int contentStart, CancellationToken token)
+        private static int SkipHeadingPrefix(string text, int start, int end)
         {
-            if (string.IsNullOrEmpty(documentText))
+            while (start < end && char.IsWhiteSpace(text[start])) ++start;
+            int number = start;
+            while (start < end && text[start] >= '0' && text[start] <= '9') ++start;
+            if (number != start)
             {
-                return null;
+                if (start < end && NumberSuffixes.IndexOf(text[start]) >= 0) ++start;
+                while (start < end && char.IsWhiteSpace(text[start])) ++start;
             }
+            return start;
+        }
 
-            int lineStart = 0;
-            while (lineStart < documentText.Length)
+        // A replacement may be just the number, punctuation or part of a word.
+        // Only rule it out when no surrounding text could make a valid heading.
+        internal static bool CouldCompleteReferenceHeading(string fragment)
+        {
+            if (fragment.IndexOfAny(ReferenceBreaks) >= 0) return true;
+            int first = 0;
+            while (first < fragment.Length && char.IsWhiteSpace(fragment[first])) ++first;
+            if (first < fragment.Length && fragment[first] >= '0' && fragment[first] <= '9')
+            {
+                first = SkipHeadingPrefix(fragment, first, fragment.Length);
+                if (first < fragment.Length && ReferenceInitials.IndexOf(fragment[first]) < 0) return false;
+            }
+            for (int i = first; i < fragment.Length; ++i)
+            {
+                char c = fragment[i];
+                if (!char.IsLetter(c) && !char.IsWhiteSpace(c) &&
+                    NumberSuffixes.IndexOf(c) < 0 && ":：(（".IndexOf(c) < 0) return false;
+            }
+            return true;
+        }
+
+        private static bool IsReferenceHeading(string text, int start, int end)
+        {
+            int first = SkipHeadingPrefix(text, start, end);
+            if (first == end || ReferenceInitials.IndexOf(text[first]) < 0) return false;
+            while (end > first && char.IsWhiteSpace(text[end - 1])) --end;
+            while (end > first && (text[end - 1] == ':' || text[end - 1] == '：')) --end;
+            while (end > first && char.IsWhiteSpace(text[end - 1])) --end;
+            // Anchor both ends of this region without copying whole paragraphs.
+            return ReferencesHeadingRegex.Match(text, first, end - first).Success;
+        }
+
+        internal static ProtectedTextRange FindReferencesSectionInText(string documentText, int contentStart, CancellationToken token)
+        {
+            if (string.IsNullOrEmpty(documentText)) return null;
+            for (int start = 0; start < documentText.Length;)
             {
                 token.ThrowIfCancellationRequested();
-                int breakIndex = documentText.IndexOf('\r', lineStart);
-                int lineEnd = breakIndex >= 0 ? breakIndex : documentText.Length;
-                string line = documentText.Substring(lineStart, lineEnd - lineStart).Trim();
-                if (ReferencesHeadingRegex.IsMatch(line))
+                DocumentScanContext.CheckCancellation();
+                int next = documentText.IndexOfAny(ReferenceBreaks, start);
+                int end = next < 0 ? documentText.Length : next;
+                bool heading = IsReferenceHeading(documentText, start, end);
+                // Older documents may wrap "Works cited" or "Literature cited"
+                // across a manual line break. Keep protecting that single title.
+                if (!heading && next >= 0 && documentText[next] != '\r')
+                {
+                    int first = SkipHeadingPrefix(documentText, start, end);
+                    if (first < end && "wWlL".IndexOf(documentText[first]) >= 0)
+                    {
+                        int cursor = next + 1;
+                        while (cursor < documentText.Length && documentText[cursor] != '\r' &&
+                            char.IsWhiteSpace(documentText[cursor])) ++cursor;
+                        int after = documentText.IndexOfAny(ReferenceBreaks, cursor);
+                        heading = IsReferenceHeading(documentText, start, after < 0 ? documentText.Length : after);
+                    }
+                }
+                if (heading)
                 {
                     return new ProtectedTextRange
                     {
-                        Start = contentStart + lineStart,
+                        Start = contentStart + start,
                         End = contentStart + documentText.Length,
                         Source = "references-heading"
                     };
                 }
-
-                lineStart = breakIndex >= 0 ? breakIndex + 1 : documentText.Length;
+                start = end + 1;
             }
-
             return null;
         }
 
@@ -602,118 +699,6 @@ namespace Manuscript_guide.Services
             await System.Windows.Threading.Dispatcher.Yield(
                 System.Windows.Threading.DispatcherPriority.Background);
             cancellationToken.ThrowIfCancellationRequested();
-        }
-
-        private static void AddCitationFieldRanges(Document doc, List<ProtectedTextRange> ranges)
-        {
-            try
-            {
-                foreach (Field field in doc.Fields)
-                {
-                    Range codeRange = field.Code;
-                    if (codeRange == null) continue;
-
-                    string codeText = codeRange.Text ?? string.Empty;
-                    if (!ContainsAnyMarker(codeText, CitationFieldMarkers))
-                    {
-                        continue;
-                    }
-
-                    Range resultRange = field.Result;
-                    AddFieldCombinedRange(ranges, codeRange, resultRange, "citation-field");
-                    AddRange(ranges, codeRange, "citation-code");
-                    AddRange(ranges, resultRange, "citation-result");
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        private static void AddFormulaFieldRanges(Document doc, List<ProtectedTextRange> ranges)
-        {
-            try
-            {
-                foreach (Field field in doc.Fields)
-                {
-                    Range codeRange = field.Code;
-                    if (codeRange == null) continue;
-
-                    string codeText = codeRange.Text ?? string.Empty;
-                    if (!ContainsAnyMarker(codeText, FormulaFieldMarkers))
-                    {
-                        continue;
-                    }
-
-                    Range resultRange = field.Result;
-                    AddFieldCombinedRange(ranges, codeRange, resultRange, "formula-field");
-                    AddRange(ranges, codeRange, "formula-code");
-                    AddRange(ranges, resultRange, "formula-result");
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        private static void AddWordEquationRanges(Document doc, List<ProtectedTextRange> ranges)
-        {
-            try
-            {
-                foreach (OMath omath in doc.OMaths)
-                {
-                    AddRange(ranges, omath.Range, "word-omath");
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        private static void AddMathTypeRanges(Document doc, List<ProtectedTextRange> ranges)
-        {
-            try
-            {
-                foreach (InlineShape shape in doc.InlineShapes)
-                {
-                    if (IsMathTypeInlineShape(shape))
-                    {
-                        AddRange(ranges, shape.Range, "mathtype-object");
-                    }
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        private static void AddLatexTextRanges(Document doc, string documentText, List<ProtectedTextRange> ranges)
-        {
-            if (string.IsNullOrEmpty(documentText))
-            {
-                return;
-            }
-
-            int contentStart = DocumentScanContext.GetContentStart(doc);
-            foreach (Match match in LatexBlockRegex.Matches(documentText))
-            {
-                ranges.Add(new ProtectedTextRange
-                {
-                    Start = contentStart + match.Index,
-                    End = contentStart + match.Index + match.Length,
-                    Source = "latex-block"
-                });
-            }
-
-            foreach (Match match in LatexInlineRegex.Matches(documentText))
-            {
-                ranges.Add(new ProtectedTextRange
-                {
-                    Start = contentStart + match.Index,
-                    End = contentStart + match.Index + match.Length,
-                    Source = "latex-inline"
-                });
-            }
         }
 
         private static bool IsMathTypeInlineShape(InlineShape shape)
@@ -756,36 +741,9 @@ namespace Manuscript_guide.Services
 
         private static void AddRange(List<ProtectedTextRange> ranges, Range range, string source)
         {
-            if (range == null)
-            {
-                return;
-            }
-
-            try
-            {
-                if (range.End > range.Start)
-                {
-                    ranges.Add(new ProtectedTextRange
-                    {
-                        Start = range.Start,
-                        End = range.End,
-                        Source = source
-                    });
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        private static void AddFieldCombinedRange(List<ProtectedTextRange> ranges, Range codeRange, Range resultRange, string source)
-        {
-            if (codeRange == null || resultRange == null)
-                throw new InvalidOperationException("Word 域坐标不可用。");
-            int start = Math.Min(codeRange.Start, resultRange.Start);
-            int end = Math.Max(codeRange.End, resultRange.End);
-            if (end > start)
-                ranges.Add(new ProtectedTextRange { Start = start, End = end, Source = source });
+            int start = range.Start, end = range.End;
+            if (start < 0 || end <= start) throw new InvalidOperationException("Word 对象位置无法核实。");
+            ranges.Add(new ProtectedTextRange { Start = start, End = end, Source = source });
         }
 
         private static bool IsFormulaSource(string source)
@@ -801,12 +759,14 @@ namespace Manuscript_guide.Services
                    source.Contains("formula");
         }
 
-        private static void MergeRanges(List<ProtectedTextRange> ranges)
+        private static void MergeRanges(List<ProtectedTextRange> ranges, CancellationToken token = default)
         {
+            if (ranges.Count < 2) return;
             ranges.Sort((a, b) => a.Start.CompareTo(b.Start));
             int used = 0;
             for (int i = 0; i < ranges.Count; i++)
             {
+                if ((i & 255) == 0) token.ThrowIfCancellationRequested();
                 var next = ranges[i];
                 if (used == 0 || ranges[used - 1].End < next.Start)
                 {
@@ -816,91 +776,11 @@ namespace Manuscript_guide.Services
                 var current = ranges[used - 1];
                 current.End = Math.Max(current.End, next.End);
                 // Source is a set of diagnostic kinds, not a log of every hit.
-                if (!("+" + current.Source + "+").Contains("+" + next.Source + "+"))
+                if (current.Source != next.Source && !("+" + current.Source + "+").Contains("+" + next.Source + "+"))
                     current.Source += "+" + next.Source;
             }
             ranges.RemoveRange(used, ranges.Count - used);
         }
 
-        private static string GetCacheKey(Document doc)
-        {
-            try
-            {
-                if (!string.IsNullOrEmpty(doc.FullName))
-                {
-                    return doc.FullName;
-                }
-            }
-            catch
-            {
-            }
-
-            return doc.GetHashCode().ToString();
-        }
-
-        private static int SafeContentEnd(Document doc)
-        {
-            try { return doc.Content.End; }
-            catch { return -1; }
-        }
-
-        private static int SafeFieldCount(Document doc)
-        {
-            try { return doc.Fields.Count; }
-            catch { return -1; }
-        }
-
-        private static int SafeOMathCount(Document doc)
-        {
-            try { return doc.OMaths.Count; }
-            catch { return -1; }
-        }
-
-        private static int SafeInlineShapeCount(Document doc)
-        {
-            try { return doc.InlineShapes.Count; }
-            catch { return -1; }
-        }
-
-        private static int GetProtectionConfigHash()
-        {
-            int hash = 17;
-            hash = hash * 31 + (IsReferenceProtectionEnabled() ? 1 : 0);
-            hash = hash * 31 + (IsFormulaProtectionEnabled() ? 1 : 0);
-            return hash;
-        }
-
-        private static ulong ComputeTextFingerprint(string text)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return 0UL;
-            }
-
-            const ulong offsetBasis = 14695981039346656037UL;
-            const ulong prime = 1099511628211UL;
-            ulong hash = offsetBasis;
-            unchecked
-            {
-                for (int i = 0; i < text.Length; i++)
-                {
-                    hash ^= text[i];
-                    hash *= prime;
-                }
-            }
-
-            return hash;
-        }
-
-        private sealed class ProtectedRangeCache
-        {
-            public int ContentEnd { get; set; }
-            public int FieldCount { get; set; }
-            public int OMathCount { get; set; }
-            public int InlineShapeCount { get; set; }
-            public ulong TextFingerprint { get; set; }
-            public int ProtectionConfigHash { get; set; }
-            public List<ProtectedTextRange> Ranges { get; set; }
-        }
     }
 }

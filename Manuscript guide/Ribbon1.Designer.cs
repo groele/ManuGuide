@@ -26,6 +26,10 @@ namespace Manuscript_guide
         {
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(Ribbon1));
             this.ManuCheck = this.Factory.CreateRibbonTab();
+            this.groupManuscript = this.Factory.CreateRibbonGroup();
+            this.btnFormatting = this.Factory.CreateRibbonButton();
+            this.btnCleanup = this.Factory.CreateRibbonButton();
+            this.btnConsistency = this.Factory.CreateRibbonButton();
             this.groupReview = this.Factory.CreateRibbonGroup();
             this.btnDetectAll = this.Factory.CreateRibbonButton();
             this.btnReview = this.Factory.CreateRibbonButton();
@@ -57,6 +61,7 @@ namespace Manuscript_guide
             this.btnExportSettings = this.Factory.CreateRibbonButton();
             this.btnSettings = this.Factory.CreateRibbonButton();
             this.ManuCheck.SuspendLayout();
+            this.groupManuscript.SuspendLayout();
             this.groupReview.SuspendLayout();
             this.groupDiagnostics.SuspendLayout();
             this.groupScience.SuspendLayout();
@@ -68,6 +73,7 @@ namespace Manuscript_guide
             // ManuCheck
             //
             this.ManuCheck.Groups.Add(this.groupReview);
+            this.ManuCheck.Groups.Add(this.groupManuscript);
             this.ManuCheck.Groups.Add(this.groupDiagnostics);
             this.ManuCheck.Groups.Add(this.groupScience);
             this.ManuCheck.Groups.Add(this.groupKeywordSearch);
@@ -87,6 +93,7 @@ namespace Manuscript_guide
             this.groupReview.KeyTip = "G1";
             this.groupReview.Label = "全文校对";
             this.groupReview.Name = "groupReview";
+            ConfigurePaneLauncher(this.groupReview, "3");
             //
             // btnDetectAll
             //
@@ -148,8 +155,40 @@ namespace Manuscript_guide
             this.btnCancel.SuperTip = "请求停止检测、修复或清理。Word 完成当前操作后停止，已应用的修改不会自动撤销。";
             this.btnCancel.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
-            // groupDiagnostics
+            // groupManuscript
             //
+            this.groupManuscript.Label = "稿件调整";
+            this.groupManuscript.KeyTip = "G7";
+            this.groupManuscript.Name = "groupManuscript";
+            ConfigurePaneLauncher(this.groupManuscript, "4");
+            this.groupManuscript.Items.Add(this.btnFormatting);
+            this.btnFormatting.Image = ((System.Drawing.Image)(resources.GetObject("btnFormatting.Image")));
+            this.btnFormatting.Label = "选区排版";
+            this.btnFormatting.Name = "btnFormatting";
+            this.btnFormatting.KeyTip = "Y";
+            this.btnFormatting.ScreenTip = "选区排版";
+            this.btnFormatting.SuperTip = "先选中正文，再预览字体、行距、段间距、缩进和分页调整。应用后可用 Word 撤销。";
+            this.btnFormatting.ShowImage = true;
+            this.btnFormatting.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            this.groupManuscript.Items.Add(this.btnCleanup);
+            this.btnCleanup.Image = ((System.Drawing.Image)(resources.GetObject("btnCleanup.Image")));
+            this.btnCleanup.Label = "空格清理";
+            this.btnCleanup.Name = "btnCleanup";
+            this.btnCleanup.KeyTip = "1";
+            this.btnCleanup.ScreenTip = "空格清理";
+            this.btnCleanup.SuperTip = "检查多余空格及标点前空格。可在设置中开启单位和编号防断行。";
+            this.btnCleanup.ShowImage = true;
+            this.btnCleanup.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.DiagnosticButton_Click);
+            this.groupManuscript.Items.Add(this.btnConsistency);
+            this.btnConsistency.Image = ((System.Drawing.Image)(resources.GetObject("btnConsistency.Image")));
+            this.btnConsistency.Label = "图表与交稿";
+            this.btnConsistency.Name = "btnConsistency";
+            this.btnConsistency.KeyTip = "2";
+            this.btnConsistency.ScreenTip = "图表与交稿";
+            this.btnConsistency.SuperTip = "核对题注编号、正文引用和待处理的占位内容。只提示，不自动改写。";
+            this.btnConsistency.ShowImage = true;
+            this.btnConsistency.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.DiagnosticButton_Click);
+            // groupDiagnostics
             this.groupDiagnostics.Items.Add(this.btnPunc);
             this.groupDiagnostics.Items.Add(this.btnCap);
             this.groupDiagnostics.Items.Add(this.btnDash);
@@ -157,6 +196,7 @@ namespace Manuscript_guide
             this.groupDiagnostics.KeyTip = "G2";
             this.groupDiagnostics.Label = "文字规范";
             this.groupDiagnostics.Name = "groupDiagnostics";
+            ConfigurePaneLauncher(this.groupDiagnostics, "5");
             //
             // btnPunc
             //
@@ -211,6 +251,7 @@ namespace Manuscript_guide
             this.groupScience.KeyTip = "G3";
             this.groupScience.Label = "科学排版";
             this.groupScience.Name = "groupScience";
+            ConfigurePaneLauncher(this.groupScience, "6");
             //
             // btnData
             //
@@ -257,6 +298,7 @@ namespace Manuscript_guide
             this.groupKeywordSearch.KeyTip = "G4";
             this.groupKeywordSearch.Label = "检索与定位";
             this.groupKeywordSearch.Name = "groupKeywordSearch";
+            ConfigurePaneLauncher(this.groupKeywordSearch, "7");
             //
             // btnKeyword
             //
@@ -315,6 +357,7 @@ namespace Manuscript_guide
             this.groupCorrections.KeyTip = "G5";
             this.groupCorrections.Label = "修复与清理";
             this.groupCorrections.Name = "groupCorrections";
+            ConfigurePaneLauncher(this.groupCorrections, "8");
             //
             // btnFixVisible
             //
@@ -372,6 +415,7 @@ namespace Manuscript_guide
             this.groupToolsSetup.KeyTip = "G6";
             this.groupToolsSetup.Label = "备份与设置";
             this.groupToolsSetup.Name = "groupToolsSetup";
+            ConfigurePaneLauncher(this.groupToolsSetup, "9");
             //
             // btnBackup
             //
@@ -427,6 +471,8 @@ namespace Manuscript_guide
             this.Load += new Microsoft.Office.Tools.Ribbon.RibbonUIEventHandler(this.Ribbon1_Load);
             this.ManuCheck.ResumeLayout(false);
             this.ManuCheck.PerformLayout();
+            this.groupManuscript.ResumeLayout(false);
+            this.groupManuscript.PerformLayout();
             this.groupReview.ResumeLayout(false);
             this.groupReview.PerformLayout();
             this.groupDiagnostics.ResumeLayout(false);
@@ -453,6 +499,10 @@ namespace Manuscript_guide
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnExport;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnCancel;
         internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupDiagnostics;
+        internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupManuscript;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnFormatting;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnCleanup;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnConsistency;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnPunc;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnCap;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnDash;

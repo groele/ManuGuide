@@ -38,9 +38,36 @@ namespace Manuscript_guide.Models
         public int Start { get; set; }          // Character index start in Word range
         public int End { get; set; }            // Character index end in Word range
         public string OriginalText { get; set; }
+        // Only the presentation layer uses visible whitespace. Word always gets the original characters.
+        public string ReviewOriginal => ShowSpacing(OriginalText);
+        internal string ShowSpacing(string value, bool includeContext = true)
+        {
+            if (Type != "cleanup" || value == null) return value;
+            // A replacement may use a single anchor letter. Give it word context
+            // in the comparison without widening the editable Word range.
+            if (includeContext && (Subtype == "repeated_spaces" || Subtype == "before_punctuation") &&
+                !string.IsNullOrEmpty(Context) && !string.IsNullOrEmpty(OriginalText))
+            {
+                string marker = "【" + OriginalText + "】";
+                int index = Context.IndexOf(marker, StringComparison.Ordinal);
+                if (index >= 0)
+                {
+                    int start = index, end = index + marker.Length, stop = end;
+                    while (start > 0 && index - start < 10 && char.IsLetterOrDigit(Context[start - 1])) start--;
+                    if (Subtype == "repeated_spaces")
+                        while (stop < Context.Length && stop - end < 10 && char.IsLetterOrDigit(Context[stop])) stop++;
+                    value = Context.Substring(start, index - start) + value + Context.Substring(end, stop - end);
+                }
+            }
+            return value.Replace(" ", "·").Replace("\u00A0", "⍽");
+        }
         public string RecommendFix { get; set; }
         public string Desc { get; set; }        // Diagnostic details
         public string Context { get; set; }     // Context snippet around the issue
+        public bool? JournalItalic { get; set; }
+        public bool IsJournalNote => Type == "custom" && string.IsNullOrEmpty(RecommendFix);
+        internal bool JournalConflict { get; set; }
+        internal string JournalRuleStamp { get; set; }
         public string TargetMark { get; set; }  // Highlight element identifier
         public bool CanAutoFix { get; set; } = true;
         public string AutoFixReason { get; set; }

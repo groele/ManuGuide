@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Manuscript_guide.Services
+{
+    // Limits live in the journal source. They never create text matches or confer correction permission.
+    internal sealed partial class SubmissionPolicy
+    {
+        internal int AbstractWords { get; set; }
+        internal int AbstractHan { get; set; }
+        internal int BodyWords { get; set; }
+        internal int BodyHan { get; set; }
+        internal int KeywordsMin { get; set; }
+        internal int KeywordsMax { get; set; }
+        internal bool RequireData { get; set; }
+        internal bool RequireInterests { get; set; }
+        internal bool RequireContributions { get; set; }
+        internal bool RequireFunding { get; set; }
+
+        // Snapshot only the canonical inputs read by each evaluator. Never retain a
+        // mutable policy or derive a cache key from a translated caption.
+        internal string SummaryInputs => string.Join(":", new[] {
+            AbstractWords, AbstractHan, KeywordsMin, KeywordsMax, RequireData ? 1 : 0,
+            RequireInterests ? 1 : 0, RequireContributions ? 1 : 0, RequireFunding ? 1 : 0,
+            ConfiguredOnly ? 1 : 0
+        }.Select(n => n.ToString(CultureInfo.InvariantCulture)));
+
+        private string SectionDefinitions => string.Join("\n", entries
+            .Where(e => e.Key.StartsWith("section-", StringComparison.Ordinal)).Select(e => e.Statement));
+        internal string SectionInputs => (OrderedSections ? "1:" : "0:") + SectionDefinitions;
+        internal string LengthInputs => BodyWords.ToString(CultureInfo.InvariantCulture) + ":" +
+            BodyHan.ToString(CultureInfo.InvariantCulture) + ":" + SectionDefinitions;
+
+        internal sealed class Entry
+        {
+            internal int Line;
+            internal bool Profile;
+            internal string Label, Key, Statement, BlindLabel;
+        }
+
+        private readonly List<Entry> entries = new List<Entry>();
+        internal IReadOnlyList<Entry> Entries => entries;
+
+        internal void Add(string directive, string key, string argument, int line)
+        {
+            if (entries.Exists(item => item.Key == key)) throw new InvalidDataException("同一期刊要求不能重复设置。");
+            string label, statement = directive + " " + key;
+            if (directive == "limit")
+            {
+                bool body = key == "body_words" || key == "body_han";
+                int max = body ? 500000 : key == "keywords_min" || key == "keywords_max" ? 100 : 10000;
+                if (argument == null || argument.Length > (body ? 6 : 5) ||
+                    !int.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out int value) ||
+                    value <= 0 || value > max)
+                    throw new InvalidDataException($"限额应为 1 至 {max} 的整数，未设限请删除该行。");
+                statement += " " + value.ToString(CultureInfo.InvariantCulture);
+                switch (key)
+                {
+                    case "body_words": BodyWords = value; label = $"英文正文 ≤ {value} 词"; break;
+                    case "body_han": BodyHan = value; label = $"中文正文 ≤ {value} 个汉字"; break;
+                    case "abstract_words": AbstractWords = value; label = $"英文摘要 ≤ {value} 词"; break;
+                    case "abstract_han": AbstractHan = value; label = $"中文摘要 ≤ {value} 个汉字"; break;
+                    case "keywords_min": KeywordsMin = value; label = $"关键词 ≥ {value} 个"; break;
+                    case "keywords_max": KeywordsMax = value; label = $"关键词 ≤ {value} 个"; break;
+                    default: throw new InvalidDataException("限额支持 abstract_words、abstract_han、body_words、body_han、keywords_min、keywords_max。");
+                }
+                if (KeywordsMax > 0 && KeywordsMin > KeywordsMax)
+                    throw new InvalidDataException("关键词最少数量不能大于最多数量。");
+            }
+            else
+            {
+                switch (key)
+                {
+                    case "data": RequireData = true; label = "数据可用性"; break;
+                    case "interests": RequireInterests = true; label = "利益冲突"; break;
+                    case "contributions": RequireContributions = true; label = "作者贡献"; break;
+                    case "funding": RequireFunding = true; label = "资助信息"; break;
+                    default: throw new InvalidDataException("声明支持 data、interests、contributions、funding。");
+                }
+                label = "需核对 · " + label;
+            }
+            entries.Add(new Entry { Line = line, Label = label, Key = key, Statement = statement });
+        }
+
+        private static int FindComment(string line)
+        {
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                if (quoted && line[i] == '\\') { i++; continue; }
+                if (line[i] == '"') quoted = !quoted;
+                if (!quoted && line[i] == '#') return i;
+            }
+            return -1;
+        }
+
+        // Each editor owns only its directives. Keep other lines, inline comments
+        // (even after quoted '#' characters) and nonstandard spacing untouched.
+        internal string Rewrite(string source, SubmissionPolicy next, bool profile = false)
+        {
+            var existing = entries.Where(e => e.Profile == profile).ToDictionary(item => item.Line);
+            var replacement = next.entries.Where(e => e.Profile == profile).ToDictionary(item => item.Key);
+            var output = new StringBuilder();
+            int start = 0, line = 0;
+            while (start < source.Length)
+            {
+                int end = start;
+                while (end < source.Length && source[end] != '\r' && source[end] != '\n') ++end;
+                string value = source.Substring(start, end - start);
+                int after = end;
+                if (after < source.Length && source[after] == '\r') ++after;
+                if (after < source.Length && source[after] == '\n') ++after;
+                if (!existing.TryGetValue(++line, out var old)) output.Append(source, start, after - start);
+                else
+                {
+                    int hash = FindComment(value);
+                    bool keep = replacement.TryGetValue(old.Key, out var update);
+                    if (keep && update.Statement == old.Statement)
+                        output.Append(source, start, after - start);
+                    else if (keep || hash >= 0)
+                    {
+                        int indent = value.Length - value.TrimStart(' ', '\t').Length;
+                        output.Append(value, 0, indent);
+                        if (keep) output.Append(update.Statement);
+                        if (hash >= 0) output.Append(keep ? " " : "").Append(value.Substring(hash));
+                        output.Append(source, end, after - end);
+                    }
+                    replacement.Remove(old.Key);
+                }
+                start = after;
+            }
+            foreach (var item in next.entries.Where(e => e.Profile == profile && replacement.ContainsKey(e.Key)))
+            {
+                if (output.Length > 0 && output[output.Length - 1] != '\r' && output[output.Length - 1] != '\n')
+                    output.Append("\r\n");
+                output.Append(item.Statement);
+            }
+            string edited = output.ToString();
+            JournalScriptFile.ValidateSource(edited);
+            JournalScriptCompiler.Compile(edited, false);
+            return edited;
+        }
+    }
+}

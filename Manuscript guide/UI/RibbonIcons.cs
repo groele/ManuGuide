@@ -79,6 +79,28 @@ namespace Manuscript_guide.UI
                         Line(Blue, stroke, 21, 19, 26, 19);
                         Line(Blue, stroke, 21, 23, 24, 23);
                         break;
+                    case "btnFormatting":
+                        Line(Blue, stroke, 4, 11, 4, 5, 20, 5, 20, 11);
+                        Line(Blue, stroke, 12, 5, 12, 25);
+                        Line(Blue, stroke, 6, 25, 18, 25);
+                        Line(Teal, stroke, 22, 16, 26, 12, 30, 16);
+                        Line(Teal, stroke, 26, 13, 26, 27);
+                        Line(Teal, stroke, 22, 24, 26, 28, 30, 24);
+                        break;
+                    case "btnCleanup":
+                        Line(Ink, stroke, 4, 7, 4, 25);
+                        Line(Ink, stroke, 28, 7, 28, 25);
+                        Line(Blue, stroke, 9, 16, 23, 16);
+                        Line(Blue, stroke, 13, 11, 8, 16, 13, 21);
+                        Line(Blue, stroke, 19, 11, 24, 16, 19, 21);
+                        break;
+                    case "btnConsistency":
+                        Box(Paper, Ink, stroke, 3, 4, 24, 20, 2);
+                        Circle(Blue, Color.Empty, 0, 10, 10, 2.4f);
+                        Line(Blue, stroke, 5, 21, 15, 12, 20, 16);
+                        Circle(Mint, Teal, stroke, 23, 22, 8);
+                        Line(Teal, stroke, 19, 22, 22, 25, 27, 19);
+                        break;
                     case "btnPunc":
                         // Draw both commas as paths, independent of installed fonts.
                         Comma(5, Blue);

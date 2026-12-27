@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.IO;
+using System.Xml;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,8 +13,73 @@ using Task = System.Threading.Tasks.Task;
 
 namespace Manuscript_guide.Services
 {
+    internal sealed class CleanupProgress
+    {
+        internal CleanupProgress(string stage, int processed, int total, int bookmarks, int comments,
+            int preservedShading = 0, int retainedBookmarks = 0)
+        {
+            Stage = stage;
+            Processed = processed;
+            Total = total;
+            RemovedBookmarks = bookmarks;
+            RemovedComments = comments;
+            PreservedShading = preservedShading;
+            RetainedBookmarks = retainedBookmarks;
+        }
+
+        public string Stage { get; }
+        public int Processed { get; }
+        public int Total { get; }
+        public int RemovedBookmarks { get; }
+        public int RemovedComments { get; }
+        public int PreservedShading { get; }
+        public int RetainedBookmarks { get; }
+    }
+
     public static class ShadingManager
     {
+        // All calls occur on the owning STA, outside of XML/regex worker tasks.
+        // Only send immutable snapshots at phase transitions and dispatcher yields.
+        private sealed class CleanupReporter
+        {
+            private readonly IProgress<CleanupProgress> sink;
+            private string stage;
+            private int total;
+            private CleanupProgress last;
+            public int Processed, Bookmarks, Comments, PreservedShading, RetainedBookmarks;
+            internal readonly Models.FormattingIndex Retained = new Models.FormattingIndex();
+
+            internal void Preserve(Range range, bool keepBookmark)
+            {
+                PreservedShading++;
+                if (!keepBookmark) return;
+                RetainedBookmarks++;
+                if (range.StoryType == WdStoryType.wdMainTextStory) Retained.AddRange(range.Start, range.End);
+            }
+            internal bool Enabled => sink != null;
+
+            internal CleanupReporter(IProgress<CleanupProgress> sink) { this.sink = sink; }
+
+            internal void Start(string phase, int size)
+            {
+                stage = phase;
+                total = size;
+                Processed = 0;
+                Publish();
+            }
+
+            internal void Publish()
+            {
+                if (stage == null || sink == null) return;
+                int count = Math.Min(Processed, total);
+                if (last != null && last.Stage == stage && last.Processed == count && last.Total == total &&
+                    last.RemovedBookmarks == Bookmarks && last.RemovedComments == Comments &&
+                    last.PreservedShading == PreservedShading && last.RetainedBookmarks == RetainedBookmarks) return;
+                last = new CleanupProgress(stage, count, total, Bookmarks, Comments, PreservedShading, RetainedBookmarks);
+                sink.Report(last);
+            }
+        }
+
         private const string BookmarkPrefix = "mg_";
         private const string CommentPrefix = "Manuscript Guide";
         private const int UiSliceBudgetMilliseconds = 32;
@@ -20,6 +87,12 @@ namespace Manuscript_guide.Services
         internal const string KeywordGreen = "#5CFF5C";
         internal const string KeywordCyan = "#00E5E5";
         internal const string KeywordPink = "#FF66FF";
+        // Use the writer's exact prefixes. A bare mg_ prefix or a user-created
+        // three-letter category is not sufficient proof of bookmark ownership.
+        private static readonly HashSet<string> ModuleBookmarkPrefixes = new HashSet<string>(
+            DiagnosticModuleRegistry.AllModules.Select(module => module.ModuleType)
+                .Concat(new[] { "keyword", "protected" })
+                .Select(CorrectionTracker.GetBookmarkPrefixForModule), StringComparer.OrdinalIgnoreCase);
 
         public static void ApplyActiveShading(Range range, string moduleType)
         {
@@ -70,27 +143,40 @@ namespace Manuscript_guide.Services
             return ClearPluginBookmarksAsync(doc, moduleType, cancellationToken);
         }
 
-        public static async Task ClearPluginTracesAsync(
-            Document doc,
-            string moduleType,
-            CancellationToken cancellationToken,
-            bool recoverOrphanShading = false)
-        {
-            await ClearPluginBookmarksAsync(doc, moduleType, cancellationToken);
-            if (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase))
-            {
-                await ClearPluginCommentsAsync(doc, cancellationToken);
-                CorrectionTracker.Instance.Clear(doc);
-            }
+        public static Task ClearPluginTracesAsync(Document doc, string moduleType,
+            CancellationToken cancellationToken, bool recoverOrphanShading = false) =>
+            ClearPluginTracesAsync(doc, moduleType, cancellationToken, recoverOrphanShading, null);
 
-            if (recoverOrphanShading)
+        internal static async Task<int> ClearPluginTracesAsync(Document doc, string moduleType,
+            CancellationToken cancellationToken, bool recoverOrphanShading, IProgress<CleanupProgress> progress)
+        {
+            var report = new CleanupReporter(progress);
+            bool all = string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase);
+            try
             {
-                await ClearOrphanPluginShadingAsync(doc, moduleType, cancellationToken);
-                if (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase) &&
-                    !SettingsManager.IsRuleEnabled("global", "preserve_user_highlights"))
+                cancellationToken.ThrowIfCancellationRequested();
+                await ClearPluginBookmarksAsync(doc, moduleType, cancellationToken, report);
+                if (all)
                 {
-                    await ClearManualHighlightsAsync(doc, cancellationToken);
+                    await ClearPluginCommentsAsync(doc, cancellationToken, report);
+                    CorrectionTracker.Instance.Clear(doc);
                 }
+                if (recoverOrphanShading)
+                {
+                    await IndexSurvivingBookmarksAsync(doc, cancellationToken, report);
+                    await ClearOrphanPluginShadingAsync(doc, moduleType, cancellationToken, report);
+                    if (all && !SettingsManager.IsRuleEnabled("global", "preserve_user_highlights"))
+                        await ClearManualHighlightsAsync(doc, cancellationToken, report);
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                report.Start("完成", 0);
+                return report.Bookmarks;
+            }
+            catch
+            {
+                // Cancellation and failures can occur between two normal time slices.
+                report.Publish();
+                throw;
             }
         }
 
@@ -120,7 +206,7 @@ namespace Manuscript_guide.Services
                 string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase);
             string protectedPrefix = CorrectionTracker.GetBookmarkPrefixForModule("protected");
 
-            var colors = GetBookmarkShadingColors(moduleType);
+            var palette = new BookmarkPalette();
             var targets = new List<Bookmark>();
             foreach (Bookmark bookmark in doc.Bookmarks)
             {
@@ -146,8 +232,7 @@ namespace Manuscript_guide.Services
                         continue;
                     }
 
-                    ClearPluginRangeTrace(bookmark.Range, colors);
-                    bookmark.Delete();
+                    ClearTrackedBookmark(bookmark, bookmark.Name, palette, null);
                 }
                 catch
                 {
@@ -155,45 +240,170 @@ namespace Manuscript_guide.Services
             }
         }
 
-        // Count successful deletions during the same reverse pass. Do not
-        // enumerate thousands of unrelated bookmarks again to verify a no-op.
+        // Word can return all visible bookmark names in a single call. It does
+        // not always include hidden markers or bookmarks in other stories.
+        // Accept a complete, unambiguous listing only. No ranges or formatting
+        // values from this snapshot are ever used when writing to the document.
+        private static string[] TryReadBookmarkNames(Document doc, int count, CancellationToken token)
+        {
+            if (count < 16) return null;
+            try
+            {
+                object kind = WdReferenceType.wdRefTypeBookmark;
+                object result = doc.GetCrossReferenceItems(ref kind);
+                if (!(result is Array array) || array.Rank != 1 || array.Length != count) return null;
+                var names = new string[count];
+                var unique = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int index = 0;
+                foreach (object value in array)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!(value is string name) || string.IsNullOrWhiteSpace(name) ||
+                        name.Length > 40 || !unique.Add(name)) return null;
+                    names[index++] = name;
+                }
+                return names;
+            }
+            catch (System.Runtime.InteropServices.COMException) { return null; }
+            catch (System.Runtime.InteropServices.SafeArrayTypeMismatchException) { return null; }
+            catch (System.Runtime.InteropServices.SafeArrayRankMismatchException) { return null; }
+        }
+
+        // Count successful deletions during the same pass. Each candidate is
+        // resolved against the live collection after any dispatcher yield.
         private static async Task<int> ClearPluginBookmarksAsync(
-            Document doc, string moduleType, CancellationToken cancellationToken)
+            Document doc, string moduleType, CancellationToken cancellationToken, CleanupReporter report = null)
         {
             if (doc == null) return 0;
+            cancellationToken.ThrowIfCancellationRequested();
             var bookmarks = doc.Bookmarks;
+            int count = bookmarks.Count;
+            if (count == 0) { report?.Start("清理书签", 0); return 0; }
+            if (count >= 16 && report?.Enabled == true)
+            {
+                report.Start("筛选书签", count);
+                await YieldToWordAsync(cancellationToken);
+            }
             string modulePrefix = string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase)
                 ? BookmarkPrefix : CorrectionTracker.GetBookmarkPrefixForModule(moduleType);
             bool allowProtectedClear =
                 string.Equals(moduleType, "protected", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase);
             string protectedPrefix = CorrectionTracker.GetBookmarkPrefixForModule("protected");
-            var colors = GetBookmarkShadingColors(moduleType);
+            var names = TryReadBookmarkNames(doc, count, cancellationToken);
+            if (names != null)
+            {
+                // Name lookups cost more than integer indexing in Word. Keep the
+                // existing reverse pass when nearly all marks need live edits.
+                int selected = 0;
+                foreach (string name in names)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (ShouldClearBookmark(name, modulePrefix, allowProtectedClear, protectedPrefix))
+                        names[selected++] = name;
+                }
+                if (report != null)
+                {
+                    report.Processed = count;
+                    report.Publish();
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+                if (selected == 0) return 0;
+                if (selected >= count - count / 4) names = null;
+                else count = selected;
+            }
+            var palette = new BookmarkPalette();
+            report?.Start("清理书签", count);
             int removed = 0, failures = 0;
             var slice = Stopwatch.StartNew();
-            for (int i = bookmarks.Count; i >= 1; i--)
+            for (int i = count; i >= 1; i--)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    Bookmark bookmark = bookmarks[i];
-                    if (ShouldClearBookmark(bookmark.Name, modulePrefix, allowProtectedClear, protectedPrefix))
+                    Bookmark bookmark = names == null ? bookmarks[i] : null;
+                    string name = names == null ? bookmark.Name : names[i - 1];
+                    if (ShouldClearBookmark(name, modulePrefix, allowProtectedClear, protectedPrefix))
                     {
-                        ClearPluginRangeTrace(bookmark.Range, colors);
-                        bookmark.Delete();
-                        removed++;
+                        if (names != null) bookmark = bookmarks[name];
+                        if (ClearTrackedBookmark(bookmark, name, palette, report, cancellationToken))
+                        {
+                            removed++;
+                            if (report != null) report.Bookmarks = removed;
+                        }
                     }
                 }
                 catch (System.Runtime.InteropServices.COMException) { failures++; }
-                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                if (report != null) report.Processed = count - i + 1;
+                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds ||
+                    (report?.Enabled == true && (count - i + 1) % 32 == 0))
                 {
+                    report?.Publish();
                     await YieldToWordAsync(cancellationToken);
                     slice.Restart();
                 }
             }
+            report?.Publish();
+            cancellationToken.ThrowIfCancellationRequested();
             if (failures != 0)
                 throw new InvalidOperationException("有 " + failures + " 个书签无法检查或清除，请重试。");
             return removed;
+        }
+
+        // A cleanup of all modules must still use the palette of the writer.
+        // Resolve once per prefix, not once per bookmark, even for dense markings.
+        private sealed class BookmarkPalette
+        {
+            private readonly Dictionary<string, HashSet<int>> byPrefix =
+                new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+            internal readonly HashSet<int> All = GetBookmarkShadingColors("all");
+
+            internal HashSet<int> ForName(string name)
+            {
+                string prefix = name.Substring(0, name.LastIndexOf('_') + 1);
+                if (!byPrefix.TryGetValue(prefix, out var colors))
+                {
+                    string module = DiagnosticModuleRegistry.AllModules.Select(m => m.ModuleType)
+                        .Concat(new[] { "keyword", "protected" })
+                        .FirstOrDefault(m => string.Equals(CorrectionTracker.GetBookmarkPrefixForModule(m),
+                            prefix, StringComparison.OrdinalIgnoreCase));
+                    // Old unqualified bookmarks cannot prove a fill's origin.
+                    colors = module == null ? new HashSet<int>() : GetBookmarkShadingColors(module);
+                    byPrefix.Add(prefix, colors);
+                }
+                return colors;
+            }
+        }
+
+        internal static bool TryClearIssueBookmark(Document doc, string name, string moduleType,
+            int expectedStart, string expectedText, Range range)
+        {
+            if (!IsPluginBookmark(name) || !name.StartsWith(CorrectionTracker.GetBookmarkPrefixForModule(moduleType),
+                StringComparison.OrdinalIgnoreCase) ||
+                !WordWriteGuard.TryValidateTarget(doc, range, expectedStart, expectedText, out _)) return false;
+            var bookmark = doc.Bookmarks[name];
+            var live = bookmark.Range;
+            if (live.StoryType != WdStoryType.wdMainTextStory || live.Start != expectedStart ||
+                live.End != expectedStart + expectedText.Length || live.Text != expectedText) return false;
+            return ClearTrackedBookmark(bookmark, name, new BookmarkPalette(), null);
+        }
+
+        private static bool ClearTrackedBookmark(Bookmark bookmark, string name, BookmarkPalette palette,
+            CleanupReporter report, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            var range = bookmark.Range;
+            var owned = palette.ForName(name);
+            int color = ClearPluginRangeTrace(range, owned, requireMatchingShade: true, cancellationToken: cancellationToken);
+            if (color != (int)WdColor.wdColorAutomatic && !owned.Contains(color))
+            {
+                // Keep an anchor for mixed fills and for a different module's
+                // palette. Later orphan recovery must not treat either as unowned.
+                bool retain = color == (int)WdConstants.wdUndefined || palette.All.Contains(color);
+                report?.Preserve(range, retain);
+                if (retain) return false;
+            }
+            bookmark.Delete();
+            return true;
         }
 
         private static bool ShouldClearBookmark(
@@ -219,18 +429,81 @@ namespace Manuscript_guide.Services
             int offset = name.LastIndexOf('_') + 1;
             if (name.Length - offset != 32 || !Guid.TryParseExact(name.Substring(offset), "N", out _)) return false;
             if (offset == BookmarkPrefix.Length) return true;
-            if (offset != 7) return false;
-            switch (name.Substring(3, 3).ToLowerInvariant())
-            {
-                case "pun": case "cap": case "das": case "dat": case "ita": case "sub":
-                case "wor": case "key": case "pro": return true;
-                default: return false;
-            }
+            return offset == 7 && ModuleBookmarkPrefixes.Contains(name.Substring(0, offset));
         }
 
         internal static bool CanMarkRange(Range range)
         {
-            return range != null && range.Shading.BackgroundPatternColor == WdColor.wdColorAutomatic;
+            return range != null && TryReadUniformFill(range, out var fill) && fill == WdColor.wdColorAutomatic;
+        }
+
+        // Word can return the FIRST character's fill for a mixed range, even
+        // when the last character has the same fill and the middle is different.
+        // One OOXML read checks all characters, including short runs. Reject
+        // partial coverage (fields, paragraph marks or unknown XML nodes).
+        internal static bool TryReadUniformFill(Range range, out WdColor fill)
+        {
+            return TryReadUniformFill(range, range.Shading, CancellationToken.None, out fill);
+        }
+
+        private static bool TryReadUniformFill(Range range, Shading shading, CancellationToken token, out WdColor fill)
+        {
+            fill = shading.BackgroundPatternColor;
+            if ((int)fill == (int)WdConstants.wdUndefined) return false;
+            int start = range.Start, end = range.End;
+            int length = end - start;
+            if (length <= 0 || length > 16384) return false;
+            if (length == 1) return true;
+            token.ThrowIfCancellationRequested();
+            string xml = range.WordOpenXML;
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(xml)) return false;
+            XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            string expected = fill == WdColor.wdColorAutomatic ? "auto" : WdColorToOpenXmlFill((int)fill);
+            // Only materialize the selected body. Word also serializes unrelated
+            // styles, fonts, settings and themes in every Flat OPC package.
+            XElement body;
+            using (var reader = XmlReader.Create(new StringReader(xml)))
+            {
+                if (!reader.ReadToFollowing("body", w.NamespaceName)) return false;
+                using (var subtree = reader.ReadSubtree()) body = XElement.Load(subtree, LoadOptions.PreserveWhitespace);
+            }
+            int covered = 0;
+            foreach (var run in body.Descendants(w + "r"))
+            {
+                token.ThrowIfCancellationRequested();
+                int count = 0;
+                foreach (var node in run.Elements())
+                {
+                    if (node.Name == w + "t") count += node.Value.Length;
+                    else if (node.Name == w + "tab" || node.Name == w + "br" || node.Name == w + "cr" ||
+                        node.Name == w + "noBreakHyphen" || node.Name == w + "softHyphen") count++;
+                }
+                if (count == 0) continue;
+                var runShading = run.Element(w + "rPr")?.Element(w + "shd");
+                string actual = (string)runShading?.Attribute(w + "fill") ?? "auto";
+                if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase)) return false;
+                covered += count;
+            }
+            if (covered == length) return true;
+
+            // WordOpenXML can silently drop a trailing space after a correction
+            // ("e " is exported as "e"). Never infer the missing fill. For
+            // short plain tokens verify every character directly in Word.
+            if (covered > length || length > 32) return false;
+            string text = range.Text;
+            if (text == null || text.Length != length ||
+                (text[length - 1] != ' ' && text[length - 1] != '\u00a0' && text[0] != ' ' && text[0] != '\u00a0') ||
+                text.Any(char.IsControl) || range.Fields.Count != 0 || range.OMaths.Count != 0 ||
+                range.InlineShapes.Count != 0) return false;
+            var probe = range.Duplicate;
+            for (int i = start; i < end; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                probe.SetRange(i, i + 1);
+                if (probe.Shading.BackgroundPatternColor != fill) return false;
+            }
+            return true;
         }
 
         private static bool IsLegacyComment(Comment comment, string text)
@@ -239,32 +512,68 @@ namespace Manuscript_guide.Services
                 string.Equals(comment.Author, CommentPrefix, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static async Task ClearPluginCommentsAsync(Document doc, CancellationToken cancellationToken)
+        private static async Task ClearPluginCommentsAsync(Document doc, CancellationToken cancellationToken, CleanupReporter report)
         {
-            Stopwatch sliceWatch = Stopwatch.StartNew();
-            for (int i = doc.Comments.Count; i >= 1; i--)
+            cancellationToken.ThrowIfCancellationRequested();
+            var comments = doc.Comments;
+            int total = comments.Count, failures = 0;
+            report.Start("检查批注", total);
+            var sliceWatch = Stopwatch.StartNew();
+            for (int i = total; i >= 1; i--)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    Comment comment = doc.Comments[i];
+                    Comment comment = comments[i];
                     string commentText = comment.Range.Text ?? string.Empty;
                     if (IsLegacyComment(comment, commentText))
                     {
                         ClearPluginRangeTrace(comment.Scope);
                         comment.Delete();
+                        report.Comments++;
                     }
                 }
-                catch
-                {
-                }
-
+                catch (System.Runtime.InteropServices.COMException) { failures++; }
+                report.Processed = total - i + 1;
                 if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
                 {
+                    report.Publish();
                     await YieldToWordAsync(cancellationToken);
                     sliceWatch.Restart();
                 }
             }
+            report.Publish();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (failures != 0)
+                throw new InvalidOperationException("有 " + failures + " 条批注无法检查或清除，请重试。");
+        }
+
+        // A surviving author marker or another module's bookmark is positive
+        // evidence that a same-color run is not a free-standing orphan.
+        private static async Task IndexSurvivingBookmarksAsync(Document doc, CancellationToken token, CleanupReporter report)
+        {
+            token.ThrowIfCancellationRequested();
+            var bookmarks = doc.Bookmarks;
+            int total = bookmarks.Count;
+            if (total > 0) report.Start("核对保留书签", total);
+            var slice = Stopwatch.StartNew();
+            for (int i = 1; i <= total; ++i)
+            {
+                token.ThrowIfCancellationRequested();
+                var range = bookmarks[i].Range;
+                if (range.StoryType == WdStoryType.wdMainTextStory)
+                    report.Retained.AddRange(range.Start, range.End);
+                report.Processed = i;
+                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                {
+                    report.Publish();
+                    await YieldToWordAsync(token);
+                    slice.Restart();
+                }
+            }
+            if (total != bookmarks.Count) throw new InvalidOperationException("书签已变化，已停止清理旧底纹。");
+            report.Retained.SortAndMerge();
+            report.Publish();
         }
 
         /// <summary>
@@ -277,8 +586,9 @@ namespace Manuscript_guide.Services
         private static async Task ClearOrphanPluginShadingAsync(
             Document doc,
             string moduleType,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, CleanupReporter report)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (doc == null)
             {
                 return;
@@ -299,6 +609,7 @@ namespace Manuscript_guide.Services
             const int chunkSize = 16384;
             string positioned = null;
             int skipped = 0;
+            report.Start("检查旧底纹", contentEnd - contentStart);
 
             for (int chunkStart = contentStart; chunkStart < contentEnd; chunkStart += chunkSize)
             {
@@ -343,8 +654,8 @@ namespace Manuscript_guide.Services
                                 skipped++;
                             }
                         }
-                        await ClearShadedCandidatesAsync(doc, chunkRange, candidates,
-                            pluginColors, cancellationToken);
+                        await ClearShadedCandidatesAsync(chunkRange, candidates,
+                            pluginColors, cancellationToken, report, chunkStart - contentStart);
                     }
                 }
                 catch (OperationCanceledException)
@@ -356,6 +667,8 @@ namespace Manuscript_guide.Services
                     skipped++;
                 }
 
+                report.Processed = Math.Min(contentEnd, chunkStart + chunkSize) - contentStart;
+                report.Publish();
                 await YieldToWordAsync(cancellationToken);
             }
             if (skipped > 0)
@@ -397,11 +710,10 @@ namespace Manuscript_guide.Services
         }
 
         private static async Task ClearShadedCandidatesAsync(
-            Document doc,
             Range chunkRange,
             List<MultiPatternTextMatch> candidates,
             HashSet<int> pluginColors,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, CleanupReporter report, int offset)
         {
             if (candidates == null || candidates.Count == 0)
             {
@@ -411,28 +723,31 @@ namespace Manuscript_guide.Services
             int chunkStart = chunkRange.Start;
             int mixedBudget = MaxFallbackCandidates;
             Stopwatch sliceWatch = Stopwatch.StartNew();
+            // Reposition one private range rather than materializing a new
+            // Word COM object for every hit. Never move the user's selection.
+            Range candidate = chunkRange.Duplicate;
             foreach (MultiPatternTextMatch match in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int absoluteStart = chunkStart + match.Start;
-                Range candidate = doc.Range(absoluteStart, absoluteStart + match.Length);
-                int color = GetBackgroundColor(candidate);
-                if (pluginColors.Contains(color))
-                {
-                    if (DocumentScanContext.RangeTextMatches(candidate, match.Term))
-                        ClearPluginRangeTrace(candidate, pluginColors);
-                }
-                else if (color == (int)WdConstants.wdUndefined && match.Length > 1 &&
+                candidate.SetRange(absoluteStart, absoluteStart + match.Length);
+                if (!report.Retained.HasAnyFormatting(absoluteStart, absoluteStart + match.Length) &&
                     DocumentScanContext.RangeTextMatches(candidate, match.Term))
                 {
-                    if (match.Length > mixedBudget)
-                        throw new InvalidOperationException("混合底纹超过检查上限。");
-                    mixedBudget -= match.Length;
-                    await ClearPluginShadingByCharacterAsync(candidate, pluginColors, cancellationToken);
+                    int color = ClearPluginRangeTrace(candidate, pluginColors, requireMatchingShade: true, cancellationToken: cancellationToken);
+                    if (color == (int)WdConstants.wdUndefined && match.Length > 1)
+                    {
+                        if (match.Length > mixedBudget)
+                            throw new InvalidOperationException("混合底纹超过检查上限。");
+                        mixedBudget -= match.Length;
+                        await ClearPluginShadingByCharacterAsync(candidate, pluginColors, cancellationToken);
+                    }
                 }
 
+                report.Processed = Math.Max(report.Processed, offset + match.Start + match.Length);
                 if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
                 {
+                    report.Publish();
                     await YieldToWordAsync(cancellationToken);
                     sliceWatch.Restart();
                 }
@@ -450,11 +765,7 @@ namespace Manuscript_guide.Services
             for (int i = 1; i <= count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                Range characterRange = characters[i].Duplicate;
-                if (pluginColors.Contains(GetBackgroundColor(characterRange)))
-                {
-                    ClearPluginRangeTrace(characterRange, pluginColors);
-                }
+                ClearPluginRangeTrace(characters[i], pluginColors, requireMatchingShade: true, cancellationToken: cancellationToken);
 
                 if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
                 {
@@ -538,30 +849,22 @@ namespace Manuscript_guide.Services
 
         private static async Task ClearManualHighlightsAsync(
             Document doc,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, CleanupReporter report)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Range content = doc.Content;
             int start = content.Start;
             int end = content.End;
             const int chunkSize = 16384;
+            report.Start("清理高亮", end - start);
             for (int chunkStart = start; chunkStart < end; chunkStart += chunkSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Range chunk = doc.Range(chunkStart, Math.Min(end, chunkStart + chunkSize));
                 chunk.HighlightColorIndex = WdColorIndex.wdNoHighlight;
+                report.Processed = Math.Min(end, chunkStart + chunkSize) - start;
+                report.Publish();
                 await YieldToWordAsync(cancellationToken);
-            }
-        }
-
-        private static int GetBackgroundColor(Range range)
-        {
-            try
-            {
-                return (int)range.Shading.BackgroundPatternColor;
-            }
-            catch
-            {
-                return (int)WdColor.wdColorAutomatic;
             }
         }
 
@@ -644,21 +947,26 @@ namespace Manuscript_guide.Services
 
         internal static void ClearPluginRangeTrace(Range range) => ClearPluginRangeTrace(range, GetPluginShadingColors("all"));
 
-        private static void ClearPluginRangeTrace(Range range, HashSet<int> colors)
+        private static int ClearPluginRangeTrace(Range range, HashSet<int> colors, bool requireMatchingShade = false,
+            CancellationToken cancellationToken = default(CancellationToken))
         {
-            if (range == null)
-            {
-                return;
-            }
+            if (range == null) return (int)WdColor.wdColorAutomatic;
 
             // A tracked bookmark can survive manual changes to the fill. Do not
             // remove an author's newer shade or a mixed range on bookmark cleanup.
-            var shading = range.Shading;
-            if (colors.Contains((int)shading.BackgroundPatternColor))
+            Shading shading = range.Shading;
+            bool uniform = TryReadUniformFill(range, shading, cancellationToken, out var fill);
+            // Finish the paired shade/bookmark mutation without another yield
+            // once it has started. Before that point cancellation is harmless.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!uniform) return (int)WdConstants.wdUndefined;
+            int color = (int)fill;
+            if (colors.Contains(color))
                 shading.BackgroundPatternColor = WdColor.wdColorAutomatic;
+            else if (requireMatchingShade) return color;
 
             // User highlights and plugin shading are independent Word channels.
-            if (SettingsManager.IsRuleEnabled("global", "preserve_user_highlights")) return;
+            if (SettingsManager.IsRuleEnabled("global", "preserve_user_highlights")) return color;
             try
             {
                 range.HighlightColorIndex = WdColorIndex.wdNoHighlight;
@@ -666,6 +974,7 @@ namespace Manuscript_guide.Services
             catch
             {
             }
+            return color;
         }
     }
 }

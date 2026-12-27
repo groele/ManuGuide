@@ -39,7 +39,10 @@ namespace Manuscript_guide.Services
             new DiagnosticModule("data", "数据与数值", "🔢", () => new DataValueScanner()),
             new DiagnosticModule("ital", "变量与斜体", "𝘹", () => new ItalicsScanner()),
             new DiagnosticModule("sub", "角标与改写", "₂", () => new SubscriptScanner()),
-            new DiagnosticModule("word", "语病与措辞", "📝", () => new WordingGrammarScanner())
+            new DiagnosticModule("word", "语病与措辞", "📝", () => new WordingGrammarScanner()),
+            new DiagnosticModule("cleanup", "空格清理", "␣", () => new ManuscriptCleanupScanner()),
+            new DiagnosticModule("consistency", "图表与交稿", "☑", () => new ManuscriptConsistencyScanner()),
+            new DiagnosticModule("custom", "期刊规范", "Aa", () => new JournalScanner())
         };
 
         public static IEnumerable<DiagnosticModule> AllModules
@@ -47,13 +50,17 @@ namespace Manuscript_guide.Services
             get { return Modules; }
         }
 
+        private static bool IsInFullScan(DiagnosticModule module) =>
+            module.IncludeInFullScan && (module.ModuleType != "custom" ||
+                JournalStandards.ActiveForScan(SettingsManager.Current)?.Rules.Exists(rule => rule.Enabled) == true);
+
         public static IEnumerable<DiagnosticModule> FullScanModules
         {
             get
             {
                 foreach (DiagnosticModule module in Modules)
                 {
-                    if (module.IncludeInFullScan)
+                    if (IsInFullScan(module))
                     {
                         yield return module;
                     }
@@ -68,7 +75,7 @@ namespace Manuscript_guide.Services
                 int count = 0;
                 foreach (DiagnosticModule module in Modules)
                 {
-                    if (module.IncludeInFullScan)
+                    if (IsInFullScan(module))
                     {
                         count++;
                     }
@@ -111,6 +118,9 @@ namespace Manuscript_guide.Services
 
             switch ((moduleType ?? string.Empty).ToLowerInvariant())
             {
+                case "custom":
+                    return JournalStandards.ActiveForScan(SettingsManager.Current)?.Rules.Exists(rule => rule.Enabled && rule.Italic.HasValue) == true
+                        ? features | SnapshotFeatures.Italics : features;
                 case "ital":
                     foreach (var rule in DiagnosticRuleRegistry.GetRulesForModule("ital"))
                     {

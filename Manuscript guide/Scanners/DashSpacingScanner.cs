@@ -11,12 +11,6 @@ namespace Manuscript_guide.Scanners
     {
         public string ModuleType => "dash";
 
-        private static readonly Regex CjkToLatinRegex = new Regex(
-            @"([\u4e00-\u9fa5])([a-zA-Z0-9])",
-            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
-        private static readonly Regex LatinToCjkRegex = new Regex(
-            @"([a-zA-Z0-9])([\u4e00-\u9fa5])",
-            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex CompoundPatternRegex = new Regex(
             @"\b(?:exciton-polariton|spin-orbit|metal-semiconductor|gate-doping|electron-phonon|metal-insulator|structure-property|donor-acceptor|hole-electron|vapor-liquid-solid)\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
@@ -30,72 +24,15 @@ namespace Manuscript_guide.Scanners
             string text = DocumentScanContext.GetText(doc);
             if (string.IsNullOrEmpty(text)) return issues;
 
-            // 1. Spacing between Chinese characters and English/Numbers
-            // CJK range: [\u4e00-\u9fa5]
-            
-            // Rule 1A: Chinese character followed immediately by English/Number without space
             if (SettingsManager.IsRuleEnabled(ModuleType, "cjk_latin_spacing"))
-            {
-                foreach (Match match in DocumentScanContext.EnumerateMatches(CjkToLatinRegex, text))
-                {
-                    string matched = match.Value;
-                    if (ShouldSkipMixedSpacing(text, match.Index, match.Length))
-                    {
-                        DocumentScanContext.RecordCandidate(ModuleType, "CJKLatinSpacing");
-                        DocumentScanContext.RecordSkip(ModuleType, "CJKLatinSpacing", ScannerSkipReason.RuleFilter);
-                        continue;
-                    }
-
-                    IssueItem issue = IssueMatchFactory.Create(
-                        doc,
-                        text,
-                        ModuleType,
-                        "CJKLatinSpacing",
-                        match.Index,
-                        match.Length,
-                        matched,
-                        match.Groups[1].Value + " " + match.Groups[2].Value,
-                        $"中文与英文/数字“{matched}”之间应留有一个半角空格以优化排版视觉体验。");
-                    if (issue != null)
-                    {
-                        issues.Add(issue);
-                    }
-                }
-            }
-
-            // Rule 1B: English/Number followed immediately by Chinese character without space
+                AddMixedSpacing(doc, text, issues, true);
             if (SettingsManager.IsRuleEnabled(ModuleType, "latin_cjk_spacing"))
-            {
-                foreach (Match match in DocumentScanContext.EnumerateMatches(LatinToCjkRegex, text))
-                {
-                    string matched = match.Value;
-                    if (ShouldSkipMixedSpacing(text, match.Index, match.Length))
-                    {
-                        DocumentScanContext.RecordCandidate(ModuleType, "LatinCJKSpacing");
-                        DocumentScanContext.RecordSkip(ModuleType, "LatinCJKSpacing", ScannerSkipReason.RuleFilter);
-                        continue;
-                    }
-
-                    IssueItem issue = IssueMatchFactory.Create(
-                        doc,
-                        text,
-                        ModuleType,
-                        "LatinCJKSpacing",
-                        match.Index,
-                        match.Length,
-                        matched,
-                        match.Groups[1].Value + " " + match.Groups[2].Value,
-                        $"英文/数字与中文“{matched}”之间应留有一个半角空格以优化排版视觉体验。");
-                    if (issue != null)
-                    {
-                        issues.Add(issue);
-                    }
-                }
-            }
+                AddMixedSpacing(doc, text, issues, false);
 
             // 2. Hyphen to En-dash for Academic Compound Words
             // Scan for common academic noun pairs connected by hyphens
-            if (SettingsManager.IsRuleEnabled(ModuleType, "academic_hyphen_endash"))
+            DocumentScanContext.CheckCancellation();
+            if (SettingsManager.IsRuleEnabled(ModuleType, "academic_hyphen_endash") && text.IndexOf('-') >= 0)
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(CompoundPatternRegex, text))
                 {
@@ -122,6 +59,43 @@ namespace Manuscript_guide.Scanners
             return issues;
         }
 
+        private void AddMixedSpacing(Document doc, string text, List<IssueItem> issues, bool cjkFirst)
+        {
+            // A candidate must contain exactly one basic CJK character. Test
+            // that side first, preserving the two independent rule orders.
+            string subtype = cjkFirst ? "CJKLatinSpacing" : "LatinCJKSpacing";
+            int offset = cjkFirst ? 0 : 1;
+            var token = DocumentScanContext.CurrentToken;
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                token.ThrowIfCancellationRequested();
+                int start = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                for (int index = start; index < end - 1; index++)
+                {
+                    if ((index & 1023) == 0) token.ThrowIfCancellationRequested();
+                    char cjk = text[index + offset];
+                    if (cjk < '\u4e00' || cjk > '\u9fa5') continue;
+                    char latin = text[index + 1 - offset];
+                    if (!((latin >= 'a' && latin <= 'z') || (latin >= 'A' && latin <= 'Z') ||
+                          (latin >= '0' && latin <= '9'))) continue;
+                    if (ShouldSkipMixedSpacing(text, index, 2))
+                    {
+                        DocumentScanContext.RecordCandidate(ModuleType, subtype);
+                        DocumentScanContext.RecordSkip(ModuleType, subtype, ScannerSkipReason.RuleFilter);
+                        continue;
+                    }
+
+                    string matched = text.Substring(index, 2);
+                    string description = cjkFirst
+                        ? $"中文与英文/数字“{matched}”之间应留有一个半角空格以优化排版视觉体验。"
+                        : $"英文/数字与中文“{matched}”之间应留有一个半角空格以优化排版视觉体验。";
+                    var issue = IssueMatchFactory.Create(doc, text, ModuleType, subtype, index, 2,
+                        matched, matched.Insert(1, " "), description);
+                    if (issue != null) issues.Add(issue);
+                }
+            }
+        }
+
         private static bool ShouldSkipMixedSpacing(string text, int index, int length)
         {
             int start = Math.Max(0, index - 20);
@@ -131,4 +105,3 @@ namespace Manuscript_guide.Scanners
         }
     }
 }
-

@@ -12,6 +12,23 @@ namespace Manuscript_guide
         private readonly List<Bitmap> ribbonImages = new List<Bitmap>();
         private Dispatcher ribbonDispatcher;
 
+        // Office renders the standard corner glyph and owns its focus,
+        // hit area, theme and scaling. A launcher belongs to exactly one group.
+        private void ConfigurePaneLauncher(RibbonGroup group, string keyTip)
+        {
+            var launcher = Factory.CreateRibbonDialogLauncher();
+            launcher.KeyTip = keyTip;
+            launcher.ScreenTip = "展开校对侧栏";
+            launcher.SuperTip = "显示 ManuCheck 侧栏，保留当前页面、筛选和未保存的编辑。";
+            launcher.Visible = true;
+            launcher.Enabled = true;
+            group.DialogLauncher = launcher;
+            group.DialogLauncherClick += RevealPane_Click;
+        }
+
+        private void RevealPane_Click(object sender, RibbonControlEventArgs e) =>
+            EventBus.TriggerReview(ReviewCommand.RevealPane);
+
         private void Ribbon1_Load(object sender, RibbonUIEventArgs e)
         {
             if (ribbonDispatcher == null)
@@ -81,6 +98,9 @@ namespace Manuscript_guide
             SetEnabled(btnDetectAll, available);
             SetEnabled(btnRescan, available && state.CanRescan);
             SetEnabled(btnExport, available && state.CanExport);
+            SetEnabled(btnFormatting, available);
+            SetEnabled(btnCleanup, available);
+            SetEnabled(btnConsistency, available);
             SetEnabled(btnPunc, available);
             SetEnabled(btnCap, available);
             SetEnabled(btnDash, available);
@@ -123,6 +143,7 @@ namespace Manuscript_guide
             if (!(sender is RibbonButton button) || !button.Enabled) return;
             switch (button.Name)
             {
+                case "btnFormatting": EventBus.TriggerReview(ReviewCommand.Formatting); break;
                 case "btnReview": EventBus.TriggerReview(ReviewCommand.Panel); break;
                 case "btnRescan": EventBus.TriggerReview(ReviewCommand.Rescan); break;
                 case "btnExport": EventBus.TriggerReview(ReviewCommand.Export); break;
@@ -148,6 +169,8 @@ namespace Manuscript_guide
 
             switch (button.Name)
             {
+                case "btnCleanup": EventBus.TriggerScan("cleanup"); break;
+                case "btnConsistency": EventBus.TriggerScan("consistency"); break;
                 case "btnPunc":
                     EventBus.TriggerScan("punc");
                     break;

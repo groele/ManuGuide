@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Microsoft.Office.Interop.Word;
@@ -15,11 +15,6 @@ namespace Manuscript_guide.Scanners
         private static readonly Regex DefinitionRegex = new Regex(
             @"\b([a-zA-Z0-9 \t\-]{3,80}) \(([A-Z]{2,6})\)(?![A-Za-z0-9_])",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
-        private static readonly Regex AcronymRegex = new Regex(@"\b[A-Z]{2,6}\b", RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
-        private static readonly Regex SentenceStartRegex = new Regex(
-            @"(^|\r|\n|[.!?]\s+)([a-zA-Z]+)",
-            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
-        private static readonly Regex WordRegex = new Regex(@"\b[a-zA-Z]{3,20}\b", RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex CrossRefRegex = new Regex(
             @"\b(fig\.|figure|table|eq\.|equation|ref\.)(\s+)(\d+[A-Za-z]?|[A-Z])\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
@@ -95,6 +90,97 @@ namespace Manuscript_guide.Scanners
             return set;
         }
 
+        // The only possible delimiter is " (". Testing the long, greedy name
+        // expression at every word boundary is expensive even on a page with
+        // no definitions. Search for '(' first and run the identical regex in
+        // the small window that can contain that definition.
+        private static IEnumerable<Match> EnumerateDefinitions(string text)
+        {
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                DocumentScanContext.CheckCancellation();
+                int start = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                int previousOpen = start;
+                for (int cursor = start; cursor < end;)
+                {
+                    int open = text.IndexOf('(', cursor, end - cursor);
+                    if (open < 0) break;
+                    DocumentScanContext.CheckCancellation();
+                    cursor = open + 1;
+
+                    // '(' cannot occur in the name. Include the previous delimiter or
+                    // one character before the longest possible name so \b sees the
+                    // same predecessor as in the original scannable span.
+                    int left = Math.Max(previousOpen, open - (80 + 2));
+                    previousOpen = open;
+                    if (open - start < 4 || end - open < 4 || text[open - 1] != ' ' ||
+                        text[open + 1] < 'A' || text[open + 1] > 'Z' ||
+                        text[open + 2] < 'A' || text[open + 2] > 'Z') continue;
+
+                    // '(' + at most six initials + ')' + one lookahead character.
+                    int right = open + Math.Min(end - open, 6 + 3);
+                    Match match = DefinitionRegex.Match(text, left, right - left);
+                    if (match.Success && match.Groups[2].Index == open + 1) yield return match;
+                }
+            }
+        }
+
+        // These two diagnostics only accept whole ASCII words. Walk each readable
+        // range directly, preserving the Unicode word boundaries of .NET regex \b.
+        // A span edge acts as the edge of the regex input, even beside hidden text.
+        private static IEnumerable<(int Index, int Length)> Words(string text, bool acronyms)
+        {
+            var token = DocumentScanContext.CurrentToken;
+            int min = acronyms ? 2 : 3, max = acronyms ? 6 : 20;
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                token.ThrowIfCancellationRequested();
+                int start = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                for (int cursor = start; cursor < end;)
+                {
+                    if ((cursor & 1023) == 0) token.ThrowIfCancellationRequested();
+                    int first = cursor;
+                    if (!IsAsciiLetter(text[cursor++])) continue;
+                    bool upper = text[first] <= 'Z';
+                    while (cursor < end && IsAsciiLetter(text[cursor]))
+                    {
+                        if ((cursor & 1023) == 0) token.ThrowIfCancellationRequested();
+                        if (text[cursor++] > 'Z') upper = false;
+                    }
+                    int length = cursor - first;
+                    if (length < min || length > max || (acronyms && !upper) ||
+                        (first > start && IsWordCharacter(text[first - 1])) ||
+                        (cursor < end && IsWordCharacter(text[cursor]))) continue;
+                    if (!acronyms)
+                    {
+                        // Match the original (^|\r|\n|[.!?]\s+) sentence prefix.
+                        if (first == start || text[first - 1] == '\r' || text[first - 1] == '\n') continue;
+                        int previous = first - 1;
+                        while (previous >= start && char.IsWhiteSpace(text[previous]))
+                        {
+                            if ((previous & 1023) == 0) token.ThrowIfCancellationRequested();
+                            previous--;
+                        }
+                        if (previous >= start && previous < first - 1 &&
+                            (text[previous] == '.' || text[previous] == '!' || text[previous] == '?')) continue;
+                    }
+                    yield return (first, length);
+                }
+            }
+        }
+
+        private static bool IsAsciiLetter(char c) =>
+            (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+
+        private static bool IsWordCharacter(char c)
+        {
+            if (c < 128) return IsAsciiLetter(c) || (c >= '0' && c <= '9') || c == '_';
+            if (char.IsLetterOrDigit(c) || c == '\u200C' || c == '\u200D') return true;
+            var category = char.GetUnicodeCategory(c);
+            return category == System.Globalization.UnicodeCategory.NonSpacingMark ||
+                   category == System.Globalization.UnicodeCategory.ConnectorPunctuation;
+        }
+
         private void AnalyzeAbbreviationsFlow(
             Document doc,
             string text,
@@ -108,7 +194,7 @@ namespace Manuscript_guide.Scanners
 
             // 1. Scan for definitions: Full name (Acronym)
             // Group 1: Full name, Group 2: Acronym
-            foreach (Match match in DocumentScanContext.EnumerateMatches(DefinitionRegex, text))
+            foreach (Match match in EnumerateDefinitions(text))
             {
                 string full = match.Groups[1].Value.Trim();
                 string acronym = match.Groups[2].Value;
@@ -134,10 +220,10 @@ namespace Manuscript_guide.Scanners
             // 2. Scan all acronyms: \b[A-Z]{2,6}\b
             // Keep track of the first usage of each acronym
             Dictionary<string, int> firstUsagePositions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            
-            foreach (Match match in DocumentScanContext.EnumerateMatches(AcronymRegex, text))
+
+            foreach (var match in Words(text, true))
             {
-                string acronym = match.Value;
+                string acronym = text.Substring(match.Index, match.Length);
                 if (CommonShortWords.Contains(acronym) || acronymWhitelist.Contains(acronym)) continue;
 
                 // Filter out standard Roman numerals (I, II, III, IV, VI, VII, VIII, IX, X, etc.)
@@ -182,26 +268,14 @@ namespace Manuscript_guide.Scanners
 
         private void AnalyzeCasingConsistencyFlow(Document doc, string text, HashSet<string> casingWhitelist, PluginSettings settings, List<IssueItem> issues)
         {
-            // Sentence and paragraph start check
-            // We find paragraph starts and sentence starts.
-            HashSet<int> sentenceStartIndices = new HashSet<int>();
-            foreach (Match match in DocumentScanContext.EnumerateMatches(SentenceStartRegex, text))
-            {
-                Group wordGroup = match.Groups[2];
-                sentenceStartIndices.Add(wordGroup.Index);
-            }
-
             // Word frequency maps
-            // LowercaseKey -> Dictionary of Spelling -> List of Indices
+            // Case-insensitive word -> exact spelling -> retained positions
             var casingMap = new Dictionary<string, Dictionary<string, CasingVariantStats>>(StringComparer.OrdinalIgnoreCase);
 
             bool lockPhysicalVariables = SettingsManager.IsRuleEnabled(ModuleType, "physical_variable_casing_lock");
-            foreach (Match match in DocumentScanContext.EnumerateMatches(WordRegex, text))
+            foreach (var match in Words(text, false))
             {
-                string word = match.Value;
-
-                // Skip if this index belongs to a sentence or paragraph start (casing is syntactically uppercase)
-                if (sentenceStartIndices.Contains(match.Index)) continue;
+                string word = text.Substring(match.Index, match.Length);
 
                 // Skip if whitelisted
                 if (casingWhitelist.Contains(word)) continue;
@@ -209,20 +283,23 @@ namespace Manuscript_guide.Scanners
                 // Skip if variable lock is active and the word is in the locked physical variables/units set
                 if (lockPhysicalVariables && LockedVariables.Contains(word)) continue;
 
-                string lower = word.ToLowerInvariant();
-
-                if (!casingMap.ContainsKey(lower))
+                // The outer dictionary already groups ASCII words ordinally without
+                // regard to case. Keep the exact spelling only in the inner dictionary.
+                if (!casingMap.TryGetValue(word, out var spellings))
                 {
-                    casingMap[lower] = new Dictionary<string, CasingVariantStats>();
+                    spellings = new Dictionary<string, CasingVariantStats>();
+                    casingMap.Add(word, spellings);
                 }
-
-                if (!casingMap[lower].ContainsKey(word))
+                if (!spellings.TryGetValue(word, out var variant))
                 {
-                    casingMap[lower][word] = new CasingVariantStats();
+                    variant = new CasingVariantStats();
+                    spellings.Add(word, variant);
                 }
-
-                CasingVariantStats variant = casingMap[lower][word];
                 variant.Count++;
+                // The majority is document-wide, but the retained-position cap belongs
+                // to the current review scope, just like the final reservation budget.
+                if (!DocumentScanContext.IntersectsScope(match.Index, match.Index + match.Length)) continue;
+                variant.CandidateCount++;
                 if (variant.Positions.Count < MaxStoredPositionsPerVariant)
                 {
                     variant.Positions.Add(match.Index);
@@ -265,7 +342,7 @@ namespace Manuscript_guide.Scanners
                             // budget. Only the unretained tail needs separate accounting.
                             var minority = varKvp.Value;
                             DocumentScanContext.RecordOmittedCandidates(ModuleType, "CasingInconsistency",
-                                minority.Count - minority.Positions.Count);
+                                minority.CandidateCount - minority.Positions.Count);
                             foreach (int charIndex in minority.Positions)
                             {
                                 AddIssue(doc, text, issues, "CasingInconsistency", charIndex, spelling.Length, spelling, majorityVariant,
@@ -372,8 +449,8 @@ namespace Manuscript_guide.Scanners
         private sealed class CasingVariantStats
         {
             public int Count { get; set; }
+            public int CandidateCount { get; set; }
             public List<int> Positions { get; } = new List<int>();
         }
     }
 }
-

@@ -43,6 +43,11 @@ namespace Manuscript_guide.Scanners
             List<IssueItem> issues = new List<IssueItem>();
             string text = DocumentScanContext.GetText(doc);
             if (string.IsNullOrEmpty(text)) return issues;
+            DocumentScanContext.CheckCancellation();
+            // These literal characters are necessary, never sufficient. Keep the
+            // original regex regions so anchors and protected boundaries are unchanged.
+            bool hyphen = text.IndexOf('-') >= 0;
+            bool range = hyphen || text.IndexOf('—') >= 0;
 
             // 1. Value-Unit spacing: e.g. 300K -> 300 K, 15nm -> 15 nm
             // Match digits followed immediately by unit (K, nm, mA, GHz, cm, eV, V, Hz, Pa, s, min, h, K, °C, % is excluded)
@@ -50,13 +55,11 @@ namespace Manuscript_guide.Scanners
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(UnitSpacingRegex, text))
                 {
-                    string origText = match.Value;
-                    string value = match.Groups[1].Value;
-                    string unit = match.Groups[2].Value;
-
                     // If there's no space between value and unit, flag it
-                    if (origText.Length == value.Length + unit.Length && !IsFigureLabel(text, match.Index))
+                    int valueLength = match.Groups[1].Length;
+                    if (match.Length == valueLength + match.Groups[2].Length && !IsFigureLabel(text, match.Index))
                     {
+                        string origText = match.Value;
                         IssueItem issue = IssueMatchFactory.Create(
                             doc,
                             text,
@@ -65,7 +68,7 @@ namespace Manuscript_guide.Scanners
                             match.Index,
                             match.Length,
                             origText,
-                            value + " " + unit,
+                            origText.Insert(valueLength, " "),
                             $"数值与物理单位“{origText}”之间缺失空格，建议补充一个半角空格。");
                         if (issue != null)
                         {
@@ -76,7 +79,8 @@ namespace Manuscript_guide.Scanners
             }
 
             // 2. Scientific Notation multiplier: e.g. 5.2x10^12 -> 5.2 × 10^12
-            if (SettingsManager.IsRuleEnabled(ModuleType, "scientific_notation"))
+            if (SettingsManager.IsRuleEnabled(ModuleType, "scientific_notation") &&
+                text.IndexOf("10", StringComparison.Ordinal) >= 0)
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(ScientificRegex, text))
                 {
@@ -102,7 +106,7 @@ namespace Manuscript_guide.Scanners
             }
 
             // 3. Range representations: "from 10-300 K" -> "from 10 to 300 K"
-            if (SettingsManager.IsRuleEnabled(ModuleType, "from_range_expression"))
+            if (SettingsManager.IsRuleEnabled(ModuleType, "from_range_expression") && (range || text.IndexOf('–') >= 0))
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(FromRangeRegex, text))
                 {
@@ -135,7 +139,7 @@ namespace Manuscript_guide.Scanners
             }
 
             // 4. Standalone numerical range without "from": e.g. 10 - 300 K or 10-300K -> 10–300 K using En-dash without spaces
-            if (SettingsManager.IsRuleEnabled(ModuleType, "range_endash"))
+            if (SettingsManager.IsRuleEnabled(ModuleType, "range_endash") && range)
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(RangeHyphenRegex, text))
                 {
@@ -181,7 +185,7 @@ namespace Manuscript_guide.Scanners
 
             // 5. Mathematical sign corrections:
             // +/- to ± (U+00B1)
-            if (SettingsManager.IsRuleEnabled(ModuleType, "plus_minus_sign"))
+            if (SettingsManager.IsRuleEnabled(ModuleType, "plus_minus_sign") && hyphen)
             {
                 foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
                 {
@@ -217,7 +221,7 @@ namespace Manuscript_guide.Scanners
             }
 
             // Standard minus sign U+2212 inside negative number values: e.g. -30 K -> −30 K
-            if (SettingsManager.IsRuleEnabled(ModuleType, "negative_minus_sign"))
+            if (SettingsManager.IsRuleEnabled(ModuleType, "negative_minus_sign") && hyphen)
             {
                 foreach (Match match in DocumentScanContext.EnumerateMatches(NegativeNumberRegex, text))
                 {
@@ -279,6 +283,15 @@ namespace Manuscript_guide.Scanners
         private static bool IsFigureLabel(string text, int index)
         {
             int start = Math.Max(0, index - 32);
+            // Every ASCII label ends in g/e/l/s (fig, figure, table, scheme,
+            // panel and their plurals), possibly followed by a dot and whitespace.
+            // Leave Unicode case folding and ambiguous endings to the original regex.
+            int last = index - 1;
+            while (last >= start && char.IsWhiteSpace(text[last])) --last;
+            if (last >= start && text[last] == '.') --last;
+            if (last < start) return false;
+            char c = text[last];
+            if (c < 128 && "GgEeLlSs".IndexOf(c) < 0) return false;
             return FigurePrefix.IsMatch(text.Substring(start, index - start));
         }
 
@@ -297,4 +310,3 @@ namespace Manuscript_guide.Scanners
         }
     }
 }
-

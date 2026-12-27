@@ -12,6 +12,7 @@ namespace Manuscript_guide
 {
     public partial class ThisAddIn
     {
+        private bool stopped;
         private UI.TaskPaneHost taskPaneHost;
         private Microsoft.Office.Tools.CustomTaskPane taskPane;
 
@@ -34,8 +35,8 @@ namespace Manuscript_guide
                 taskPaneHost = new UI.TaskPaneHost();
                 taskPane = this.CustomTaskPanes.Add(taskPaneHost,
                     "ManuCheck · 论文校对  " + UI.TaskPaneWPFControl.RunningVersion);
-                taskPane.Width = 480;
-                taskPane.Visible = true; // Auto-open on startup to showcase premium UI
+                taskPane.Width = 376;
+                taskPane.Visible = Services.SettingsManager.Current.OpenPaneOnStartup;
 
                 // Keep taskpane visible when scans or settings are requested
                 Services.EventBus.ScanTriggered += ShowTaskPaneForScan;
@@ -48,30 +49,29 @@ namespace Manuscript_guide
             }
             catch (Exception ex)
             {
+                ThisAddIn_Shutdown(this, EventArgs.Empty);
                 Debug.WriteLine("Manuscript Guide task pane initialization failed: " + ex);
             }
         }
 
         private void ThisAddIn_Shutdown(object sender, System.EventArgs e)
         {
-            try
-            {
-                Services.EventBus.ScanTriggered -= ShowTaskPaneForScan;
-                Services.EventBus.FullScanRequested -= ShowTaskPaneForSettings;
-                Services.EventBus.FullFixRequested -= ShowTaskPaneForSettings;
-                Services.EventBus.ReviewRequested -= ShowTaskPaneForReview;
-                Services.EventBus.OpenSettingsRequested -= ShowTaskPaneForSettings;
-                Application.WindowActivate -= Application_WindowActivate;
-                Application.DocumentBeforeClose -= Application_DocumentBeforeClose;
-                taskPaneHost?.WpfControl?.Shutdown();
-                Services.DocumentStateManager.InvalidateAll();
-                Services.ProtectedRangeService.InvalidateCache();
-                Services.CorrectionTracker.Instance.ClearAll();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Manuscript Guide shutdown cleanup failed: " + ex);
-            }
+            if (stopped) return;
+            stopped = true;
+            Services.HostCleanup.Run(
+                () => Services.EventBus.ScanTriggered -= ShowTaskPaneForScan,
+                () => Services.EventBus.FullScanRequested -= ShowTaskPaneForSettings,
+                () => Services.EventBus.FullFixRequested -= ShowTaskPaneForSettings,
+                () => Services.EventBus.ReviewRequested -= ShowTaskPaneForReview,
+                () => Services.EventBus.OpenSettingsRequested -= ShowTaskPaneForSettings,
+                () => Application.WindowActivate -= Application_WindowActivate,
+                () => Application.DocumentBeforeClose -= Application_DocumentBeforeClose,
+                () => taskPaneHost?.WpfControl?.Shutdown(),
+                Services.DocumentStateManager.InvalidateAll,
+                Services.ProtectedRangeService.InvalidateCache,
+                Services.CorrectionTracker.Instance.ClearAll);
+            taskPane = null;
+            taskPaneHost = null;
         }
 
         private void ShowTaskPaneForReview(Services.ReviewCommand command)
@@ -117,7 +117,7 @@ namespace Manuscript_guide
             this.Startup += new System.EventHandler(ThisAddIn_Startup);
             this.Shutdown += new System.EventHandler(ThisAddIn_Shutdown);
         }
-        
+
         #endregion
     }
 }

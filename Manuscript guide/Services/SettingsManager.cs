@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
-using System.Web.Script.Serialization;
+using System.Linq;
+using ProfileMap = System.Collections.Generic.Dictionary<string, System.Collections.Generic.Dictionary<string, object>>;
 
 namespace Manuscript_guide.Services
 {
     public class PluginSettings
     {
+        internal SettingsStore Revision { get; set; }
+
         // 🔬 Subscript formatting
         public bool UseNativeSubscript { get; set; } = true;
         public bool EnableElementSubscriptConversion { get; set; } = true;
@@ -17,6 +20,9 @@ namespace Manuscript_guide.Services
         public bool PreserveUserHighlights { get; set; } = true;
         public bool EquationPunctuation { get; set; } = true;
         public bool CrossRefCapitalization { get; set; } = true;
+        public bool OpenPaneOnStartup { get; set; } = true;
+        public bool CompactReview { get; set; }
+        public bool AdvanceReview { get; set; }
         public bool AutoBackup { get; set; } = true;
         public bool VariableLock { get; set; } = true;
         public bool DetectExistingItalics { get; set; } = false;
@@ -39,9 +45,16 @@ namespace Manuscript_guide.Services
             { "ital", "#5CFF5C" },
             { "sub",  "#B84DFF" },
             { "word", "#33B2B2" },
+            { "cleanup", "#8FD9CE" },
+            { "consistency", "#FFD591" },
+            { "custom", "#B6D7FF" },
             { "keyword", "#FFFF33" },
             { "protected", "#D0D7DE" }
         };
+
+        public List<JournalStandard> JournalStandards { get; set; } = new List<JournalStandard>();
+        public string ActiveJournalId { get; set; } = "";
+        public ProfileMap FormattingProfiles { get; set; } = new ProfileMap(StringComparer.OrdinalIgnoreCase);
 
         // Per-rule enable switches. Key format: module.ruleId, e.g. punc.fullwidth_punctuation.
         public Dictionary<string, bool> EnabledRules { get; set; } = new Dictionary<string, bool>();
@@ -53,8 +66,49 @@ namespace Manuscript_guide.Services
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "ManuscriptGuide"
         );
-        private static readonly string SettingsFile = Path.Combine(SettingsDir, "settings.json");
+        private static readonly string DefaultFile = Path.Combine(SettingsDir, "settings.json");
+        private static string SettingsFile => isolated?.PathName ?? DefaultFile;
+        private static IsolatedFile isolated;
+
+        // A separate settings store for isolated UI integration runs. Never read or
+        // replace an existing profile, and restore the prior session even on failure.
+        internal static IDisposable UseIsolatedFile(string path)
+        {
+            lock (_lock)
+            {
+                string full = Path.GetFullPath(path);
+                if (isolated != null || scanSnapshot.Value != null || File.Exists(full) ||
+                    string.Equals(full, DefaultFile, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("设置隔离需要一个新的文件路径。");
+                isolated = new IsolatedFile(full, _current, lastCommitted);
+                _current = lastCommitted = null;
+                return isolated;
+            }
+        }
+
+        private sealed class IsolatedFile : IDisposable
+        {
+            internal readonly string PathName;
+            private readonly PluginSettings previous, committed;
+            internal IsolatedFile(string path, PluginSettings previous, PluginSettings committed)
+            {
+                PathName = path;
+                this.previous = previous;
+                this.committed = committed;
+            }
+            public void Dispose()
+            {
+                lock (_lock)
+                {
+                    if (isolated != this) return;
+                    _current = previous;
+                    lastCommitted = committed;
+                    isolated = null;
+                }
+            }
+        }
         private static PluginSettings _current = null;
+        private static PluginSettings lastCommitted;
         private static readonly object _lock = new object();
         private static readonly AsyncLocal<PluginSettings> scanSnapshot = new AsyncLocal<PluginSettings>();
 
@@ -78,81 +132,197 @@ namespace Manuscript_guide.Services
             }
         }
 
+        internal static string LoadWarning
+        {
+            get { lock (_lock) return _current?.Revision?.Warning; }
+        }
+
         public static void Load()
         {
-            try
+            lock (_lock)
             {
-                if (File.Exists(SettingsFile))
+                var fallback = lastCommitted == null ? new PluginSettings() : Clone(lastCommitted);
+                Normalize(fallback);
+                _current = SettingsStore.Load(SettingsFile, fallback);
+                lastCommitted = Clone(_current);
+            }
+        }
+
+        internal static PluginSettings ReadImport(string path, PluginSettings previous) =>
+            ParseSettings(SettingsStore.ReadText(path, SettingsStore.Limit, "配置文件"), previous, true, true);
+
+        internal static Dictionary<string, object> ToStorage(PluginSettings settings)
+        {
+            var values = Fields.Values.ToDictionary(p => p.Name, p => p.GetValue(settings));
+            values[nameof(PluginSettings.JournalStandards)] = settings.JournalStandards.Select(JournalFile.Definition).ToArray();
+            return values;
+        }
+
+        private static readonly Dictionary<string, System.Reflection.PropertyInfo> Fields =
+            typeof(PluginSettings).GetProperties().ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+        internal static PluginSettings ParseSettings(string json, PluginSettings previous, bool checkFonts = true, bool importing = false)
+        {
+            if (string.IsNullOrWhiteSpace(json) || json.Length > SettingsStore.Limit ||
+                !(new StrictJsonReader(json, "配置文件", 750000).Read() is Dictionary<string, object> keys) ||
+                keys.Count == 0)
+                throw new InvalidDataException("请选择有效的 ManuCheck 设置文件。");
+            var settings = new PluginSettings { Revision = previous.Revision };
+            foreach (var field in keys)
+            {
+                if (!Fields.TryGetValue(field.Key, out var property))
+                    throw new InvalidDataException("配置文件包含不支持的设置项。");
+                object value = field.Value;
+                switch (property.Name)
                 {
-                    string json = File.ReadAllText(SettingsFile);
-                    var serializer = new JavaScriptSerializer();
-                    _current = serializer.Deserialize<PluginSettings>(json);
+                    case nameof(PluginSettings.Colors):
+                        settings.Colors = ReadMap<string>(value, "标记颜色");
+                        break;
+                    case nameof(PluginSettings.EnabledRules):
+                        settings.EnabledRules = ReadMap<bool>(value, "规则开关");
+                        break;
+                    case nameof(PluginSettings.FormattingProfiles):
+                        settings.FormattingProfiles = FormattingProfiles.Parse(value, checkFonts);
+                        break;
+                    case nameof(PluginSettings.JournalStandards):
+                        if (!(value is IList<object> journals) || journals.Count > 100)
+                            throw new InvalidDataException("期刊列表格式无效。");
+                        foreach (var journal in journals)
+                        {
+                            var parsed = JournalFile.ReadDefinition(journal, checkFonts);
+                            if (importing) parsed.ClearRepairPermissions();
+                            settings.JournalStandards.Add(parsed);
+                        }
+                        break;
+                    default:
+                        // Permit only actual primitive values. A numeric string, null or object must never
+                        // be coerced into a switch, threshold, whitelist or identifier.
+                        if (!(value is bool || value is int || value is string) || value.GetType() != property.PropertyType)
+                            throw new InvalidDataException("设置项的数据类型无效。");
+                        property.SetValue(settings, value);
+                        break;
                 }
             }
-            catch (Exception)
+            if (!keys.ContainsKey(nameof(PluginSettings.FormattingProfiles)))
+                settings.FormattingProfiles = FormattingProfiles.Copy(previous.FormattingProfiles);
+            if (!keys.ContainsKey(nameof(PluginSettings.JournalStandards)))
             {
-                // Fallback to defaults on error
+                settings.JournalStandards = JournalStandards.Copy(previous.JournalStandards);
+                if (!keys.ContainsKey(nameof(PluginSettings.ActiveJournalId))) settings.ActiveJournalId = previous.ActiveJournalId;
             }
-
-            if (_current == null)
-            {
-                _current = new PluginSettings();
-            }
-
-            ClearLegacySampleWhitelists();
-            EnsureColorDefaults();
-            EnsureRuleDefaults();
+            if (!keys.ContainsKey(nameof(PluginSettings.OpenPaneOnStartup))) settings.OpenPaneOnStartup = previous.OpenPaneOnStartup;
+            if (!keys.ContainsKey(nameof(PluginSettings.CompactReview))) settings.CompactReview = previous.CompactReview;
+            if (!keys.ContainsKey(nameof(PluginSettings.AdvanceReview))) settings.AdvanceReview = previous.AdvanceReview;
+            Normalize(settings);
+            return settings;
         }
 
-        private static void ClearLegacySampleWhitelists()
+        private static Dictionary<string, T> ReadMap<T>(object value, string label)
         {
-            if (_current.WhitelistCasing == "GaAs, SrTiO3, LaTeX, iPhone, macOS, raman")
+            if (!(value is Dictionary<string, object> fields)) throw new InvalidDataException(label + "列表格式无效。");
+            var result = new Dictionary<string, T>();
+            foreach (var pair in fields)
             {
-                _current.WhitelistCasing = "";
+                if (!(pair.Value is T typed)) throw new InvalidDataException(label + "格式无效。");
+                result.Add(pair.Key, typed);
+            }
+            return result;
+        }
+
+        private static void Normalize(PluginSettings settings)
+        {
+            if (settings.CasingRatioThreshold < 50 || settings.CasingRatioThreshold > 95 ||
+                settings.MaxAcronymLagCharacters < 0)
+                throw new InvalidDataException("大小写比例应为 50–95%，缩写间隔不得为负数。");
+            if (settings.WhitelistCasing == null || settings.WhitelistAcronyms == null)
+                throw new InvalidDataException("白名单应为文本。");
+            JournalStandards.ValidateAll(settings, false);
+            foreach (var entry in settings.FormattingProfiles)
+            {
+                if (FormattingProfiles.Name(entry.Key) != entry.Key) throw new InvalidDataException("排版方案名称无效。");
+                FormattingProfiles.Read(settings.FormattingProfiles, entry.Key, false);
+            }
+            ClearLegacySampleWhitelists(settings);
+            EnsureColorDefaults(settings);
+            EnsureRuleDefaults(settings);
+            ValidateKeys(settings.Colors.Keys);
+            ValidateKeys(settings.EnabledRules.Keys);
+            foreach (string value in settings.Colors.Values)
+            {
+                string hex = value?.StartsWith("#", StringComparison.Ordinal) == true ? value.Substring(1) : value;
+                if (hex == null || hex.Length != 6 || !hex.All(Uri.IsHexDigit))
+                    throw new InvalidDataException("标记颜色应为六位十六进制色值，例如 #00E5E5。");
+            }
+            // Keep the old fields consistent on every load/import/commit, including headless scans.
+            var rules = settings.EnabledRules;
+            settings.PreserveUserHighlights = rules["global.preserve_user_highlights"];
+            settings.AutoBackup = rules["global.auto_backup_before_bulk_fix"];
+            settings.UnifyGreekMu = rules["punc.greek_mu_encoding"];
+            settings.EquationPunctuation = rules["punc.equation_spacing"] || rules["punc.equation_terminal_punctuation"];
+            settings.CrossRefCapitalization = rules["cap.crossref_capitalization"];
+            settings.VariableLock = rules["cap.physical_variable_casing_lock"];
+            settings.DetectExistingItalics = rules["ital.existing_italics_review"];
+            settings.EnableElementSubscriptConversion = rules["sub.element_formula_subscript"];
+        }
+
+        private static void ValidateKeys(IEnumerable<string> keys)
+        {
+            var distinct = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in keys)
+                if (string.IsNullOrWhiteSpace(key) || key.Any(char.IsControl) || !distinct.Add(key) ||
+                    string.Equals(key, "__type", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("配置字段名称无效或重复。");
+        }
+
+        private static void ClearLegacySampleWhitelists(PluginSettings settings)
+        {
+            if (settings.WhitelistCasing == "GaAs, SrTiO3, LaTeX, iPhone, macOS, raman")
+            {
+                settings.WhitelistCasing = "";
             }
 
-            if (_current.WhitelistAcronyms == "DNA, RNA, MOSFET, STEM, TEM, AFM")
+            if (settings.WhitelistAcronyms == "DNA, RNA, MOSFET, STEM, TEM, AFM")
             {
-                _current.WhitelistAcronyms = "";
+                settings.WhitelistAcronyms = "";
             }
         }
 
-        private static void EnsureColorDefaults()
+        private static void EnsureColorDefaults(PluginSettings settings)
         {
             var defaults = new PluginSettings().Colors;
-            if (_current.Colors == null)
+            if (settings.Colors == null)
             {
-                _current.Colors = new Dictionary<string, string>(defaults);
+                settings.Colors = new Dictionary<string, string>(defaults);
                 return;
             }
 
             foreach (var color in defaults)
             {
-                if (!_current.Colors.ContainsKey(color.Key))
+                if (!settings.Colors.ContainsKey(color.Key))
                 {
-                    _current.Colors[color.Key] = color.Value;
+                    settings.Colors[color.Key] = color.Value;
                 }
             }
         }
 
-        private static void EnsureRuleDefaults()
+        private static void EnsureRuleDefaults(PluginSettings settings)
         {
-            if (_current.EnabledRules == null)
+            if (settings.EnabledRules == null)
             {
-                _current.EnabledRules = new Dictionary<string, bool>();
+                settings.EnabledRules = new Dictionary<string, bool>();
             }
 
             foreach (DiagnosticRuleDefinition rule in DiagnosticRuleRegistry.AllRules)
             {
-                if (!_current.EnabledRules.ContainsKey(rule.Key))
+                if (!settings.EnabledRules.ContainsKey(rule.Key))
                 {
-                    _current.EnabledRules[rule.Key] = GetLegacyRuleDefault(rule);
+                    settings.EnabledRules[rule.Key] = GetLegacyRuleDefault(settings, rule);
                 }
             }
 
         }
 
-        private static bool GetLegacyRuleDefault(DiagnosticRuleDefinition rule)
+        private static bool GetLegacyRuleDefault(PluginSettings settings, DiagnosticRuleDefinition rule)
         {
             switch (rule.Key)
             {
@@ -162,22 +332,22 @@ namespace Manuscript_guide.Services
                 case "global.mark_skipped_formula_regions":
                     return false;
                 case "global.preserve_user_highlights":
-                    return _current.PreserveUserHighlights;
+                    return settings.PreserveUserHighlights;
                 case "global.auto_backup_before_bulk_fix":
-                    return _current.AutoBackup;
+                    return settings.AutoBackup;
                 case "punc.greek_mu_encoding":
-                    return _current.UnifyGreekMu;
+                    return settings.UnifyGreekMu;
                 case "punc.equation_spacing":
                 case "punc.equation_terminal_punctuation":
-                    return _current.EquationPunctuation;
+                    return settings.EquationPunctuation;
                 case "cap.crossref_capitalization":
-                    return _current.CrossRefCapitalization;
+                    return settings.CrossRefCapitalization;
                 case "cap.physical_variable_casing_lock":
-                    return _current.VariableLock;
+                    return settings.VariableLock;
                 case "ital.existing_italics_review":
-                    return _current.DetectExistingItalics;
+                    return settings.DetectExistingItalics;
                 case "sub.element_formula_subscript":
-                    return _current.EnableElementSubscriptConversion;
+                    return settings.EnableElementSubscriptConversion;
                 default:
                     return rule.DefaultEnabled;
             }
@@ -185,7 +355,6 @@ namespace Manuscript_guide.Services
 
         public static bool IsRuleEnabled(string moduleType, string ruleId)
         {
-            DiagnosticRuleDefinition rule = DiagnosticRuleRegistry.Find(moduleType, ruleId);
             string key = moduleType + "." + ruleId;
             PluginSettings settings = Current;
 
@@ -194,28 +363,9 @@ namespace Manuscript_guide.Services
                 return enabled;
             }
 
-            // A scan snapshot is immutable. Missing future rules use their
-            // declared default without mutating a dictionary shared by workers.
-            if (scanSnapshot.Value != null)
-            {
-                return rule == null || rule.DefaultEnabled;
-            }
-
-            lock (_lock)
-            {
-                if (_current.EnabledRules == null)
-                {
-                    _current.EnabledRules = new Dictionary<string, bool>();
-                }
-
-                if (!_current.EnabledRules.TryGetValue(key, out enabled))
-                {
-                    enabled = rule == null || rule.DefaultEnabled;
-                    _current.EnabledRules[key] = enabled;
-                }
-
-                return enabled;
-            }
+            // Only normalization populates defaults. Reads must not change a committed
+            // revision or race a background scan enumerating its dictionary.
+            return DiagnosticRuleRegistry.Find(moduleType, ruleId)?.DefaultEnabled ?? true;
         }
 
         public static PluginSettings CreateReadSnapshot()
@@ -243,12 +393,19 @@ namespace Manuscript_guide.Services
         {
             return new PluginSettings
             {
+                Revision = source.Revision,
+                JournalStandards = JournalStandards.Copy(source.JournalStandards),
+                ActiveJournalId = source.ActiveJournalId,
+                FormattingProfiles = FormattingProfiles.Copy(source.FormattingProfiles),
                 UseNativeSubscript = source.UseNativeSubscript,
                 EnableElementSubscriptConversion = source.EnableElementSubscriptConversion,
                 UnifyGreekMu = source.UnifyGreekMu,
                 PreserveUserHighlights = source.PreserveUserHighlights,
                 EquationPunctuation = source.EquationPunctuation,
                 CrossRefCapitalization = source.CrossRefCapitalization,
+                OpenPaneOnStartup = source.OpenPaneOnStartup,
+                CompactReview = source.CompactReview,
+                AdvanceReview = source.AdvanceReview,
                 AutoBackup = source.AutoBackup,
                 VariableLock = source.VariableLock,
                 DetectExistingItalics = source.DetectExistingItalics,
@@ -292,22 +449,105 @@ namespace Manuscript_guide.Services
             TrySave(out _);
         }
 
-        public static bool TrySave(out string error)
+        public static bool TrySave(out string error) => TrySave(Current, out error);
+
+        internal static bool TrySave(PluginSettings candidate, out string error)
         {
-            error = null;
+            lock (_lock)
+            {
+                if (scanSnapshot.Value != null)
+                {
+                    error = "当前设置为只读快照，无法保存更改。";
+                    return false;
+                }
+                if (_current == null) Load();
+                if (candidate == null || !ReferenceEquals(candidate.Revision, _current.Revision))
+                {
+                    error = "当前设置已更新，请重新打开编辑页面后再保存。";
+                    return false;
+                }
+                if (!TryCommit(SettingsFile, candidate, ref _current, out error))
+                {
+                    // Compatibility with older callers editing Current directly.
+                    if (ReferenceEquals(candidate, _current) && lastCommitted != null)
+                        _current = Clone(lastCommitted);
+                    return false;
+                }
+                lastCommitted = Clone(_current);
+            }
+            // Publishing is separate from persistence. A subscriber exception must
+            // not report a failed save after the file has already been replaced.
+            try { EventBus.TriggerSettingsChanged(); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.GetType().Name); }
+            return true;
+        }
+
+        // Display preferences and formatting presets never change scanning rules.
+        // Avoid a SettingsChanged broadcast, which would discard an active review.
+        internal static bool TrySaveFormattingProfiles(ProfileMap profiles, out string error) =>
+            TrySavePreferences(candidate => candidate.FormattingProfiles = FormattingProfiles.Copy(profiles), out error);
+
+        private static ProfileMap RequireActiveFormats(PluginSettings candidate, string id)
+        {
+            var active = JournalStandards.Active(candidate);
+            if (active == null || active.Id != id)
+                throw new InvalidOperationException("期刊已切换，请重新选择排版方案。");
+            return active.Formats;
+        }
+
+        internal static bool TrySaveJournalFormat(string id, string name, SelectionFormatOptions options,
+            bool overwrite, out string error) => TrySavePreferences(candidate =>
+                FormattingProfiles.Save(RequireActiveFormats(candidate, id), name, options, overwrite), out error);
+
+        internal static bool TryDeleteJournalFormat(string id, string name, out string error) =>
+            TrySavePreferences(candidate =>
+            {
+                if (!RequireActiveFormats(candidate, id).Remove(name))
+                    throw new InvalidOperationException("期刊版式已被移除，请刷新后重试。");
+            }, out error);
+
+        internal static bool TrySaveReviewPreferences(bool compact, bool advance, out string error) =>
+            TrySavePreferences(candidate =>
+            {
+                candidate.CompactReview = compact;
+                candidate.AdvanceReview = advance;
+            }, out error);
+
+        private static bool TrySavePreferences(Action<PluginSettings> edit, out string error)
+        {
+            lock (_lock)
+            {
+                if (scanSnapshot.Value != null)
+                {
+                    error = "当前设置为只读快照，无法保存更改。";
+                    return false;
+                }
+                if (_current == null) Load();
+                PluginSettings candidate;
+                try { candidate = Clone(_current); edit(candidate); }
+                catch (Exception ex) { error = ex.Message; return false; }
+                if (scanSnapshot.Value != null)
+                {
+                    error = "当前设置为只读快照，无法保存更改。";
+                    return false;
+                }
+                if (!TryCommit(SettingsFile, candidate, ref _current, out error)) return false;
+                lastCommitted = Clone(_current);
+                return true;
+            }
+        }
+
+        internal static bool TryCommit(string path, PluginSettings candidate, ref PluginSettings current, out string error)
+        {
             try
             {
-                if (!Directory.Exists(SettingsDir))
-                {
-                    Directory.CreateDirectory(SettingsDir);
-                }
-
-                var serializer = new JavaScriptSerializer();
-                string json = serializer.Serialize(Current);
-                File.WriteAllText(SettingsFile, json);
-                
-                // Signal settings change globally
-                EventBus.TriggerSettingsChanged();
+                if (candidate.Revision != null && !ReferenceEquals(candidate.Revision, current?.Revision))
+                    throw new InvalidOperationException("设置已更新，请重新加载后再保存。");
+                var next = Clone(candidate);
+                Normalize(next);
+                next.Revision = SettingsStore.Commit(path, next, current?.Revision);
+                current = next;
+                error = null;
                 return true;
             }
             catch (Exception ex)
@@ -315,6 +555,15 @@ namespace Manuscript_guide.Services
                 error = ex.Message;
                 return false;
             }
+        }
+
+        internal static void WriteSettings(string path, PluginSettings settings)
+        {
+            if (string.Equals(Path.GetFullPath(path), SettingsFile, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("请导出到独立文件，避免覆盖正在使用的设置。");
+            var copy = Clone(settings);
+            Normalize(copy);
+            SettingsStore.WriteExport(path, SettingsStore.Encode(copy));
         }
 
         // Helper to convert hex to Word WdColor

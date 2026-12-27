@@ -39,16 +39,19 @@ namespace Manuscript_guide.UI
                 return;
             }
             ShowPanel("active");
-            txtTitleText.Text = currentModuleType == "all" ? "全文校对" :
-                DiagnosticModuleRegistry.GetDisplayName(currentModuleType);
+            txtTitleText.Text = ReviewTitle;
         }
 
         internal async Task RunReviewCommandAsync(ReviewCommand command)
         {
+            // A group launcher restores visibility even during scans. Do not
+            // navigate, reset a draft or enqueue work on a second click.
+            if (command == ReviewCommand.RevealPane) { Visibility = Visibility.Visible; return; }
             if (command == ReviewCommand.Cancel) { CancelCurrentOperation_Click(null, null); return; }
-            if (currentOperationCancellation != null) return;
+            if (!IsIdle) return;
             if (command == ReviewCommand.ExportSettings) { ExportSettings_Click(null, null); return; }
             if (command == ReviewCommand.Backups) { OpenCurrentBackupDirectory(); return; }
+            if (command == ReviewCommand.Formatting) { Visibility = Visibility.Visible; ShowPanel("format"); return; }
             ShowReviewPanel();
             switch (command)
             {
@@ -59,7 +62,7 @@ namespace Manuscript_guide.UI
                 case ReviewCommand.Rescan:
                     if (!btnRescan.IsEnabled) return;
                     ShowPanel("active");
-                    txtTitleText.Text = currentModuleType == "all" ? "全文校对" : DiagnosticModuleRegistry.GetDisplayName(currentModuleType);
+                    txtTitleText.Text = ReviewTitle;
                     await RunScanAsync(currentModuleType, true);
                     return;
             }
@@ -86,6 +89,63 @@ namespace Manuscript_guide.UI
             }
         }
 
+        public static readonly DependencyProperty IsCurrentPageProperty = DependencyProperty.RegisterAttached(
+            "IsCurrentPage", typeof(bool), typeof(TaskPaneWPFControl), new PropertyMetadata(false));
+        public static bool GetIsCurrentPage(DependencyObject target) => (bool)target.GetValue(IsCurrentPageProperty);
+        public static void SetIsCurrentPage(DependencyObject target, bool value) => target.SetValue(IsCurrentPageProperty, value);
+
+        private void PreviousIssue_Click(object sender, RoutedEventArgs e) => MoveToFinding(-1);
+        private void NextIssue_Click(object sender, RoutedEventArgs e) => MoveToFinding(1);
+        private void IssuePosition_Changed(object sender, SelectionChangedEventArgs e) => UpdateIssuePosition();
+
+        private void UpdateIssuePosition()
+        {
+            int count = itemsIssueList.Items.Count;
+            txtPosition.Text = count == 0 ? "" : itemsIssueList.SelectedIndex < 0
+                ? $"共 {count} 条" : $"{itemsIssueList.SelectedIndex + 1} / {count}";
+        }
+
+        private void Pane_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Handled || e.IsRepeat) return;
+            if (!IsIdle)
+            {
+                if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    CancelCurrentOperation_Click(null, e);
+                    e.Handled = true;
+                }
+                return;
+            }
+            if (panelSubmission.Visibility == Visibility.Visible)
+            {
+                HandleSubmissionKey(e);
+                return;
+            }
+            if (panelActiveScan.Visibility != Visibility.Visible || displayedReview == null ||
+                cmbIssueRule.IsDropDownOpen || reviewOptions.IsOpen) return;
+            var modifiers = Keyboard.Modifiers;
+            if (e.Key == Key.F && modifiers == ModifierKeys.Control)
+            {
+                txtIssueFilter.Focus();
+                txtIssueFilter.SelectAll();
+            }
+            else if (e.Key == Key.F8 && modifiers == ModifierKeys.Control)
+                MoveToPending();
+            else if (e.Key == Key.Enter && (e.OriginalSource is ListBoxItem || e.OriginalSource == itemsIssueList) &&
+                itemsIssueList.IsKeyboardFocusWithin &&
+                (modifiers == ModifierKeys.Control || modifiers == (ModifierKeys.Control | ModifierKeys.Shift)))
+                ProcessSelectedIssue((modifiers & ModifierKeys.Shift) != 0);
+            else if (e.Key == Key.F8 && (modifiers == ModifierKeys.None || modifiers == ModifierKeys.Shift))
+                MoveToFinding(modifiers == ModifierKeys.Shift ? -1 : 1);
+            else if (e.Key == Key.Enter && modifiers == ModifierKeys.None &&
+                (e.OriginalSource is ListBoxItem || e.OriginalSource == itemsIssueList) &&
+                itemsIssueList.IsKeyboardFocusWithin && itemsIssueList.SelectedItem is IssueItem selected)
+                JumpToIssue(selected);
+            else return;
+            e.Handled = true;
+        }
+
         private void MoveToFinding(int step)
         {
             int count = itemsIssueList.Items.Count;
@@ -95,7 +155,7 @@ namespace Manuscript_guide.UI
             itemsIssueList.SelectedIndex = index;
             var item = (IssueItem)itemsIssueList.Items[index];
             itemsIssueList.ScrollIntoView(item);
-            JumpToIssue(item);
+            LocateIssue(item, IsKeyboardFocusWithin);
         }
 
         private void RememberBackup(Word.Document doc, string path)
@@ -111,10 +171,10 @@ namespace Manuscript_guide.UI
         {
             Word.Document doc = GetActiveDocument();
             if (doc == null) { ShowToast("请先打开要备份的文档。"); return; }
-            CancellationTokenSource operation = null;
+            OperationCoordinator.Lease operation = null;
             try
             {
-                operation = await BeginOperationAsync(doc);
+                operation = await BeginOperationAsync(doc, OperationKind.Backup);
                 progressAudit.IsIndeterminate = true;
                 txtFooterStatus.Text = "正在创建文档副本…";
                 await YieldToWordUiAsync(operation.Token);
@@ -125,9 +185,10 @@ namespace Manuscript_guide.UI
                 txtFooterStatus.Text = "已单独保存副本，原稿未被改写。";
                 ShowToast("备份完成。可从「备份目录」查看。");
             }
-            catch (OperationCanceledException) { txtFooterStatus.Text = "已停止备份。"; }
+            catch (OperationCanceledException) { if (operation?.CanReport == true) txtFooterStatus.Text = "已停止备份。"; }
             catch (Exception error)
             {
+                if (operation?.CanReport == false) return;
                 txtFooterStatus.Text = "未能完成手动备份。";
                 ShowNotice(error.Message, "备份未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
@@ -157,12 +218,12 @@ namespace Manuscript_guide.UI
 
         private void GoHome_Click(object sender, RoutedEventArgs e)
         {
-            if (currentOperationCancellation == null) ShowPanel("overview");
+            if (IsIdle) ShowPanel("overview");
         }
 
         private void Search_KeyDown(object sender, KeyEventArgs e)
         {
-            if (currentOperationCancellation != null || displayedReview == null || e.IsRepeat) return;
+            if (!IsIdle || displayedReview == null || e.IsRepeat) return;
             if (e.Key == Key.Escape && txtIssueFilter.Text.Length > 0)
             {
                 txtIssueFilter.Clear();
@@ -177,11 +238,18 @@ namespace Manuscript_guide.UI
 
         private void BackToReview_Click(object sender, RoutedEventArgs e) => ShowReviewPanel();
 
+        private int ScopedIgnoredCount => ActiveScope == null ? ignoredSuggestions.Count : ignoredSuggestions.Count(ActiveScope.Contains);
+
         private void RestoreIgnored_Click(object sender, RoutedEventArgs e)
         {
-            if (currentOperationCancellation != null || ignoredSuggestions.Count == 0 ||
+            if (!IsIdle || ignoredSuggestions.Count == 0 ||
                 !IsResultForDocument(GetActiveDocument())) return;
+            if (ScopedIgnoredCount == 0) return;
+            var outside = new Stack<IssueItem>();
+            while (ActiveScope != null && !ActiveScope.Contains(ignoredSuggestions.Peek()))
+                outside.Push(ignoredSuggestions.Pop());
             var item = ignoredSuggestions.Pop();
+            while (outside.Count > 0) ignoredSuggestions.Push(outside.Pop());
             item.IsIgnored = false;
             RefreshReview();
             if (displayedReview.Visible.Contains(item)) itemsIssueList.ScrollIntoView(item);
@@ -200,7 +268,7 @@ namespace Manuscript_guide.UI
         private void RebuildRuleChoices(bool preserveFilter)
         {
             var previous = preserveFilter ? cmbIssueRule.SelectedItem as RuleOption : null;
-            var options = currentIssues.Where(i => i != null && !string.IsNullOrEmpty(i.RuleId))
+            var options = currentIssues.Where(i => i != null && (ActiveScope == null || ActiveScope.Contains(i)) && !string.IsNullOrEmpty(i.RuleId))
                 .GroupBy(i => i.RuleId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => new RuleOption { Id = g.Key, Label = (g.First().RuleTitle ?? g.Key) + "  ·  " + g.Count() }).ToList();
             options.Insert(0, new RuleOption { Label = "全部规则" });
@@ -218,7 +286,7 @@ namespace Manuscript_guide.UI
 
         private void ResetFilters_Click(object sender, RoutedEventArgs e)
         {
-            if (currentOperationCancellation != null) return;
+            if (!IsIdle) return;
             updatingFilter = true;
             try { txtIssueFilter.Clear(); cmbIssueState.SelectedIndex = 0; cmbIssueRule.SelectedIndex = 0; }
             finally { updatingFilter = false; }
@@ -228,6 +296,7 @@ namespace Manuscript_guide.UI
 
         private void AddHomeTile(string module, string title, string command, string hint)
         {
+            bool featured = module == "format" || module == "cleanup" || module == "consistency";
             var bitmap = new BitmapImage();
             using (var image = RibbonIcons.Create(command, 32))
             using (var buffer = new MemoryStream())
@@ -240,19 +309,43 @@ namespace Manuscript_guide.UI
                 bitmap.EndInit();
                 bitmap.Freeze();
             }
-            var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            line.Children.Add(new Image { Source = bitmap, Width = 22, Height = 22,
+            var line = new DockPanel { VerticalAlignment = VerticalAlignment.Center, LastChildFill = true };
+            line.Children.Add(new Image { Source = bitmap, Width = featured ? 23 : 18, Height = featured ? 23 : 18,
                 Margin = new Thickness(0, 0, 8, 0), Stretch = System.Windows.Media.Stretch.Uniform });
-            line.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center,
-                FontWeight = FontWeights.Medium, FontSize = 12 });
+            var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            caption.Children.Add(new TextBlock { Text = title, FontSize = featured ? 13 : 12,
+                FontWeight = featured ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
+            if (featured)
+            {
+                var arrow = new TextBlock { FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+                    Text = "\uE76C", FontSize = 11, Margin = new Thickness(5, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(arrow, Dock.Right);
+                line.Children.Add(arrow);
+                var description = new TextBlock { Text = hint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 3, 0, 0) };
+                description.SetResourceReference(TextBlock.ForegroundProperty, "PaneSecondary");
+                caption.Children.Add(description);
+            }
+            line.Children.Add(caption);
             var button = new Button { Tag = module, ToolTip = hint, Content = line,
                 Style = (Style)FindResource("HomeTile") };
             button.Click += StartOverviewScan_Click;
-            moduleGrid.Children.Add(button);
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            System.Windows.Automation.AutomationProperties.SetName(button, title);
+            if (featured)
+            {
+                button.Padding = new Thickness(4, 6, 4, 6);
+                toolList.Children.Add(button);
+            }
+            else moduleGrid.Children.Add(button);
         }
 
         private void BuildHomePanel()
         {
+            txtScanScope.Text = $"全文或所选正文 · {DiagnosticModuleRegistry.FullScanModuleCount} 项检查";
+            AddHomeTile("format", "选区排版", "btnFormatting", "字体、行距、段间距、缩进与分页");
+            AddHomeTile("cleanup", "空格清理", "btnCleanup", "重复空格、标点前空格与防断行");
+            AddHomeTile("consistency", "图表与交稿", "btnConsistency", "题注、引用错误、符号配对与占位符");
             AddHomeTile("data", "数值单位", "btnData", "单位空格、数字范围、科学计数法");
             AddHomeTile("sub", "角标改写", "btnSub", "元素化学式、变量下标、单位幂次");
             AddHomeTile("ital", "变量斜体", "btnItal", "区分变量、函数和正体短语");
@@ -265,9 +358,10 @@ namespace Manuscript_guide.UI
 
         private void StartOverviewScan_Click(object sender, RoutedEventArgs e)
         {
-            if (currentOperationCancellation != null) return;
+            if (!IsIdle) return;
             string module = (sender as Button)?.Tag as string;
             if (module == "all") OnFullScanRequested();
+            else if (module == "format") ShowPanel("format");
             else if (module == "backup") OnReviewRequested(ReviewCommand.Backup);
             else if (module == "backups") OnReviewRequested(ReviewCommand.Backups);
             else if (module == "settings") OnOpenSettingsRequested();

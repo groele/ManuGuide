@@ -86,7 +86,20 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("word", "data_plural_agreement", "data 复数谓语", "检查 data is/has/was 等主谓一致风险。", true, AutoFixPolicy.PreviewOnly),
             new DiagnosticRuleDefinition("word", "redundant_in_order_to", "in order to 精简", "建议将冗余的 in order to 精简为 to。"),
             new DiagnosticRuleDefinition("word", "redundant_as_is_shown", "as is shown in 精简", "建议将 as is shown in 精简为 as shown in。"),
-            new DiagnosticRuleDefinition("word", "chinglish_companion_syntax", "中式伴随状语", "识别 with the increase of 等中式表达并给出替代表达。", true, AutoFixPolicy.ManualOnly)
+            new DiagnosticRuleDefinition("word", "chinglish_companion_syntax", "中式伴随状语", "识别 with the increase of 等中式表达并给出替代表达。", true, AutoFixPolicy.ManualOnly),
+
+            new DiagnosticRuleDefinition("cleanup", "repeated_spaces", "连续空格", "将正文中多余的连续半角空格合并为一个。"),
+            new DiagnosticRuleDefinition("cleanup", "before_punctuation", "标点前空格", "清理正文标点前多余的半角空格。"),
+            new DiagnosticRuleDefinition("cleanup", "unit_nbsp", "数值与单位不换行", "把数值和单位之间的普通空格换成不间断空格，以免分到两行。", false),
+            new DiagnosticRuleDefinition("cleanup", "label_nbsp", "图表编号不换行", "把图表标签和编号之间的普通空格换成不间断空格。", false),
+
+            new DiagnosticRuleDefinition("consistency", "duplicate_caption", "图表题注重号", "核对同类图表中重复的题注编号，补充图表单独计数。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "caption_sequence", "图表题注顺序", "核对题注编号是否倒序或跳号。仅检查已识别的题注之间的顺序。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "missing_caption", "引用缺少题注", "同类题注存在时，检查正文中引用的图表是否有对应题注。单独提交的图表请人工确认。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "uncited_caption", "题注未在正文引用", "同类正文引用存在时，检查已识别的题注是否被引用。请核对自动域和另附的正文。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "draft_placeholder", "交稿占位符", "提醒检查 TODO、TBD、[REF]、【待补充】等可能残留的草稿标记。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "broken_cross_reference", "交叉引用错误", "定位可见正文中的中英文 Word 引用源缺失及书签未定义提示。跳过受保护域。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "unpaired_marks", "括号与引号配对", "检查正文中疑似缺失、错序或不匹配的括号与引号。跳过含受保护片段的段落和不确定的数学表达。", true, AutoFixPolicy.ManualOnly)
         };
 
         public static IEnumerable<DiagnosticRuleDefinition> AllRules

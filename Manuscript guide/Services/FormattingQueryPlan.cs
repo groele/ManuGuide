@@ -25,6 +25,7 @@ namespace Manuscript_guide.Services
 
         public static FormattingQueryPlan Create(DocumentSnapshot source, string module, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var plan = new FormattingQueryPlan(source.ScannableRanges.Count);
             bool all = module == "all";
             using (DocumentScanContext.Begin(null, source, token))
@@ -34,7 +35,18 @@ namespace Manuscript_guide.Services
                     if (all || module == "ital") ItalicsScanner.PlanFormatting(source.FullText, plan);
                     if (!plan.FullIndex && (all || module == "sub"))
                         SubscriptScanner.PlanFormatting(source.FullText, plan);
-                    if (!all && module != "ital" && module != "sub") plan.RequireFullIndex();
+                    if (!plan.FullIndex && (all || module == "custom"))
+                    {
+                        // Use the scanner's matcher for both source and recommended phrases.
+                        // A recommended phrase can contain up to 256 UTF-16 code units.
+                        foreach (var span in JournalScanner.ItalicCandidates(source.FullText,
+                            source.ScannableRanges, SettingsManager.Current, token))
+                        {
+                            token.ThrowIfCancellationRequested();
+                            if (!plan.Add(plan.italics, span.Start, span.End - span.Start, 256)) break;
+                        }
+                    }
+                    if (!all && module != "ital" && module != "sub" && module != "custom") plan.RequireFullIndex();
                 }
                 catch (RegexMatchTimeoutException)
                 {
@@ -54,26 +66,84 @@ namespace Manuscript_guide.Services
         public bool AddItalic(int start, int length) => Add(italics, start, length);
         public bool AddSubscript(int start, int length) => Add(subscripts, start, length);
 
-        private bool Add(List<SnapshotTextSpan> spans, int start, int length)
+        private bool Add(List<SnapshotTextSpan> spans, int start, int length, int maxLength = 128)
         {
-            // Adjacent digits in one formula need only one font query.
+            // Adjacent digits and overlapping journal rules need only one font query.
             // Account for the merged range before applying the COM budget.
             if (spans.Count > 0)
             {
                 var previous = spans[spans.Count - 1];
-                if (previous.End == start && start + length - previous.Start <= 128)
+                if (previous.Start <= start && start <= previous.End && start + length - previous.Start <= maxLength)
                 {
-                    previous.End += length;
+                    previous.End = Math.Max(previous.End, start + length);
                     return true;
                 }
             }
-            if (italics.Count + subscripts.Count >= limit || length > 128)
+            if (italics.Count + subscripts.Count >= limit || length > maxLength)
             {
                 RequireFullIndex();
                 return false;
             }
             spans.Add(new SnapshotTextSpan { Start = start, End = start + length });
             return true;
+        }
+
+        // The exact candidate list remains unchanged. A uniform Font answer over
+        // several nearby ranges also answers each constituent query. Mixed values
+        // fall back to the original per-range implementation, including Word Find.
+        internal sealed class UniformProbe
+        {
+            private const int MinQueries = 4;
+            private const int MaxWidth = 128;
+            private readonly IReadOnlyList<SnapshotTextSpan> allowed;
+            private readonly IReadOnlyList<SnapshotTextSpan> queries;
+            private readonly Func<int, int, int> read;
+            private int partition, nextProbe, misses;
+
+            internal UniformProbe(IReadOnlyList<SnapshotTextSpan> allowed,
+                IReadOnlyList<SnapshotTextSpan> queries, Func<int, int, int> read)
+            {
+                this.allowed = allowed;
+                this.queries = queries;
+                this.read = read;
+            }
+
+            // Input and output are indices into the original sorted, disjoint
+            // candidate list. Return first unchanged to request exact retrieval.
+            internal int Resolve(int first, FormattingIndex result, CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (misses >= 2 || first < nextProbe || queries.Count - first < MinQueries) return first;
+                int start = queries[first].Start;
+                while (partition < allowed.Count && allowed[partition].End <= start) partition++;
+                if (partition >= allowed.Count || start < allowed[partition].Start) return first;
+                int boundary = allowed[partition].End;
+                int after = first;
+                while (after < queries.Count && queries[after].End <= boundary &&
+                       queries[after].End - start <= MaxWidth) after++;
+                nextProbe = after;
+                if (after - first < MinQueries) return first;
+
+                int value;
+                try { value = read(start, queries[after - 1].End); }
+                catch (System.Runtime.InteropServices.COMException)
+                {
+                    // A broad probe is optional. Errors on an exact query are
+                    // still handled by the standard incomplete-index path.
+                    misses++;
+                    return first;
+                }
+                token.ThrowIfCancellationRequested();
+                if (value != 0 && value != -1 && value != 1)
+                {
+                    misses++;
+                    return first;
+                }
+                if (value != 0)
+                    for (int i = first; i < after; i++)
+                        result.AddRange(queries[i].Start, queries[i].End);
+                return after;
+            }
         }
 
         private static void Merge(List<SnapshotTextSpan> spans)

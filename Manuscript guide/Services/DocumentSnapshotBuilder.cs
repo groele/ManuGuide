@@ -72,28 +72,31 @@ namespace Manuscript_guide.Services
             var fieldRanges = new List<ProtectedTextRange>();
             rawText = await ReadPositionedTextAsync(doc, sourceText, contentStart, contentEnd,
                 fieldRanges, cancellationToken);
-            List<ParagraphRange> paragraphs = (features & SnapshotFeatures.Paragraphs) != 0
-                ? await Task.Run(() => BuildParagraphs(rawText, cancellationToken), cancellationToken)
-                : new List<ParagraphRange>();
-
             progress?.Report(14);
             cancellationToken.ThrowIfCancellationRequested();
 
-            List<ProtectedTextRange> protectedRanges = (features & SnapshotFeatures.ProtectedRanges) != 0
-                ? await ProtectedRangeService.GetProtectedRangesAsync(doc, rawText, cancellationToken, warnings, fieldRanges)
+            // Populate both views from the very same Word ranges, even when
+            // protection is disabled and only the scanner needs the index.
+            var equations = (features & SnapshotFeatures.OMaths) != 0 ? new FormattingIndex() : null;
+            var protectedRanges = (features & SnapshotFeatures.ProtectedRanges) != 0
+                ? await ProtectedRangeService.GetProtectedRangesAsync(doc, rawText, cancellationToken, warnings, fieldRanges, equations)
                 : new List<ProtectedTextRange>();
+            if (equations != null && (features & SnapshotFeatures.ProtectedRanges) == 0)
+                await ProtectedRangeService.ReadNativeEquationsAsync(doc, contentStart, null, equations, cancellationToken, warnings);
             var protectedIndex = new ProtectedRangeIndex(protectedRanges);
 
-            List<SnapshotTextSpan> scannableRanges = await Task.Run(
-                () => BuildScannableRanges(rawText.Length, protectedRanges, contentStart, cancellationToken),
+            // Build both managed text indexes on the same worker. Scheduling
+            // the paragraph pass separately adds a needless return to Word.
+            var textIndex = await Task.Run(() => (
+                Paragraphs: (features & SnapshotFeatures.Paragraphs) != 0
+                    ? BuildParagraphs(rawText, cancellationToken) : new List<ParagraphRange>(),
+                Scannable: BuildScannableRanges(rawText.Length, protectedRanges, contentStart, cancellationToken)),
                 cancellationToken);
 
             progress?.Report(30);
             await YieldToWordAsync(cancellationToken);
 
-            var omaths = (features & SnapshotFeatures.OMaths) != 0
-                ? await BuildOMathIndexAsync(doc, contentStart, 30, 34, progress, cancellationToken, warnings)
-                : FormattingIndex.Empty;
+            progress?.Report(34);
             cancellationToken.ThrowIfCancellationRequested();
             var result = new DocumentSnapshot
             {
@@ -106,10 +109,10 @@ namespace Manuscript_guide.Services
                 SourceFileWriteTimeUtc = sourceFileWriteTimeUtc,
                 SourceText = sourceText,
                 FullText = rawText,
-                Paragraphs = paragraphs,
-                ScannableRanges = scannableRanges,
+                Paragraphs = textIndex.Paragraphs,
+                ScannableRanges = textIndex.Scannable,
                 ProtectedRanges = protectedIndex,
-                OMaths = omaths
+                OMaths = equations ?? FormattingIndex.Empty
             };
             DocumentStateManager.BindOwner(result, doc);
             return result;
@@ -133,12 +136,19 @@ namespace Manuscript_guide.Services
             var spans = snapshot.ScannableRanges;
             int start = snapshot.ContentStart;
             var warnings = snapshot.Warnings;
+            // A full sweep visits exactly the same chunks for both properties.
+            // Read them from the same Font while it is on this STA. Sparse
+            // plans have independent candidates and retain their own probes.
+            const SnapshotFeatures paired = SnapshotFeatures.Italics | SnapshotFeatures.Subscripts;
+            var uniform = !sparse && (features & paired) == paired ? new UniformSubscripts() : null;
             if ((features & SnapshotFeatures.Italics) != 0)
                 snapshot.Italics = await BuildFormattingIndexAsync(doc, start,
-                    sparse ? plan.Italics : spans, FormattingType.Italic, 35, 65, progress, token, warnings);
+                    sparse ? plan.Italics : spans, FormattingType.Italic, 35, 65, progress, token, warnings,
+                    sparse ? spans : null, uniform);
             if ((features & SnapshotFeatures.Subscripts) != 0)
                 snapshot.Subscripts = await BuildFormattingIndexAsync(doc, start,
-                    sparse ? plan.Subscripts : spans, FormattingType.Subscript, 65, 95, progress, token, warnings);
+                    sparse ? plan.Subscripts : spans, FormattingType.Subscript, 65, 95, progress, token, warnings,
+                    sparse ? spans : null, uniform);
             if ((features & SnapshotFeatures.Superscripts) != 0)
                 snapshot.Superscripts = await BuildFormattingIndexAsync(doc, start,
                     spans, FormattingType.Superscript, 95, 99, progress, token, warnings);
@@ -155,6 +165,8 @@ namespace Manuscript_guide.Services
         {
             token.ThrowIfCancellationRequested();
             int length = end - start;
+            if (start < 0 || end < start)
+                throw new InvalidOperationException("Word 正文边界无效，已停止扫描。");
             var collection = doc.Fields;
             int count = collection.Count;
             if (count == 0) return NormalizeGap(source, length);
@@ -163,7 +175,7 @@ namespace Manuscript_guide.Services
                 (!protectReferences || ProtectedRangeService.ShouldMarkSkippedFormulaRegions());
             var buffer = new System.Text.StringBuilder(length);
             var slice = Stopwatch.StartNew();
-            int cursor = start;
+            int cursor = start, outerStart = -1;
             for (int i = 1; i <= count; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -179,9 +191,8 @@ namespace Manuscript_guide.Services
                 var result = field.Result;
                 int left = code.Start - 1;
                 int right = result.End + 1;
-                if (left < cursor && right <= cursor) continue; // nested field
-                if (left < cursor || right <= left || right > end)
-                    throw new InvalidOperationException("域边界无法验证，请刷新文档后重试。");
+                if (!StartsOuterField(start, end, outerStart, cursor, left, right)) continue;
+                outerStart = left;
                 if (left > cursor)
                     buffer.Append(NormalizeGap(doc.Range(cursor, left).Text, left - cursor));
                 bool formula = inspectCode && ProtectedRangeService.IsFormulaCode(code.Text);
@@ -194,6 +205,8 @@ namespace Manuscript_guide.Services
                 else
                 {
                     int resultStart = result.Start;
+                    if (resultStart <= left || resultStart >= right)
+                        throw new InvalidOperationException("域结果坐标无效，请重新检查。");
                     fields.Add(new ProtectedTextRange { Start = left, End = resultStart, Source = "field-code" });
                     fields.Add(new ProtectedTextRange { Start = right - 1, End = right, Source = "field-end" });
                     buffer.Append('\u0001', resultStart - left);
@@ -206,6 +219,16 @@ namespace Manuscript_guide.Services
             if (cursor < end) buffer.Append(NormalizeGap(doc.Range(cursor, end).Text, end - cursor));
             if (buffer.Length != length) throw new InvalidOperationException("Word 正文坐标校验失败。");
             return buffer.ToString();
+        }
+
+        // Skip a nested field only if its entire interval belongs to the last
+        // outer field. A stale, reversed or out-of-order interval is not nested.
+        internal static bool StartsOuterField(int origin, int limit, int outerStart, int cursor, int left, int right)
+        {
+            if (left < origin || right <= left || right > limit ||
+                (left < cursor && (outerStart < origin || left <= outerStart || right >= cursor)))
+                throw new InvalidOperationException("域边界无法验证，请刷新文档后重试。");
+            return left >= cursor;
         }
 
         private static string NormalizeGap(string text, int length)
@@ -273,6 +296,26 @@ namespace Manuscript_guide.Services
             return spans;
         }
 
+        // Local to one formatting operation. No Word objects, document-wide
+        // guesses or answers for a neighboring (possibly protected) span.
+        internal sealed class UniformSubscripts
+        {
+            private const int Capacity = 4096;
+            private readonly Dictionary<(int Start, int End), int> answers =
+                new Dictionary<(int, int), int>();
+
+            internal bool HasCapacity => answers.Count < Capacity;
+
+            internal void Record(int start, int end, int value)
+            {
+                if (HasCapacity && (value == 0 || value == -1 || value == 1))
+                    answers[(start, end)] = value;
+            }
+
+            internal bool TryGet(int start, int end, out int value) =>
+                answers.TryGetValue((start, end), out value);
+        }
+
         private static async Task<FormattingIndex> BuildFormattingIndexAsync(
             Document doc,
             int contentStart,
@@ -282,7 +325,9 @@ namespace Manuscript_guide.Services
             int progressEnd,
             IProgress<int> progress,
             CancellationToken cancellationToken,
-            ICollection<string> warnings)
+            ICollection<string> warnings,
+            IReadOnlyList<SnapshotTextSpan> probePartitions = null,
+            UniformSubscripts uniform = null)
         {
             var index = new FormattingIndex();
             if (doc == null || spans.Count == 0)
@@ -298,62 +343,106 @@ namespace Manuscript_guide.Services
                 long workMs = 0;
                 int runs = 0;
                 int lastProgress = -1;
-                foreach (var span in spans)
-                for (int chunkStart = contentStart + span.Start; chunkStart < contentStart + span.End; chunkStart += FormatChunkSize)
+                var probe = probePartitions == null || spans.Count < 4 ? null :
+                    new FormattingQueryPlan.UniformProbe(probePartitions, spans,
+                        (left, right) => ReadFormattingValue(doc.Range(contentStart + left, contentStart + right).Font, type));
+                void ReportPosition(int completed)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
-                        throw new TimeoutException("格式检查已达时限，请分专项检查。");
-                    int chunkEnd = Math.Min(contentStart + span.End, chunkStart + FormatChunkSize);
-                    Range range = doc.Range(chunkStart, chunkEnd);
-                    int chunkFormat = ReadFormattingValue(range, type);
-                    if (chunkFormat == 1 || chunkFormat == -1)
-                    {
-                        index.AddRange(chunkStart - contentStart, chunkEnd - contentStart);
-                    }
-                    else if (chunkFormat != 0)
-                    {
-                        int cursor = chunkStart;
-                        Find find = ConfigureFormattingFind(range, type);
-                        while (cursor < chunkEnd)
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if (runs >= MaxFindRunsPerFormat ||
-                                workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
-                                throw new TimeoutException("格式过于密集，已达到检索上限。请分专项检查。");
-                            if (!find.Execute()) break;
-                            int start = range.Start;
-                            int end = range.End;
-                            if (start >= chunkEnd) break;
-                            if (start < cursor || end <= start)
-                                throw new InvalidOperationException($"Word 查找未前进 ({cursor}, {start}–{end})。");
-                            end = Math.Min(end, chunkEnd);
-                            index.AddRange(start - contentStart, end - contentStart);
-                            runs++;
-                            cursor = end;
-                            if (cursor == chunkEnd) break;
-                            range.SetRange(cursor, chunkEnd);
-                            // Keep this Range's configured Find until another UI
-                            // turn can change Word's shared search settings.
-                            if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
-                            {
-                                workMs += slice.ElapsedMilliseconds;
-                                await YieldToWordAsync(cancellationToken);
-                                slice.Restart();
-                                find = ConfigureFormattingFind(range, type);
-                            }
-                        }
-                    }
-
-                    int completed = chunkEnd - contentStart;
                     int percent = progressStart + (int)((long)completed * (progressEnd - progressStart) /
                         spans[spans.Count - 1].End);
                     if (percent > lastProgress) progress?.Report(lastProgress = percent);
-                    if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                }
+
+                for (int i = 0; i < spans.Count; i++)
+                {
+                    if (probe != null)
                     {
-                        workMs += slice.ElapsedMilliseconds;
-                        await YieldToWordAsync(cancellationToken);
-                        slice.Restart();
+                        if (workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
+                            throw new TimeoutException("格式检查已达时限，请分专项检查。");
+                        int next = probe.Resolve(i, index, cancellationToken);
+                        if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                        {
+                            workMs += slice.ElapsedMilliseconds;
+                            await YieldToWordAsync(cancellationToken);
+                            slice.Restart();
+                        }
+                        if (next > i)
+                        {
+                            i = next - 1;
+                            ReportPosition(spans[i].End);
+                            continue;
+                        }
+                    }
+                    var span = spans[i];
+                    for (int chunkStart = contentStart + span.Start; chunkStart < contentStart + span.End; chunkStart += FormatChunkSize)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
+                            throw new TimeoutException("格式检查已达时限，请分专项检查。");
+                        int chunkEnd = Math.Min(contentStart + span.End, chunkStart + FormatChunkSize);
+                        Range range = null;
+                        int chunkFormat;
+                        if (type != FormattingType.Subscript || uniform == null ||
+                            !uniform.TryGet(chunkStart, chunkEnd, out chunkFormat))
+                        {
+                            range = doc.Range(chunkStart, chunkEnd);
+                            var font = range.Font;
+                            chunkFormat = ReadFormattingValue(font, type);
+                            if (type == FormattingType.Italic && uniform?.HasCapacity == true)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                try { uniform.Record(chunkStart, chunkEnd, font.Subscript); }
+                                catch (System.Runtime.InteropServices.COMException)
+                                {
+                                    // The later independent pass retries this exact range.
+                                }
+                            }
+                        }
+                        if (chunkFormat == 1 || chunkFormat == -1)
+                        {
+                            index.AddRange(chunkStart - contentStart, chunkEnd - contentStart);
+                        }
+                        else if (chunkFormat != 0)
+                        {
+                            int cursor = chunkStart;
+                            Find find = ConfigureFormattingFind(range, type);
+                            while (cursor < chunkEnd)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                if (runs >= MaxFindRunsPerFormat ||
+                                    workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
+                                    throw new TimeoutException("格式过于密集，已达到检索上限。请分专项检查。");
+                                if (!find.Execute()) break;
+                                int start = range.Start;
+                                int end = range.End;
+                                if (start >= chunkEnd) break;
+                                if (start < cursor || end <= start)
+                                    throw new InvalidOperationException($"Word 查找未前进 ({cursor}, {start}–{end})。");
+                                end = Math.Min(end, chunkEnd);
+                                index.AddRange(start - contentStart, end - contentStart);
+                                runs++;
+                                cursor = end;
+                                if (cursor == chunkEnd) break;
+                                range.SetRange(cursor, chunkEnd);
+                                // Keep this Range's configured Find until another UI
+                                // turn can change Word's shared search settings.
+                                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                                {
+                                    workMs += slice.ElapsedMilliseconds;
+                                    await YieldToWordAsync(cancellationToken);
+                                    slice.Restart();
+                                    find = ConfigureFormattingFind(range, type);
+                                }
+                            }
+                        }
+
+                        ReportPosition(chunkEnd - contentStart);
+                        if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                        {
+                            workMs += slice.ElapsedMilliseconds;
+                            await YieldToWordAsync(cancellationToken);
+                            slice.Restart();
+                        }
                     }
                 }
             }
@@ -371,16 +460,16 @@ namespace Manuscript_guide.Services
             return index;
         }
 
-        private static int ReadFormattingValue(Range range, FormattingType type)
+        private static int ReadFormattingValue(Font font, FormattingType type)
         {
             switch (type)
             {
                 case FormattingType.Italic:
-                    return range.Font.Italic;
+                    return font.Italic;
                 case FormattingType.Subscript:
-                    return range.Font.Subscript;
+                    return font.Subscript;
                 case FormattingType.Superscript:
-                    return range.Font.Superscript;
+                    return font.Superscript;
                 default:
                     return 0;
             }
@@ -409,49 +498,6 @@ namespace Manuscript_guide.Services
             find.Wrap = WdFindWrap.wdFindStop;
             find.MatchWildcards = false;
             return find;
-        }
-
-        private static async Task<FormattingIndex> BuildOMathIndexAsync(
-            Document doc,
-            int contentStart,
-            int progressStart,
-            int progressEnd,
-            IProgress<int> progress,
-            CancellationToken cancellationToken,
-            ICollection<string> warnings)
-        {
-            var index = new FormattingIndex();
-            try
-            {
-                var collection = doc.OMaths;
-                int count = collection.Count;
-                Stopwatch sliceWatch = Stopwatch.StartNew();
-                for (int i = 1; i <= count; i++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    Range range = collection[i].Range;
-                    index.AddRange(range.Start - contentStart, range.End - contentStart);
-                    if (sliceWatch.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
-                    {
-                        progress?.Report(progressStart + i * (progressEnd - progressStart) / Math.Max(1, count));
-                        await YieldToWordAsync(cancellationToken);
-                        sliceWatch.Restart();
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Failed to build OMath index: " + ex.Message);
-                warnings?.Add("Word 公式索引未完整建立：" + ex.Message);
-            }
-
-            index.SortAndMerge();
-            progress?.Report(progressEnd);
-            return index;
         }
 
         private static async Task YieldToWordAsync(CancellationToken cancellationToken)

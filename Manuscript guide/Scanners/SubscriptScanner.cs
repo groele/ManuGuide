@@ -32,10 +32,6 @@ namespace Manuscript_guide.Scanners
             "H2", "O2", "O3", "N2", "F2", "Cl2", "Br2", "I2", "P4", "S8", "C60", "C70"
         };
 
-        private static readonly Regex UnicodeSubSupRegex = new Regex(
-            @"(?<![A-Za-z0-9_])(?:[A-Za-z0-9_]|[₀₁₂₃₄₅₆₇₈₉ₓ]|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼])*(?:[₀₁₂₃₄₅₆₇₈₉ₓ]|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼])(?:[A-Za-z0-9_]|[₀₁₂₃₄₅₆₇₈₉ₓ]|[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼])*(?![A-Za-z0-9_])",
-            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
-
         private static readonly Regex ElementFormulaRegex = new Regex(
             @"(?<![A-Za-z0-9_])(?:[A-Z][a-z]?\d{0,3})*\d(?:[A-Z][a-z]?\d{0,3})*(?![A-Za-z0-9_])",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
@@ -47,6 +43,79 @@ namespace Manuscript_guide.Scanners
         private static readonly Regex LatexInlineSubSupRegex = new Regex(
             @"(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})_\{?[A-Za-z0-9\-]{1,8}\}?|(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})\^\{?[A-Za-z0-9+\-=]{1,8}\}?",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        // The previous Unicode pattern consumed one maximal run of ASCII word
+        // characters and script characters, provided the run contained a script.
+        // Track that condition directly and never allocate matches for ordinary words.
+        private static IEnumerable<(int Start, int Length, bool IsUnit)> UnicodeTokens(string text)
+        {
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                DocumentScanContext.CheckCancellation();
+                int start = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                bool script = false, superscript = false;
+                for (int i = start; i <= end; i++)
+                {
+                    if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
+                    if (i < end)
+                    {
+                        char c = text[i];
+                        if (IsAsciiAlphaNumeric(c) || c == '_') continue;
+                        if ((c >= '₀' && c <= '₉') || c == 'ₓ')
+                        {
+                            script = true;
+                            continue;
+                        }
+                        if ((c >= '⁴' && c <= '⁼') || c == '⁰' || c == '¹' || c == '²' || c == '³')
+                        {
+                            script = superscript = true;
+                            continue;
+                        }
+                    }
+                    if (script)
+                    {
+                        yield return (start, i - start, superscript);
+                        DocumentScanContext.CheckCancellation();
+                    }
+                    start = i + 1;
+                    script = superscript = false;
+                }
+            }
+        }
+
+        private static bool IsAsciiAlphaNumeric(char c) =>
+            (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+
+        private static readonly char[] InlineMarkers = { '_', '^' };
+
+        private static IEnumerable<Match> InlineTokens(string text)
+        {
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                DocumentScanContext.CheckCancellation();
+                int start = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                int previous = start, available = start;
+                for (int cursor = start; cursor < end;)
+                {
+                    int mark = text.IndexOfAny(InlineMarkers, cursor, end - cursor);
+                    if (mark < 0) break;
+                    DocumentScanContext.CheckCancellation();
+                    cursor = mark + 1;
+                    // At most five base characters plus one real lookbehind. A base
+                    // cannot include the previous marker, even in a chain such as a^b^c.
+                    int left = Math.Max(previous, mark - 6);
+                    previous = mark;
+                    if (mark <= available || cursor >= end || !IsAsciiAlphaNumeric(text[mark - 1])) continue;
+                    // Marker, optional braces and at most eight characters inside.
+                    int right = mark + Math.Min(11, end - mark);
+                    var match = LatexInlineSubSupRegex.Match(text, left, right - left);
+                    if (!match.Success || match.Index >= mark || match.Index < available) continue;
+                    available = match.Index + match.Length;
+                    yield return match;
+                    DocumentScanContext.CheckCancellation();
+                }
+            }
+        }
 
         internal static void PlanFormatting(string text, FormattingQueryPlan plan)
         {
@@ -89,21 +158,13 @@ namespace Manuscript_guide.Scanners
             // --- 1. Unicode Subscript/Superscript Detection ---
             if (settings.UseNativeSubscript && SettingsManager.IsRuleEnabled(ModuleType, "unicode_subsup_to_native"))
             {
-                foreach (Match match in DocumentScanContext.EnumerateMatches(UnicodeSubSupRegex, text))
+                foreach (var token in UnicodeTokens(text))
                 {
-                    string origText = match.Value;
-                    string formatType = "chemical";
-                    if (Regex.IsMatch(origText, @"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼]"))
-                    {
-                        formatType = "unit";
-                    }
-
+                    string origText = text.Substring(token.Start, token.Length);
+                    string formatType = token.IsUnit ? "unit" : "chemical";
                     string recommend = SubscriptFormatter.ConvertToAsciiText(origText, formatType);
-
                     string description = $"当前正文角标规范为 Word 原生角标。检测到 Unicode 编码的上下标字符“{origText}”，建议转换为标准 ASCII 字符并应用 Word 原生上下标格式。";
-
-                    AddIssue(doc, text, "UnicodeSubscript", match.Index, match.Length, origText, recommend,
-                        description, issues);
+                    AddIssue(doc, text, "UnicodeSubscript", token.Start, token.Length, origText, recommend, description, issues);
                 }
             }
 
@@ -222,7 +283,7 @@ namespace Manuscript_guide.Scanners
             // --- 4. LaTeX Style Inline上下标 Cleaner ---
             if (SettingsManager.IsRuleEnabled(ModuleType, "latex_inline_subsup"))
             {
-                foreach (Match match in DocumentScanContext.EnumerateMatches(LatexInlineSubSupRegex, text))
+                foreach (Match match in InlineTokens(text))
                 {
                     string origText = match.Value;
                     if (!LooksLikeInlineSubSup(origText, text, match.Index))

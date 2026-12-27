@@ -9,13 +9,28 @@ namespace Manuscript_guide.Models
 {
     internal enum ReviewFilter { All, Automatic, Manual, Fixed }
 
+    // Half-open offsets in Word's main story, relative to Content.Start.
+    internal sealed class ReviewScope
+    {
+        internal int Start { get; }
+        internal int End { get; }
+        internal ReviewScope(int start, int end)
+        {
+            if (start < 0 || end <= start) throw new ArgumentOutOfRangeException(nameof(end));
+            Start = start;
+            End = end;
+        }
+        internal bool Contains(IssueItem item) => item != null &&
+            item.Start >= Start && item.End <= End && item.End > item.Start;
+    }
+
     // One read-only decision per view. Changing the search text cannot enlarge an
     // operation already in flight, or hide an overlapping automatic diagnosis.
     internal sealed class ReviewPlan
     {
         internal readonly List<IssueItem> Visible = new List<IssueItem>();
         internal readonly List<IssueItem> Changes = new List<IssueItem>();
-        internal readonly HashSet<IssueItem> Conflicts = new HashSet<IssueItem>();
+        internal HashSet<IssueItem> Conflicts { get; private set; }
         internal int ManualCount { get; private set; }
         internal int ConflictCount { get; private set; }
         internal int PendingCount { get; private set; }
@@ -27,26 +42,93 @@ namespace Manuscript_guide.Models
         internal string Query { get; private set; }
         internal ReviewFilter Filter { get; private set; }
 
-        internal static ReviewPlan Create(IEnumerable<IssueItem> source, string query, ReviewFilter filter, string ruleId = null)
+        internal ReviewScope Scope { get; private set; }
+        internal bool DocumentOrder { get; private set; }
+        internal int ScopeCount { get; private set; }
+
+        // Geometry, eligibility and overlap do not change when the user types a
+        // query or switches tabs. Validate them cheaply before reusing the index.
+        internal sealed class Index
         {
-            var plan = new ReviewPlan { RuleId = ruleId, Query = (query ?? "").Trim(), Filter = filter };
-            plan.Filtered = plan.Query.Length != 0 || filter != ReviewFilter.All || !string.IsNullOrEmpty(ruleId);
-            var rows = source.Where(i => i != null && !i.IsIgnored).ToList();
-            var candidates = rows.Where(IsCandidate)
-                .OrderBy(i => i.Start).ThenBy(i => i.End).ToList();
-            for (int a = 0; a < candidates.Count;)
+            internal readonly IssueItem[] Rows;
+            internal readonly int[] Order;
+            internal readonly HashSet<IssueItem> Conflicts = new HashSet<IssueItem>();
+            private readonly Position[] positions;
+
+            private struct Position
             {
-                int end = candidates[a].End, b = a + 1;
-                while (b < candidates.Count && candidates[b].Start < end)
-                    end = Math.Max(end, candidates[b++].End);
-                if (b > a + 1)
-                    for (int i = a; i < b; i++) plan.Conflicts.Add(candidates[i]);
-                a = b;
+                internal int Start, End;
+                internal bool Ignored, Candidate;
             }
-            foreach (var row in rows)
+
+            internal Index(IEnumerable<IssueItem> source)
             {
+                Rows = source.ToArray();
+                positions = new Position[Rows.Length];
+                for (int i = 0; i < Rows.Length; ++i)
+                {
+                    var item = Rows[i];
+                    if (item == null) continue;
+                    positions[i] = new Position { Start = item.Start, End = item.End,
+                        Ignored = item.IsIgnored, Candidate = BlocksOverlap(item) };
+                }
+                Order = Enumerable.Range(0, Rows.Length)
+                    .Where(i => Rows[i] != null && !positions[i].Ignored)
+                    .OrderBy(i => positions[i].Start).ThenBy(i => positions[i].End).ToArray();
+
+                int previous = -1, end = -1;
+                foreach (int i in Order)
+                {
+                    if (!positions[i].Candidate) continue;
+                    if (previous >= 0 && positions[i].Start < end)
+                    {
+                        // Every member of a connected overlap group is unsafe.
+                        Conflicts.Add(Rows[previous]);
+                        Conflicts.Add(Rows[i]);
+                    }
+                    previous = i;
+                    end = Math.Max(end, positions[i].End);
+                }
+            }
+
+            internal bool Matches(IList<IssueItem> source)
+            {
+                if (source.Count != Rows.Length) return false;
+                for (int i = 0; i < Rows.Length; i++)
+                {
+                    var row = Rows[i];
+                    if (!ReferenceEquals(row, source[i])) return false;
+                    if (row == null) continue;
+                    var saved = positions[i];
+                    if (row.Start != saved.Start || row.End != saved.End ||
+                        row.IsIgnored != saved.Ignored || BlocksOverlap(row) != saved.Candidate) return false;
+                }
+                return true;
+            }
+        }
+
+        internal static ReviewPlan Create(IEnumerable<IssueItem> source, string query, ReviewFilter filter, string ruleId = null,
+            ReviewScope scope = null, bool documentOrder = false) =>
+            FromIndex(new Index(source), query, filter, ruleId, scope, documentOrder);
+
+        internal static ReviewPlan FromIndex(Index index, string query, ReviewFilter filter, string ruleId = null,
+            ReviewScope scope = null, bool documentOrder = false)
+        {
+            var plan = new ReviewPlan { Scope = scope, DocumentOrder = documentOrder, RuleId = ruleId,
+                Query = (query ?? "").Trim(), Filter = filter, Conflicts = index.Conflicts };
+            plan.Filtered = plan.Query.Length != 0 || filter != ReviewFilter.All || !string.IsNullOrEmpty(ruleId);
+            bool[] changes = null;
+            int count = documentOrder ? index.Order.Length : index.Rows.Length;
+            for (int n = 0; n < count; n++)
+            {
+                int position = documentOrder ? index.Order[n] : n;
+                var row = index.Rows[position];
+                if (row == null || row.IsIgnored) continue;
+                // Cross-boundary conflicts are found above, before any view filtering.
+                if (scope != null && !scope.Contains(row)) continue;
+                plan.ScopeCount++;
                 if (!row.IsFixed) plan.PendingCount++;
-                if (!plan.Matches(row) || (!string.IsNullOrEmpty(ruleId) && row.RuleId != ruleId)) continue;
+                if ((!string.IsNullOrEmpty(ruleId) && row.RuleId != ruleId) || !plan.Matches(row)) continue;
                 bool conflict = plan.Conflicts.Contains(row);
                 bool eligible = !conflict && IsCandidate(row);
                 plan.AvailableCount++;
@@ -56,16 +138,28 @@ namespace Manuscript_guide.Models
                     filter == ReviewFilter.Automatic && !eligible ||
                     filter == ReviewFilter.Manual && (row.IsFixed || eligible)) continue;
                 plan.Visible.Add(row);
-                if (eligible) plan.Changes.Add(row);
+                if (eligible)
+                {
+                    if (changes == null) changes = new bool[index.Rows.Length];
+                    changes[position] = true;
+                }
                 else if (!row.IsFixed)
                 {
                     plan.ManualCount++;
                     if (conflict) plan.ConflictCount++;
                 }
             }
-            plan.Changes.Sort((a, b) => b.Start.CompareTo(a.Start));
+            if (changes != null)
+                for (int n = index.Order.Length - 1; n >= 0; n--)
+                {
+                    int position = index.Order[n];
+                    if (changes[position]) plan.Changes.Add(index.Rows[position]);
+                }
             return plan;
         }
+
+        private static bool BlocksOverlap(IssueItem i) =>
+            IsCandidate(i) || (i.JournalConflict && !i.IsFixed && i.Start >= 0 && i.End > i.Start);
 
         private static bool IsCandidate(IssueItem i) => !i.IsFixed && i.CanAutoFix && i.Start >= 0 && i.End > i.Start &&
             !string.IsNullOrEmpty(i.OriginalText) && !string.IsNullOrEmpty(i.RecommendFix);
@@ -94,8 +188,11 @@ namespace Manuscript_guide.Models
                 .Append(WebUtility.HtmlEncode(module)).Append(" · ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm"))
                 .Append(" · ").Append(WebUtility.HtmlEncode(state)).Append("</p><p>")
                 .Append(new[] { "全部建议", "可批量修复", "需人工确认", "已修复" }[(int)Filter]);
+            if (Scope != null) html.Append(" · 仅选区（Word 正文位置 ").Append(Scope.Start).Append("–").Append(Scope.End).Append("）");
+            if (DocumentOrder) html.Append(" · 按原文顺序");
             if (!string.IsNullOrEmpty(RuleId)) html.Append(" · 规则 ").Append(WebUtility.HtmlEncode(RuleId));
             if (Query.Length > 0) html.Append(" · 关键词「").Append(WebUtility.HtmlEncode(Query)).Append("」");
+            if (Visible.Any(x => x.Type == "cleanup")) html.Append(" · 空格清理中，· 表示普通空格，⍽ 表示不间断空格");
             html.Append(" · 显示 ").Append(Visible.Count).Append(" 项 · 可批量修复 ").Append(Changes.Count)
                 .Append(" 项 · 人工确认 ").Append(ManualCount).Append(" 项</p>")
                 .Append("<table><thead><tr><th>状态</th><th>规则</th><th>扫描原文</th><th>建议</th><th>说明</th></tr></thead><tbody>");
@@ -105,17 +202,20 @@ namespace Manuscript_guide.Models
                 string status = issue.IsFixed ? "已修复" : selectable.Contains(issue) ? "可修复" :
                     Conflicts.Contains(issue) ? "重叠待核" : "人工确认";
                 html.Append("<tr>");
-                foreach (var value in new[] { status, issue.RuleTitle ?? issue.RuleId, issue.OriginalText })
+                foreach (var value in new[] { status, issue.RuleTitle ?? issue.RuleId, issue.ShowSpacing(issue.OriginalText, Scope == null) })
                     html.Append("<td>").Append(WebUtility.HtmlEncode(value ?? "")).Append("</td>");
                 html.Append("<td>");
-                foreach (var run in SubscriptFormatter.PreviewRuns(issue))
+                bool omitDefinition = Scope != null && issue.Subtype == "DefinitionLag";
+                if (omitDefinition || issue.Type == "consistency" || issue.IsJournalNote) html.Append("请人工核对");
+                else foreach (var run in SubscriptFormatter.PreviewRuns(issue))
                 {
                     string tag = run.Position < 0 ? "sub" : run.Position > 0 ? "sup" : null;
                     if (tag != null) html.Append("<").Append(tag).Append(">");
-                    html.Append(WebUtility.HtmlEncode(run.Text));
+                    html.Append(WebUtility.HtmlEncode(issue.ShowSpacing(run.Text, Scope == null)));
                     if (tag != null) html.Append("</").Append(tag).Append(">");
                 }
-                string note = string.Join("\n", new[] { issue.Desc, issue.AutoFixReason }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                if (issue.JournalItalic.HasValue) html.Append(issue.JournalItalic.Value ? "（斜体）" : "（正体）");
+                string note = omitDefinition ? "缩写首次使用早于全称定义，请在原文核对。" : string.Join("\n", new[] { issue.Desc, issue.AutoFixReason }.Where(x => !string.IsNullOrWhiteSpace(x)));
                 html.Append("</td><td>").Append(WebUtility.HtmlEncode(note)).Append("</td></tr>");
             }
             return html.Append("</tbody></table><p>清单记录扫描时的原文和本次操作状态。请在 Word 中核对当前正文与格式。</p></body></html>").ToString();

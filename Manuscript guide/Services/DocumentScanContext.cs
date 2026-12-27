@@ -13,6 +13,8 @@ namespace Manuscript_guide.Services
         internal static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
         private readonly CancellationToken cancellationToken;
 
+        internal static CancellationToken CurrentToken => currentLocal.Value?.cancellationToken ?? CancellationToken.None;
+
         internal static void CheckCancellation()
         {
             currentLocal.Value?.cancellationToken.ThrowIfCancellationRequested();
@@ -27,6 +29,12 @@ namespace Manuscript_guide.Services
         private const int MaxIssuesPerModule = 2000;
         internal const int MaxIssuesPerScan = 5000;
         private readonly int capacity = MaxIssuesPerScan;
+        private readonly ReviewScope reviewScope;
+        private readonly bool moduleWorker;
+        private string lastModule, lastSubtype;
+        private ScannerRuleStats lastStats;
+        private List<ProtectedTextRange> protectedRanges;
+        internal JournalPrecedence JournalPriority { get; set; }
         private int acceptedIssueCount;
         private int suppressedIssueCount;
 
@@ -44,18 +52,23 @@ namespace Manuscript_guide.Services
             currentLocal.Value = this;
         }
 
-        private DocumentScanContext(Document doc, DocumentSnapshot snapshot, CancellationToken token, int remaining)
+        private DocumentScanContext(Document doc, DocumentSnapshot snapshot, CancellationToken token, int remaining,
+            ReviewScope scope = null, bool moduleWorker = false)
         {
+            this.moduleWorker = moduleWorker;
             cancellationToken = token;
             capacity = remaining;
             token.ThrowIfCancellationRequested();
+            if (scope != null && scope.End > snapshot.FullText.Length)
+                throw new InvalidOperationException("选区已超出文稿范围，请重新选择正文。");
+            reviewScope = scope;
             Document = doc;
             Snapshot = snapshot;
             ContentStart = snapshot.ContentStart;
             RawText = snapshot.FullText;
-            ProtectedRanges = new List<ProtectedTextRange>(snapshot.ProtectedRanges.Ranges);
+            if (!moduleWorker) ProtectedRanges = new List<ProtectedTextRange>(snapshot.ProtectedRanges.Ranges);
             RuleStats = new Dictionary<string, ScannerRuleStats>();
-            
+
             // Snapshot offsets are relative to ContentStart. Only the legacy live
             // context needs paragraph mappings.
             previous = currentLocal.Value;
@@ -66,7 +79,18 @@ namespace Manuscript_guide.Services
         public DocumentSnapshot Snapshot { get; private set; }
         public int ContentStart { get; private set; }
         public string RawText { get; private set; }
-        public List<ProtectedTextRange> ProtectedRanges { get; private set; }
+        // Most scanners query the snapshot's shared immutable interval index.
+        // Only legacy consumers require their own mutable list.
+        public List<ProtectedTextRange> ProtectedRanges
+        {
+            get
+            {
+                if (moduleWorker && protectedRanges == null)
+                    protectedRanges = new List<ProtectedTextRange>(Snapshot.ProtectedRanges.Ranges);
+                return protectedRanges;
+            }
+            private set { protectedRanges = value; }
+        }
         public Dictionary<string, ScannerRuleStats> RuleStats { get; private set; }
         private List<TextSegment> TextSegments { get; set; }
 
@@ -92,7 +116,26 @@ namespace Manuscript_guide.Services
 
         internal static DocumentScanContext BeginBatch(DocumentSnapshot snapshot, CancellationToken token, int used)
         {
-            return new DocumentScanContext(null, snapshot, token, Math.Max(0, MaxIssuesPerScan - used));
+            return BeginScopedBatch(snapshot, token, used, null);
+        }
+
+        internal static DocumentScanContext BeginScopedBatch(DocumentSnapshot snapshot, CancellationToken token,
+            int used, ReviewScope scope) =>
+            new DocumentScanContext(null, snapshot, token, Math.Max(0, MaxIssuesPerScan - used), scope);
+
+        // Each parallel worker receives a different context. Global fairness is
+        // enforced by ScanReduction after the module finishes, never by lock order.
+        internal static DocumentScanContext BeginModule(DocumentSnapshot snapshot, CancellationToken token,
+            int capacity, ReviewScope scope, JournalPrecedence priority) =>
+            new DocumentScanContext(null, snapshot, token, Math.Min(capacity, MaxIssuesPerModule), scope, true)
+            { JournalPriority = priority };
+
+        // The complete snapshot supplies document-wide evidence. Only candidate positions
+        // consume selection budgets. Boundary overlaps must survive for conflict detection.
+        internal static bool IntersectsScope(int start, int end)
+        {
+            var scope = currentLocal.Value?.reviewScope;
+            return scope == null || (end > start && start < scope.End && end > scope.Start);
         }
 
         public static string GetText(Document doc)
@@ -419,7 +462,7 @@ namespace Manuscript_guide.Services
                 yield break;
             }
 
-            var token = currentLocal.Value?.cancellationToken ?? CancellationToken.None;
+            var token = CurrentToken;
             foreach (SnapshotTextSpan span in GetScannableSpans(text))
             {
                 token.ThrowIfCancellationRequested();
@@ -452,8 +495,17 @@ namespace Manuscript_guide.Services
                 return true;
             }
 
-            string ruleId = DiagnosticRuleRegistry.ResolveRuleId(moduleType, subtype);
+            if (context.reviewScope != null && !IntersectsScope(start, end)) return false;
+            string ruleId = context.moduleWorker && context.lastStats != null &&
+                context.lastModule == moduleType && context.lastSubtype == subtype
+                ? context.lastStats.RuleId : DiagnosticRuleRegistry.ResolveRuleId(moduleType, subtype);
             string ruleKey = string.IsNullOrEmpty(ruleId) ? moduleType + "." + subtype : ruleId;
+            // Journal conflicts are neither results nor truncated matches.
+            if (context.JournalPriority?.Conflicts(moduleType, subtype, ruleKey, start, end, recommendFix) == true)
+            {
+                RecordSkip(moduleType, subtype, ScannerSkipReason.RuleFilter);
+                return false;
+            }
             var reservationKey = new IssueReservationKey(
                 moduleType,
                 ruleKey,
@@ -461,37 +513,33 @@ namespace Manuscript_guide.Services
                 end,
                 recommendFix);
 
+            if (context.moduleWorker)
+                return context.Reserve(moduleType, ruleKey, reservationKey, out budgetExceeded);
             lock (context.issueBudgetLock)
+                return context.Reserve(moduleType, ruleKey, reservationKey, out budgetExceeded);
+        }
+
+        private bool Reserve(string moduleType, string ruleKey, IssueReservationKey reservationKey,
+            out bool budgetExceeded)
+        {
+            budgetExceeded = false;
+            int moduleCount = 0;
+            if (!moduleWorker) issueCountsByModule.TryGetValue(moduleType ?? string.Empty, out moduleCount);
+            issueCountsByRule.TryGetValue(ruleKey ?? string.Empty, out int ruleCount);
+            int ruleLimit = ruleKey == "ital.variable_italic" ? 300 :
+                ruleKey == "ital.existing_italics_review" ? 150 : MaxIssuesPerRule;
+            if (acceptedIssueCount >= capacity || moduleCount >= MaxIssuesPerModule || ruleCount >= ruleLimit)
             {
-                context.issueCountsByModule.TryGetValue(moduleType ?? string.Empty, out int moduleCount);
-                context.issueCountsByRule.TryGetValue(ruleKey ?? string.Empty, out int ruleCount);
-                // All snapshot rules report discarded candidates, including the
-                // stricter limits for manual italic review and variable hints.
-                int ruleLimit = ruleKey == "ital.variable_italic" ? 300 :
-                    ruleKey == "ital.existing_italics_review" ? 150 : MaxIssuesPerRule;
-                if (context.acceptedIssueCount >= context.capacity ||
-                    moduleCount >= MaxIssuesPerModule ||
-                    ruleCount >= ruleLimit)
-                {
-                    context.suppressedIssueCount++;
-                    budgetExceeded = true;
-                    return false;
-                }
-
-                // Only accepted candidates are retained in the dedupe set.
-                // This keeps memory O(result budget), even when a malformed
-                // million-character document produces hundreds of thousands
-                // of additional candidates after a rule reaches its cap.
-                if (!context.reservedIssues.Add(reservationKey))
-                {
-                    return false;
-                }
-
-                context.acceptedIssueCount++;
-                context.issueCountsByModule[moduleType ?? string.Empty] = moduleCount + 1;
-                context.issueCountsByRule[ruleKey ?? string.Empty] = ruleCount + 1;
-                return true;
+                suppressedIssueCount++;
+                budgetExceeded = true;
+                return false;
             }
+            // Never retain rejected candidates on dense manuscripts.
+            if (!reservedIssues.Add(reservationKey)) return false;
+            acceptedIssueCount++;
+            if (!moduleWorker) issueCountsByModule[moduleType ?? string.Empty] = moduleCount + 1;
+            issueCountsByRule[ruleKey ?? string.Empty] = ruleCount + 1;
+            return true;
         }
 
         // Some scanners cap retained positions before a frequency decision.
@@ -533,21 +581,29 @@ namespace Manuscript_guide.Services
                 return null;
             }
 
+            if (ctx.moduleWorker && ctx.lastStats != null && ctx.lastModule == moduleType && ctx.lastSubtype == subtype)
+                return ctx.lastStats;
             string ruleId = DiagnosticRuleRegistry.ResolveRuleId(moduleType, subtype);
             string key = string.IsNullOrEmpty(ruleId) ? moduleType + "." + subtype : ruleId;
 
             lock (ctx.statsLock)
             {
-                if (!ctx.RuleStats.ContainsKey(key))
+                if (!ctx.RuleStats.TryGetValue(key, out var stats))
                 {
-                    ctx.RuleStats[key] = new ScannerRuleStats
+                    ctx.RuleStats[key] = stats = new ScannerRuleStats
                     {
                         ModuleType = moduleType,
                         RuleId = ruleId
                     };
                 }
 
-                return ctx.RuleStats[key];
+                if (ctx.moduleWorker)
+                {
+                    ctx.lastModule = moduleType;
+                    ctx.lastSubtype = subtype;
+                    ctx.lastStats = stats;
+                }
+                return stats;
             }
         }
 

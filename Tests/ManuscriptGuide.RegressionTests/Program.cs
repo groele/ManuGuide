@@ -19,9 +19,65 @@ namespace ManuscriptGuide.RegressionTests
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--marker-ownership")
+            {
+                Run("Word mixed fills, manual colors and cross-module ownership", CheckMarkerOwnership);
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--architecture")
+            {
+                RunArchitectureWordTests();
+                RunWordWriteGuardWordTests();
+                RunWordContinuousReviewTests();
+                RunWordJournalTests();
+                RunWordReviewTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--submission")
+            {
+                RunSubmissionTests();
+                if (args.Contains("--word")) RunSubmissionWordTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--scripts")
+            {
+                RunJournalScriptCompilerTests();
+                RunJournalScriptStorageTests();
+                RunJournalScriptIntegrationTests();
+                RunJournalScriptPaneTests();
+                if (args.Contains("--word")) RunJournalScriptWordTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--journal")
+            {
+                RunJournalPaneTests();
+                RunWordJournalTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--custom-word")
+            {
+                RunWordContinuousReviewTests();
+                RunWordJournalTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--manuscript-word")
+            {
+                RunWordSelectionFormattingTests();
+                RunWordSamplerTests();
+                RunWordPaneTests();
+                RunWordCleanupTests();
+                RunWordMarkerPerformanceTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--scope-word")
+            {
+                RunWordScopedReviewTests();
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--review-word")
             {
                 RunWordReviewTests();
+                RunWordScopedReviewTests();
                 return failures == 0 ? 0 : 1;
             }
             if (args.Length > 0 && args[0] == "--backup-word")
@@ -32,6 +88,37 @@ namespace ManuscriptGuide.RegressionTests
                 return failures == 0 ? 0 : 1;
             }
             RunReviewTests();
+            RunJournalScannerTests();
+            RunJournalFileTests();
+            RunJournalRevisionTests();
+            RunPackageAuditTests();
+            RunSubmissionIdentityTests();
+            RunPlatformIntegrationTests();
+            RunJournalScriptCompilerTests();
+            RunJournalScriptStorageTests();
+            RunJournalScriptIntegrationTests();
+            RunJournalScriptPaneTests();
+            RunSubmissionTests();
+            RunJournalSettingsTests();
+            RunScannerSpeedTests();
+            RunContinuousReviewTests();
+            RunJournalPaneTests();
+            RunReviewIndexTests();
+            RunFormattingProbeTests();
+            RunDefinitionScanTests();
+            RunScopedReviewTests();
+            RunSelectionBudgetTests();
+            RunFormattingProfileTests();
+            RunManuscriptPaneTests();
+            RunSettingsRoundTripTests();
+            RunSettingsStoreTests();
+            RunDeterministicScanTests();
+            RunArchitectureTests();
+            RunKeywordSearchTests();
+            RunWordWriteGuardTests();
+            RunSelectionFormattingTests();
+            RunConsistencyTests();
+            RunManuscriptCleanupTests();
             RunCorrectionTests();
             RunScanSafetyTests();
             RunBackupSafetyTests();
@@ -58,6 +145,18 @@ namespace ManuscriptGuide.RegressionTests
             if (args.Any(value => string.Equals(value, "--word", StringComparison.OrdinalIgnoreCase)))
             {
                 RunWordReviewTests();
+                RunWordScopedReviewTests();
+                RunWordSelectionFormattingTests();
+                RunWordSamplerTests();
+                RunWordCleanupTests();
+                RunWordMarkerPerformanceTests();
+                RunWordPaneTests();
+                RunWordContinuousReviewTests();
+                RunWordJournalTests();
+                RunArchitectureWordTests();
+                RunWordWriteGuardWordTests();
+                RunJournalScriptWordTests();
+                RunSubmissionWordTests();
                 RunWordCorrectionTests();
                 RunWordScanSafetyTests();
                 Run("Word sparse and full format indexes agree", TestSparseFormatting);

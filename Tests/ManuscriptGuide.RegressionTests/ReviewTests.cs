@@ -55,7 +55,7 @@ namespace ManuscriptGuide.RegressionTests
                         AssertTrue(ink >= 18, "empty icon " + key);
                     }
                 }
-                AssertTrue(large == 9 && small == 15, "wrong number of images");
+                AssertTrue(large == 9 && small == 18, "wrong number of images");
             });
             Run("Filtered batch excludes hidden rows, manual rows and conflicts", () =>
             {
@@ -181,7 +181,7 @@ namespace ManuscriptGuide.RegressionTests
                 type.GetMethod("RebuildRuleChoices", flags).Invoke(pane, new object[] {false});
                 type.GetMethod("RefreshReview", flags).Invoke(pane, null);
                 ((TextBlock)pane.FindName("txtTitleText")).Text = "角标与改写";
-                ((TextBlock)pane.FindName("txtFooterStatus")).Text = "共发现 3 处建议。点击卡片即可定位。";
+                ((TextBlock)pane.FindName("txtFooterStatus")).Text = "共发现 3 处建议。点击建议可定位原文。";
                 var query = (TextBox)pane.FindName("txtIssueFilter");
                 var state = (ListBox)pane.FindName("cmbIssueState");
                 var fix = (Button)pane.FindName("btnFixAllModule");
@@ -190,14 +190,30 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(fix.IsEnabled && list.Items.Count == 3 && fix.Content.ToString().Contains("(2)"), "initial state");
                 if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1" && Directory.Exists("work"))
                 {
-                    foreach (string panel in new[] { "overview", "keyword", "rules", "active" })
-                    foreach (int width in new[] { 320, 460 })
+                    foreach (string panel in new[] { "overview", "keyword", "rules", "rule-search", "format", "compact", "active" })
+                    foreach (int width in new[] { 280, 320, 376, 460 })
                     {
-                        type.GetMethod("ShowPanel", flags).Invoke(pane, new object[] { panel });
-                        if (panel == "active") ((TextBlock)pane.FindName("txtTitleText")).Text = "角标与改写";
+                        pane.CompactReview = panel == "compact";
+                        list.SelectedIndex = panel == "compact" ? 1 : -1;
+                        type.GetMethod("ShowPanel", flags).Invoke(pane, new object[] { panel == "compact" ? "active" : panel == "rule-search" ? "rules" : panel });
+                        if (panel == "rule-search") ((TextBox)pane.FindName("ruleSearch")).Text = "空格";
+                        if (panel == "format") ((ComboBox)pane.FindName("formatPreset")).SelectedIndex = 2;
+                        if (panel == "active" || panel == "compact") ((TextBlock)pane.FindName("txtTitleText")).Text = "角标与改写";
                         pane.Measure(new Size(width, 780));
                         pane.Arrange(new Rect(0, 0, width, 780));
                         pane.UpdateLayout();
+                        if (panel == "format")
+                        {
+                            AssertTrue(((ComboBox)pane.FindName("formatPreset")).SelectedIndex == 2 &&
+                                pane.ReadFormatOptions().FirstLineChars == 2, "layout lost preset at " + width);
+                            foreach (string name in new[] { "btnSample", "btnFormatPreview", "btnFormatApply", "btnFormatting", "formatPreset", "fmtLatin" })
+                            {
+                                var control = (FrameworkElement)pane.FindName(name);
+                                Point left = control.TranslatePoint(new Point(), pane);
+                                AssertTrue(left.X >= 0 && left.X + control.ActualWidth <= width + 1 && control.ActualWidth > 24,
+                                    "clipped " + name + " at " + width);
+                            }
+                        }
                         var image = new RenderTargetBitmap(width, 780, 96, 96, PixelFormats.Pbgra32);
                         image.Render(pane);
                         var encoder = new PngBitmapEncoder();

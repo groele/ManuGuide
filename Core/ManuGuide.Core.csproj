@@ -1,0 +1,43 @@
+<Project ToolsVersion="17.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildToolsPath)\Microsoft.Common.props" Condition="Exists('$(MSBuildToolsPath)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <OutputType>Library</OutputType>
+    <AssemblyName>ManuGuide.Core</AssemblyName>
+    <RootNamespace>ManuGuide</RootNamespace>
+    <TargetFrameworkVersion>v4.7.2</TargetFrameworkVersion>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <Deterministic>true</Deterministic>
+    <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.IO.Compression" />
+    <Compile Include="ManuscriptAudit.cs" />
+    <Compile Include="..\Manuscript guide\Services\FormattingProfiles.cs"><Link>Shared\FormattingProfiles.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalStandards.cs"><Link>Shared\JournalStandards.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalScriptCompiler.cs"><Link>Shared\JournalScriptCompiler.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalScriptFile.cs"><Link>Shared\JournalScriptFile.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalFile.cs"><Link>Shared\JournalFile.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\ManuscriptProfiles.cs"><Link>Shared\ManuscriptProfiles.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PortableInput.cs"><Link>Shared\PortableInput.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SelectionFormatOptions.cs"><Link>Shared\SelectionFormatOptions.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionAuthorYear.cs"><Link>Shared\SubmissionAuthorYear.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionBlind.cs"><Link>Shared\SubmissionBlind.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionDoi.cs"><Link>Shared\SubmissionDoi.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionLength.cs"><Link>Shared\SubmissionLength.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionPolicy.cs"><Link>Shared\SubmissionPolicy.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionProviders.cs"><Link>Shared\SubmissionProviders.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionReferences.cs"><Link>Shared\SubmissionReferences.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionReport.cs"><Link>Shared\SubmissionReport.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionSections.cs"><Link>Shared\SubmissionSections.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionStructure.cs"><Link>Shared\SubmissionStructure.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageAudit.cs"><Link>Shared\PackageAudit.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReader.cs"><Link>Shared\PackageReader.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReferences.cs"><Link>Shared\PackageReferences.cs</Link></Compile>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

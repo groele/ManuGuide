@@ -21,14 +21,7 @@ namespace Manuscript_guide.Scanners
             @"\b(sin|cos|tan|exp|log|ln|lim|max|min|det)\b(?=\s*[\(\[])",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
-        private static readonly Regex SingleLetterTokenRegex = new Regex(
-            @"(?<![A-Za-z0-9_])([A-Za-z])(?![A-Za-z0-9_])",
-            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
-
-        private static readonly HashSet<string> EnglishSingleWords = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "a", "A", "I"
-        };
+        private static readonly char[] FunctionDelimiters = { '(', '[' };
 
         private static readonly HashSet<char> CandidateVariables = new HashSet<char>
         {
@@ -82,6 +75,11 @@ namespace Manuscript_guide.Scanners
             var context = DocumentScanContext.Current;
             var snapshot = context?.Snapshot;
 
+            DocumentScanContext.CheckCancellation();
+            // Every upright suggestion requires a fully italicized match. The
+            // planning pass still requests the real fonts before this decision.
+            if (snapshot != null && snapshot.Italics.Ranges.Count == 0) return;
+            if (regex == MathFunctionRegex && documentText.IndexOfAny(FunctionDelimiters) < 0) return;
             foreach (Match match in DocumentScanContext.EnumerateMatches(regex, documentText))
             {
                 int index = match.Index;
@@ -182,11 +180,29 @@ namespace Manuscript_guide.Scanners
             }
         }
 
-        private static bool IsVariableCandidate(string text, int index, string token)
+        // The final standalone-token check already rejects letters, digits and
+        // underscores on both sides, including across a scannable-span boundary.
+        // Do the cheap tests first and allocate text only for actual findings.
+        private static IEnumerable<int> VariablePositions(string text)
         {
-            return !EnglishSingleWords.Contains(token) && CandidateVariables.Contains(token[0]) &&
-                !LooksLikeSingleLetterUnit(text, index, token[0]) &&
-                IsStandaloneVariableToken(text, index) && LooksLikeVariableContext(text, index, token[0]);
+            var token = DocumentScanContext.CurrentToken;
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                token.ThrowIfCancellationRequested();
+                int start = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                for (int i = start; i < end; i++)
+                {
+                    if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+                    char c = text[i];
+                    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) ||
+                        c == 'a' || c == 'A' || c == 'I' ||
+                        (i > 0 && char.IsLetterOrDigit(text[i - 1])) ||
+                        (i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]))) continue;
+                    if (CandidateVariables.Contains(c) && IsStandaloneVariableToken(text, i) &&
+                        !LooksLikeSingleLetterUnit(text, i, c) && LooksLikeVariableContext(text, i, c))
+                        yield return i;
+                }
+            }
         }
 
         // The planning pass and the diagnostic pass share the same match boundaries
@@ -202,12 +218,13 @@ namespace Manuscript_guide.Scanners
             if (SettingsManager.IsRuleEnabled("ital", "latin_phrase_upright"))
                 foreach (var m in DocumentScanContext.EnumerateMatches(LatinPhraseRegex, text))
                     if (!plan.AddItalic(m.Index, m.Length)) return;
-            if (SettingsManager.IsRuleEnabled("ital", "math_function_upright"))
+            if (SettingsManager.IsRuleEnabled("ital", "math_function_upright") &&
+                text.IndexOfAny(FunctionDelimiters) >= 0)
                 foreach (var m in DocumentScanContext.EnumerateMatches(MathFunctionRegex, text))
                     if (!plan.AddItalic(m.Index, m.Length)) return;
             if (SettingsManager.IsRuleEnabled("ital", "variable_italic"))
-                foreach (var m in DocumentScanContext.EnumerateMatches(SingleLetterTokenRegex, text))
-                    if (IsVariableCandidate(text, m.Index, m.Value) && !plan.AddItalic(m.Index, m.Length)) return;
+                foreach (int index in VariablePositions(text))
+                    if (!plan.AddItalic(index, 1)) return;
         }
 
         private void AddVariableItalicIssues(Document doc, string documentText, List<IssueItem> issues)
@@ -215,11 +232,9 @@ namespace Manuscript_guide.Scanners
             var context = DocumentScanContext.Current;
             var snapshot = context?.Snapshot;
 
-            foreach (Match match in DocumentScanContext.EnumerateMatches(SingleLetterTokenRegex, documentText))
+            foreach (int tokenIndex in VariablePositions(documentText))
             {
-                string text = match.Groups[1].Value;
-                int tokenIndex = match.Groups[1].Index;
-                if (!IsVariableCandidate(documentText, tokenIndex, text)) continue;
+                string text = documentText[tokenIndex].ToString();
 
                 if (snapshot != null)
                 {

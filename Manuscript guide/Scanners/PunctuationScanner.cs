@@ -69,29 +69,28 @@ namespace Manuscript_guide.Scanners
             // 2. Missing half-width space after comma/semicolon/colon
             if (SettingsManager.IsRuleEnabled(ModuleType, "punctuation_spacing"))
             {
-                foreach (Match match in DocumentScanContext.EnumerateMatches(MissingSpaceRegex, text))
+                var token = DocumentScanContext.CurrentToken;
+                foreach (var span in DocumentScanContext.GetScannableSpans(text))
                 {
-                    if (LooksLikeUrlOrEmailContext(text, match.Index))
+                    token.ThrowIfCancellationRequested();
+                    int first = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                    // The former pattern was exactly [A-Za-z0-9][,;:?!][A-Za-z].
+                    // Probe its rare middle character before either common flank.
+                    for (int i = first + 1; i < end - 1; ++i)
                     {
-                        continue;
-                    }
-
-                    string orig = match.Value;
-                    string replacement = match.Groups[1].Value + match.Groups[2].Value + " " + match.Groups[3].Value;
-
-                    IssueItem issue = IssueMatchFactory.Create(
-                        doc,
-                        text,
-                        ModuleType,
-                        "MissingSpaceAfterPunctuation",
-                        match.Index,
-                        match.Length,
-                        orig,
-                        replacement,
-                        $"半角标点“{match.Groups[2].Value}”后缺失英文空格。");
-                    if (issue != null)
-                    {
-                        issues.Add(issue);
+                        if ((i & 1023) < 3) token.ThrowIfCancellationRequested();
+                        char mark = text[i];
+                        if (mark != ',' && mark != ';' && mark != ':' && mark != '?' && mark != '!') continue;
+                        char left = text[i - 1];
+                        if ((!AsciiLetter(left) && (uint)(left - '0') > 9) || !AsciiLetter(text[i + 1])) continue;
+                        int index = i - 1;
+                        i += 2; // NextMatch consumes all three characters, even on a URL skip.
+                        if (LooksLikeUrlOrEmailContext(text, index)) continue;
+                        string original = text.Substring(index, 3);
+                        var issue = IssueMatchFactory.Create(doc, text, ModuleType,
+                            "MissingSpaceAfterPunctuation", index, 3, original, original.Insert(2, " "),
+                            $"半角标点“{mark}”后缺失英文空格。");
+                        if (issue != null) issues.Add(issue);
                     }
                 }
             }
@@ -324,9 +323,7 @@ namespace Manuscript_guide.Scanners
             new FullWidthRule("(", "全角括号", "在英文手稿中误用了中文全角左括号“（”");
         private static readonly FullWidthRule FullWidthCloseParenRule =
             new FullWidthRule(")", "全角括号", "在英文手稿中误用了中文全角右括号“）”");
-        private static readonly Regex MissingSpaceRegex = new Regex(
-            @"([a-zA-Z0-9])([,;:?!])([a-zA-Z])",
-            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static bool AsciiLetter(char value) => (uint)((value | 32) - 'a') < 26;
         private static readonly Regex UrlOrEmailContextRegex = new Regex(
             @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|@\w|[\w.-]+\.[A-Za-z]{2,})",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);

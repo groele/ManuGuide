@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using Manuscript_guide.Scanners;
+
+namespace Manuscript_guide.Services
+{
+    // Preview only detached copies. The settings snapshot is untouched until explicit acceptance.
+    internal sealed class JournalRevision
+    {
+        internal JournalStandard Candidate { get; }
+        internal string Summary { get; }
+        internal string Details { get; }
+        internal int Added { get; private set; }
+        internal int Changed { get; private set; }
+        internal int Removed { get; private set; }
+        internal int Conflicts { get; }
+        private readonly List<string> lines = new List<string>();
+
+        internal JournalRevision(PluginSettings settings, JournalStandard current, JournalStandard source)
+        {
+            if (settings.JournalStandards.Count >= 100)
+                throw new InvalidOperationException("已达到 100 个期刊的上限，无法再添加副本。");
+            var detached = new PluginSettings { JournalStandards = new List<JournalStandard>(settings.JournalStandards) };
+            Candidate = JournalStandards.ImportCopy(detached, source);
+            var before = current ?? new JournalStandard();
+            var prior = before.ForScan().Rules;
+            var next = Candidate.ForScan().Rules;
+            var policy = Candidate.PolicyForSubmission().Entries;
+            // Ask the scanner to identify potential conflicts even though write permission
+            // has been cleared. This is a hypothetical preview on fresh, isolated rule objects.
+            var hypothetical = next.Select(rule =>
+            {
+                var copy = rule.Copy();
+                copy.AllowFix = copy.Italic.HasValue || copy.Replacement.Length > 0;
+                return copy;
+            }).ToList();
+            var blocked = JournalScanner.PreviewConflicts(hypothetical);
+            var conflicts = hypothetical.Where(r => blocked(r.Id)).ToList();
+            Conflicts = conflicts.Count;
+            if (Conflicts > 0)
+            {
+                lines.Add("可能冲突的规则 · 请核对同一原词的目标、正斜体或循环替换");
+                lines.AddRange(conflicts.Select(r => "• " + RuleDescription(r)));
+                lines.Add("");
+            }
+            CompareRules(prior, next);
+            CompareNamed("版式", FormatRows(before), FormatRows(Candidate));
+            CompareNamed("投稿要求", PolicyRows(before), PolicyRows(Candidate));
+            if (before.ScriptEnabled != Candidate.ScriptEnabled || before.RuleScript != Candidate.RuleScript ||
+                before.ScriptAllowFix != Candidate.ScriptAllowFix)
+            {
+                AddChange("脚本", ScriptState(before), ScriptState(Candidate));
+                if (before.RuleScript != Candidate.RuleScript) lines.Add("脚本源文有变化，可在脚本页逐行核对。");
+            }
+            if (lines.Count == 0) lines.Add("规则、版式、脚本与投稿要求均无差异。");
+            Details = string.Join(Environment.NewLine, lines);
+            Summary = $"手工 {Candidate.Rules.Count} 条 · 脚本生成 {next.Count - Candidate.Rules.Count} 条 · " +
+                $"版式 {Candidate.Formats.Count} 套 · 投稿要求 {policy.Count} 项\n" +
+                $"新增 {Added} · 修改 {Changed} · 仅原方案有 {Removed} · 可能冲突 {Conflicts} 条";
+        }
+
+        private static string ScriptState(JournalStandard value) => value.RuleScript.Length == 0 ? null :
+            (value.ScriptEnabled ? value.ScriptAllowFix ? "启用，允许修复" : "启用，仅提示" : "已停用的草稿") +
+            $" · {value.RuleScript.Length} 字符";
+
+        private static string RuleDescription(JournalRule r) =>
+            (r.ScriptLine > 0 ? "脚本" : "手工") + " · " + r.Category + " · “" + r.Source + "”" +
+            (r.Replacement.Length == 0 ? " 保留原文" : " → “" + r.Replacement + "”") +
+            (r.Italic.HasValue ? r.Italic.Value ? " · 斜体" : " · 正体" : "") +
+            (r.MatchCase ? " · 区分大小写" : " · 忽略大小写") + (r.WholeWord ? " · 整词" : " · 部分") +
+            (r.Enabled ? "" : " · 停用") + (r.AllowFix ? " · 已授权" : "") +
+            (r.Note.Length == 0 ? "" : " · " + r.Note);
+
+        private void AddChange(string name, string old, string next)
+        {
+            if (old == null) { Added++; lines.Add("＋ 新增" + name + "　" + next); }
+            else if (next == null) { Removed++; lines.Add("－ 仅原方案有" + name + "　" + old); }
+            else { Changed++; lines.Add("● 修改" + name + "　" + old + "\n    → " + next); }
+        }
+
+        private void CompareRules(List<JournalRule> old, List<JournalRule> next)
+        {
+            // IDs are regenerated on import. Match a multiset rather than overwriting
+            // repeated source phrases, and pair exact matches before displaying changes.
+            var left = old.ToList();
+            var right = new List<JournalRule>();
+            foreach (var row in next)
+            {
+                int i = left.FindIndex(r => r.Source == row.Source && r.Category == row.Category &&
+                    r.Replacement == row.Replacement && r.Note == row.Note && r.Enabled == row.Enabled &&
+                    r.MatchCase == row.MatchCase && r.WholeWord == row.WholeWord && r.Italic == row.Italic &&
+                    r.AllowFix == row.AllowFix && (r.ScriptLine > 0) == (row.ScriptLine > 0));
+                if (i >= 0) left.RemoveAt(i);
+                else right.Add(row);
+            }
+            foreach (var row in right)
+            {
+                int i = left.FindIndex(r => r.Source == row.Source && (r.ScriptLine > 0) == (row.ScriptLine > 0));
+                AddChange("规则", i >= 0 ? RuleDescription(left[i]) : null, RuleDescription(row));
+                if (i >= 0) left.RemoveAt(i);
+            }
+            foreach (var row in left) AddChange("规则", RuleDescription(row), null);
+            if (left.Count == 0 && right.Count == 0 &&
+                !old.Select(RuleDescription).SequenceEqual(next.Select(RuleDescription)))
+                AddChange("规则顺序", "原顺序", "排列已调整");
+        }
+
+        private static Dictionary<string, string> PolicyRows(JournalStandard value) =>
+            value.PolicyForSubmission().Entries.ToDictionary(e => e.Key, e => e.Label + " · " + e.Statement);
+
+        private static readonly Dictionary<string, string> Labels = new Dictionary<string, string>
+        {
+            ["LatinFont"] = "西文字体", ["EastAsianFont"] = "中文字体", ["FontSize"] = "字号",
+            ["LineSpacing"] = "行距", ["SpaceBefore"] = "段前", ["SpaceAfter"] = "段后",
+            ["FirstLineChars"] = "首行缩进", ["Alignment"] = "对齐", ["KeepWithNext"] = "与下段同页",
+            ["KeepTogether"] = "段中不分页", ["WidowControl"] = "孤行控制"
+        };
+
+        private static Dictionary<string, string> FormatRows(JournalStandard value)
+        {
+            string Describe(KeyValuePair<string, object> item)
+            {
+                string text = item.Value is bool b ? b ? "开" : "关" :
+                    item.Key == "Alignment" && item.Value is int n && n >= 0 && n < 4
+                    ? new[] { "左", "居中", "右", "两端" }[n] :
+                    Convert.ToString(item.Value, CultureInfo.InvariantCulture);
+                return (Labels.TryGetValue(item.Key, out string caption) ? caption : item.Key) + " " + text;
+            }
+            return value.Formats.ToDictionary(f => f.Key, f => f.Key + " · " +
+                string.Join("、", f.Value.OrderBy(k => k.Key, StringComparer.Ordinal).Select(Describe)),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        private void CompareNamed(string group, Dictionary<string, string> old, Dictionary<string, string> next)
+        {
+            foreach (string key in old.Keys.Union(next.Keys, old.Comparer))
+            {
+                old.TryGetValue(key, out var a);
+                next.TryGetValue(key, out var b);
+                if (a != b) AddChange(group, a, b);
+            }
+        }
+    }
+
+    // Snapshots are portable journal files, never a second settings database.
+    // The original journal ID partitions history, even after a rename.
+    internal sealed class JournalRevisionHistory
+    {
+        private const string Stamp = "yyyyMMdd-HHmmss-fff";
+        private readonly string id;
+        internal string Folder { get; }
+
+        internal sealed class Record
+        {
+            internal string FileName { get; }
+            private readonly DateTime saved;
+            internal Record(string fileName, DateTime utc)
+            {
+                FileName = fileName;
+                saved = DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
+            }
+            public override string ToString() => saved.ToString("yyyy-MM-dd  HH:mm:ss.fff", CultureInfo.InvariantCulture);
+        }
+
+        internal JournalRevisionHistory(string journalId, string root = null)
+        {
+            if (!Guid.TryParseExact(journalId, "N", out var key) || key == Guid.Empty || journalId.Length != 32)
+                throw new InvalidDataException("期刊编号无效。");
+            id = key.ToString("N");
+            if (root == null)
+            {
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (string.IsNullOrWhiteSpace(local)) throw new IOException("无法获取本机应用数据目录。");
+                root = Path.Combine(local, "ManuscriptGuide", "JournalVersions");
+            }
+            Folder = Path.Combine(root, id);
+        }
+
+        internal List<Record> List()
+        {
+            var result = new List<Record>();
+            if (!Directory.Exists(Folder)) return result;
+            foreach (string path in Directory.EnumerateFiles(Folder, "*.json"))
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                if (name.Length != Stamp.Length + 33 || name[Stamp.Length] != '-' ||
+                    !Guid.TryParseExact(name.Substring(Stamp.Length + 1), "N", out _) ||
+                    !DateTime.TryParseExact(name.Substring(0, Stamp.Length), Stamp, CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out DateTime time)) continue;
+                result.Add(new Record(Path.GetFileName(path), time));
+            }
+            return result.OrderByDescending(item => item.FileName, StringComparer.Ordinal).ToList();
+        }
+
+        internal string Save(JournalStandard journal)
+        {
+            Check(journal);
+            var snapshot = journal.Copy();
+            snapshot.ClearRepairPermissions();
+            string name = DateTime.UtcNow.ToString(Stamp, CultureInfo.InvariantCulture) + "-" +
+                Guid.NewGuid().ToString("N") + ".json";
+            JournalFile.Write(Path.Combine(Folder, name), snapshot);
+            return name;
+        }
+
+        internal JournalStandard Read(Record record)
+        {
+            if (record == null || Path.GetFileName(record.FileName) != record.FileName)
+                throw new InvalidDataException("请选择一个本机版本。");
+            var result = JournalFile.Read(Path.Combine(Folder, record.FileName));
+            Check(result);
+            result.ClearRepairPermissions();
+            return result;
+        }
+
+        private void Check(JournalStandard value)
+        {
+            if (!string.Equals(value?.Id, id, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("版本与期刊编号不符，未改动当前方案。");
+        }
+    }
+}

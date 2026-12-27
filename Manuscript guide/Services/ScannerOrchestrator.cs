@@ -12,12 +12,21 @@ namespace Manuscript_guide.Services
 {
     public static class ScannerOrchestrator
     {
-        public static async Task<ScanResult> ScanAsync(
+        public static Task<ScanResult> ScanAsync(
             Document doc,
             string moduleType,
             IProgress<int> progress,
             IProgress<IReadOnlyList<IssueItem>> issueProgress,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken) =>
+            ScanScopedAsync(doc, moduleType, progress, issueProgress, cancellationToken, null);
+
+        internal static async Task<ScanResult> ScanScopedAsync(
+            Document doc,
+            string moduleType,
+            IProgress<int> progress,
+            IProgress<IReadOnlyList<IssueItem>> issueProgress,
+            CancellationToken cancellationToken,
+            ReviewScope scope)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var clock = Stopwatch.StartNew();
@@ -37,7 +46,7 @@ namespace Manuscript_guide.Services
                 bool reuse = DocumentStateManager.TryGetReusableSnapshot(
                     doc, required, hash, out DocumentSnapshot snapshot, module, allowStructureOnly: true);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (reuse && (snapshot.Features & required) == required && DocumentStateManager.TryGetCachedIssues(
+                if (scope == null && reuse && (snapshot.Features & required) == required && DocumentStateManager.TryGetCachedIssues(
                     doc, module, snapshot, hash, out List<IssueItem> cached))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -71,7 +80,11 @@ namespace Manuscript_guide.Services
                 // Publish text diagnostics while the owning STA is still reading fonts.
                 // Await both branches even when cancelled, so no worker outlives its scan.
                 progress?.Report(32);
-                var early = ScanBatchAsync(snapshot, ready, 0, issueProgress, cancellationToken);
+                var priority = JournalPrecedence.Create(snapshot, settings, cancellationToken);
+                var modules = new List<ISpecializedScanner>(ready);
+                modules.AddRange(deferred);
+                var reduction = new ScanReduction(modules, 0, issueProgress, cancellationToken);
+                var early = reduction.RunAsync(snapshot, ready, scope, priority, deferred.Count == 0);
                 TimeSpan formattingTime = TimeSpan.Zero;
                 if (deferred.Count > 0)
                 {
@@ -87,20 +100,16 @@ namespace Manuscript_guide.Services
                     await Task.WhenAll(early, formatting);
                     snapshot = await formatting;
                 }
-                var first = await early;
+                else await early;
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(87);
-                var last = await ScanBatchAsync(snapshot, deferred, first.Issues.Count,
-                    issueProgress, cancellationToken);
+                if (deferred.Count > 0)
+                    await reduction.RunAsync(snapshot, deferred, scope, priority, true);
                 cancellationToken.ThrowIfCancellationRequested();
-                var issues = first.Issues;
-                issues.AddRange(last.Issues);
-                ReduceIssues(issues);
-                var failures = first.Failed;
-                failures.AddRange(last.Failed);
-                failures.Sort(StringComparer.Ordinal);
+                var issues = reduction.Issues;
+                var failures = reduction.Failed;
                 var warnings = new List<string>(snapshot.Warnings);
-                int suppressed = first.Suppressed + last.Suppressed;
+                int suppressed = reduction.Suppressed;
                 progress?.Report(95);
                 cancellationToken.ThrowIfCancellationRequested();
                 bool current = DocumentStateManager.IsSnapshotCurrent(doc, snapshot, out string reason);
@@ -120,7 +129,7 @@ namespace Manuscript_guide.Services
                 bool complete = current && snapshot.IsComplete && failures.Count == 0;
                 if (complete && (!reuse || deferred.Count > 0))
                     DocumentStateManager.StoreSnapshot(doc, snapshot, hash, epoch);
-                if (complete && suppressed == 0)
+                if (scope == null && complete && suppressed == 0)
                     DocumentStateManager.StoreIssues(doc, module, snapshot, hash, issues);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (complete && !ReferenceEquals(epoch, DocumentStateManager.GetScanEpoch(doc)))
@@ -136,7 +145,7 @@ namespace Manuscript_guide.Services
                     WasTruncated = suppressed > 0, SuppressedIssueCount = suppressed,
                     StructureDuration = structureTime, FormattingDuration = formattingTime,
                     SnapshotDuration = structureTime + formattingTime,
-                    ScanDuration = first.Duration + last.Duration, TotalDuration = clock.Elapsed
+                    ScanDuration = reduction.Duration, TotalDuration = clock.Elapsed
                 };
             }
         }
@@ -159,73 +168,19 @@ namespace Manuscript_guide.Services
             }
         }
 
-        private sealed class Batch
-        {
-            public readonly List<IssueItem> Issues = new List<IssueItem>();
-            public readonly List<string> Failed = new List<string>();
-            public TimeSpan Duration;
-            public int Suppressed;
-        }
-
-        // No Word objects enter this method. Each batch owns its context and
-        // receives the remaining global issue budget from the previous batch.
-        private static Task<Batch> ScanBatchAsync(DocumentSnapshot snapshot,
+        // The legacy entry points exercise the same reduction as live scans.
+        private static Task<ScanReduction> ScanBatchAsync(DocumentSnapshot snapshot,
             List<ISpecializedScanner> scanners, int used, IProgress<IReadOnlyList<IssueItem>> progress,
-            CancellationToken token)
-        {
-            if (scanners.Count == 0) return Task.FromResult(new Batch());
-            return Task.Run(() =>
-            {
-                var batch = new Batch();
-                var watch = Stopwatch.StartNew();
-                using (var context = DocumentScanContext.BeginBatch(snapshot, token, used))
-                {
-                    var options = new ParallelOptions
-                    {
-                        CancellationToken = token,
-                        MaxDegreeOfParallelism = Math.Max(1, Math.Min(3, Environment.ProcessorCount - 1))
-                    };
-                    Parallel.ForEach(scanners, options, scanner =>
-                    {
-                        try
-                        {
-                            token.ThrowIfCancellationRequested();
-                            var items = IssueMetadataService.EnrichAll(scanner.Scan(null));
-                            token.ThrowIfCancellationRequested();
-                            if (items.Count == 0) return;
-                            lock (batch) batch.Issues.AddRange(items);
-                            progress?.Report(items);
-                        }
-                        catch (OperationCanceledException) { throw; }
-                        catch (Exception ex)
-                        {
-                            lock (batch) batch.Failed.Add(scanner.ModuleType);
-                            Debug.WriteLine($"Scanner {scanner.ModuleType}: {ex.Message}");
-                        }
-                    });
-                    batch.Suppressed = context.SuppressedIssueCount;
-                }
-                batch.Duration = watch.Elapsed;
-                return batch;
-            }, token);
-        }
+            CancellationToken token) => ScanScopedBatchAsync(snapshot, scanners, used, progress, token, null);
 
-        private static List<IssueItem> ReduceIssues(List<IssueItem> issues)
+        private static async Task<ScanReduction> ScanScopedBatchAsync(DocumentSnapshot snapshot,
+            List<ISpecializedScanner> scanners, int used, IProgress<IReadOnlyList<IssueItem>> progress,
+            CancellationToken token, ReviewScope scope)
         {
-            issues.Sort((left, right) =>
-            {
-                int comparison = left.Start.CompareTo(right.Start);
-                if (comparison != 0) return comparison;
-                comparison = left.End.CompareTo(right.End);
-                if (comparison != 0) return comparison;
-                comparison = string.Compare(left.Type, right.Type, StringComparison.Ordinal);
-                if (comparison != 0) return comparison;
-                return string.Compare(left.RuleId, right.RuleId, StringComparison.Ordinal);
-            });
-
-            // Duplicates are rejected by DocumentScanContext before IssueItem
-            // allocation, so the bounded list only needs a stable display sort.
-            return issues;
+            var result = new ScanReduction(scanners, used, progress, token);
+            var priority = JournalPrecedence.Create(snapshot, SettingsManager.Current, token);
+            await result.RunAsync(snapshot, scanners, scope, priority, true).ConfigureAwait(false);
+            return result;
         }
     }
 }

@@ -9,6 +9,30 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunCorrectionTests()
         {
+            Run("Text replacements preserve short runs, bound fragmentation and probe only long spans", () =>
+            {
+                bool Unexpected(int offset, int count) => throw new Exception("Unnecessary COM formatting probe");
+                var shortParts = CorrectionTracker.PlanEqualLengthChanges("afm-xy", "AFM-XY", Unexpected);
+                AssertEqual(5, shortParts.Count, "short token boundaries");
+                for (int i = 0; i < shortParts.Count; ++i)
+                    AssertTrue(shortParts[i].Item1 == (i < 3 ? i : i + 1) && shortParts[i].Item2 == 1,
+                        "overwrote an unchanged character or combined two styles");
+                int calls = 0;
+                var split = CorrectionTracker.PlanEqualLengthChanges("abcdefghij", "ABCDEFGHIJ", (offset, length) =>
+                {
+                    calls++;
+                    return offset == 0;
+                });
+                AssertTrue(calls == 3 && split.Count == 6 && split[5].Item1 == 5 && split[5].Item2 == 5,
+                    "uniform half should remain one edit");
+                var uniform = CorrectionTracker.PlanEqualLengthChanges(new string('a', 128), new string('A', 128),
+                    (offset, length) => false);
+                AssertTrue(uniform.Count == 1 && uniform[0].Item2 == 128, "uniform bulk replacement split");
+                bool refused = false;
+                try { CorrectionTracker.PlanEqualLengthChanges(new string('a', 33), new string('A', 33), (i, n) => true); }
+                catch (InvalidOperationException) { refused = true; }
+                AssertTrue(refused, "too many mixed changes allowed");
+            });
             Run("Mixed Unicode formula normalization", () =>
             {
                 AssertEqual("SO42-", SubscriptFormatter.ConvertToAsciiText("SO₄²⁻", "unit"), "sulfate charge");
@@ -51,6 +75,33 @@ namespace ManuscriptGuide.RegressionTests
                         doc.Bookmarks.Add(name, doc.Range(0, 5));
                         AssertTrue(tracker.ExecuteUndo(doc, id, "data", true), "retry after conflict");
                         AssertEqual("300K tail\r", doc.Content.Text, "undo changed neighboring text");
+
+                        doc.Content.Text = "afmprobe tail";
+                        doc.Content.Font.Bold = 0;
+                        doc.Content.Font.Italic = 0;
+                        doc.Content.Font.Subscript = 0;
+                        doc.Range(1, 2).Font.Italic = 1;
+                        doc.Range(2, 3).Font.Bold = 1;
+                        doc.Range(5, 6).Font.Subscript = 1;
+                        void VerifyStyles()
+                        {
+                            AssertTrue(doc.Range(0, 1).Font.Italic == 0 && doc.Range(1, 2).Font.Italic != 0 &&
+                                doc.Range(2, 8).Font.Italic == 0 && doc.Range(2, 3).Font.Bold != 0 &&
+                                doc.Range(3, 8).Font.Bold == 0 && doc.Range(5, 6).Font.Subscript != 0 &&
+                                doc.Range(6, 8).Font.Subscript == 0, "mixed text replacement lost native styles");
+                        }
+                        string term = Guid.NewGuid().ToString("N");
+                        AssertTrue(tracker.CreateBookmark(doc, term, doc.Range(0, 8), "custom", true) != null,
+                            "mixed term bookmark");
+                        AssertTrue(!tracker.ExecuteTextCorrection(doc, term, "custom", "NEW") &&
+                            doc.Content.Text == "afmprobe tail\r" && !tracker.CanUndo(doc, term), "unsafe style collapse");
+                        VerifyStyles();
+                        AssertTrue(tracker.ExecuteTextCorrection(doc, term, "custom", "AFMPROBE") &&
+                            doc.Content.Text == "AFMPROBE tail\r", "full term conversion");
+                        VerifyStyles();
+                        AssertTrue(tracker.ExecuteUndo(doc, term, "custom") && doc.Content.Text == "afmprobe tail\r",
+                            "mixed term undo");
+                        VerifyStyles();
 
                         doc.Content.Text = "SO₄²⁻ MoSₓ V_{th} Al12O3";
                         doc.Content.Font.Subscript = 0;

@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using Manuscript_guide.Scanners;
 using Manuscript_guide.Models;
 
 namespace Manuscript_guide.Services
@@ -12,9 +14,15 @@ namespace Manuscript_guide.Services
                 return new List<IssueItem>();
             }
 
+            Action<IssueItem> reviewJournal = null;
             foreach (IssueItem issue in issues)
             {
-                Enrich(issue);
+                if (issue?.Type == "custom")
+                {
+                    if (reviewJournal == null) reviewJournal = JournalScanner.Reviewer();
+                    reviewJournal(issue);
+                }
+                else Enrich(issue);
             }
 
             return issues;
@@ -25,6 +33,12 @@ namespace Manuscript_guide.Services
             if (issue == null)
             {
                 return null;
+            }
+
+            if (issue.Type == "custom")
+            {
+                JournalScanner.Reviewer()(issue);
+                return issue;
             }
 
             if (string.IsNullOrEmpty(issue.RuleId))

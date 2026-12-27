@@ -183,10 +183,10 @@
   </ItemGroup>
   <!--
     This section defines the user source files that are part of the project.
-     
+
     A "Compile" element specifies a source file to compile.
     An "EmbeddedResource" element specifies an .resx file for embedded resources.
-    A "None" element specifies a file that is not to be passed to the compiler (for instance, 
+    A "None" element specifies a file that is not to be passed to the compiler (for instance,
     a text file or XML file).
     The "AppDesigner" element specifies the directory where the application properties files
     can be found.
@@ -216,9 +216,7 @@
       <AutoGen>True</AutoGen>
       <DependentUpon>Settings.settings</DependentUpon>
     </Compile>
-    <Compile Include="Ribbon1.cs">
-      <SubType>Component</SubType>
-    </Compile>
+    <Compile Include="Ribbon1.cs" />
     <Compile Include="Ribbon1.Designer.cs">
       <DependentUpon>Ribbon1.cs</DependentUpon>
     </Compile>
@@ -232,7 +230,66 @@
     <Compile Include="Models\MutationPlan.cs" />
     <Compile Include="Models\ReviewPlan.cs" />
     <Compile Include="UI\SuggestionPreview.cs" />
+    <Compile Include="UI\TaskPaneCleanup.cs" />
+    <Compile Include="UI\TaskPaneSettings.cs" />
+    <Compile Include="UI\TaskPaneScan.cs" />
+    <Compile Include="UI\TaskPaneCorrections.cs" />
+    <Compile Include="UI\TaskPaneBatch.cs" />
+    <Compile Include="UI\TaskPaneResults.cs" />
+    <Compile Include="UI\TaskPaneKeywords.cs" />
+    <Compile Include="UI\TaskPaneOperations.cs" />
     <Compile Include="UI\TaskPaneCommands.cs" />
+    <Compile Include="Services\OperationCoordinator.cs" />
+    <Compile Include="Services\KeywordSearch.cs" />
+    <Compile Include="Services\HostCleanup.cs" />
+    <Compile Include="Services\SettingsStore.cs" />
+    <Compile Include="Services\WordWriteGuard.cs" />
+    <Compile Include="Services\LiveTargetProtection.cs" />
+    <Compile Include="Services\ScanReduction.cs" />
+    <Compile Include="Models\ScanPreview.cs" />
+    <Compile Include="UI\TaskPaneFormatting.cs" />
+    <Compile Include="Services\FormattingProfiles.cs" />
+    <Compile Include="Services\JournalStandards.cs" />
+    <Compile Include="Services\JournalFile.cs" />
+    <Compile Include="Services\SubmissionBlind.cs" />
+    <Compile Include="Services\JournalSettings.cs" />
+    <Compile Include="Services\SelectionFormatOptions.cs" />
+    <Compile Include="Services\PortableInput.cs" />
+    <Compile Include="Services\JournalExport.cs" />
+    <Compile Include="Services\JournalRevision.cs" />
+    <Compile Include="Services\PackageAudit.cs" />
+    <Compile Include="Services\PackageReader.cs" />
+    <Compile Include="Services\PackageReferences.cs" />
+    <Compile Include="UI\JournalRevisionDialog.cs" />
+    <Compile Include="UI\PackageAuditDialog.cs" />
+    <Compile Include="Services\SubmissionDoi.cs" />
+    <Compile Include="Services\SubmissionPolicy.cs" />
+    <Compile Include="Services\ManuscriptProfiles.cs" />
+    <Compile Include="Services\SubmissionAuthorYear.cs" />
+    <Compile Include="Services\SubmissionSections.cs" />
+    <Compile Include="Services\SubmissionLength.cs" />
+    <Compile Include="Services\SubmissionProviders.cs" />
+    <Compile Include="UI\ManuscriptProfileForm.cs" />
+    <Compile Include="UI\TaskPanePolicy.cs" />
+    <Compile Include="Services\SubmissionHost.cs" />
+    <Compile Include="Services\SubmissionReferences.cs" />
+    <Compile Include="Services\SubmissionStructure.cs" />
+    <Compile Include="Services\SubmissionReport.cs" />
+    <Compile Include="UI\TaskPaneSubmission.cs" />
+    <Compile Include="UI\TaskPaneSubmissionQueue.cs" />
+    <Compile Include="Services\JournalScriptCompiler.cs" />
+    <Compile Include="Services\JournalScriptFile.cs" />
+    <Compile Include="Services\JournalPrecedence.cs" />
+    <Compile Include="Scanners\JournalScanner.cs" />
+    <Compile Include="UI\TaskPaneScope.cs" />
+    <Compile Include="UI\TaskPaneAppearance.cs" />
+    <Compile Include="UI\TaskPaneJournal.cs" />
+    <Compile Include="UI\TaskPaneScripts.cs" />
+    <Compile Include="UI\TaskPaneReview.cs" />
+    <Compile Include="Services\SelectionFormatting.cs" />
+    <Compile Include="Services\SelectionFormatSampler.cs" />
+    <Compile Include="Scanners\ManuscriptCleanupScanner.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.cs" />
     <Compile Include="UI\RibbonIcons.cs" />
     <Compile Include="Services\EventBus.cs" />
     <Compile Include="Services\DiagnosticModuleRegistry.cs" />
@@ -286,7 +343,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>1.3.2.0</ApplicationVersion>
+    <ApplicationVersion>3.0.0.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

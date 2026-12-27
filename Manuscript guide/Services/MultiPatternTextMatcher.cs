@@ -12,9 +12,9 @@ namespace Manuscript_guide.Services
     }
 
     /// <summary>
-    /// A compact Aho-Corasick matcher shared by keyword search and legacy
-    /// marker cleanup. Construction is O(total pattern length), while matching
-    /// is O(text length + emitted matches) and never rescans the text per term.
+    /// Aho-Corasick matcher for journal rules, keyword search and marker cleanup.
+    /// One immutable trie per search. Suffix hits share terminal nodes, so nested
+    /// terms do not replicate output lists across the automaton.
     /// </summary>
     public sealed class MultiPatternTextMatcher
     {
@@ -28,145 +28,112 @@ namespace Manuscript_guide.Services
         }
 
         public static MultiPatternTextMatcher Build(IEnumerable<string> terms, bool caseSensitive = true)
+            => Build(terms, caseSensitive, CancellationToken.None);
+
+        internal static MultiPatternTextMatcher Build(IEnumerable<string> terms, bool caseSensitive, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var root = new Node();
-            var seen = new HashSet<string>(caseSensitive
-                ? StringComparer.Ordinal
-                : StringComparer.OrdinalIgnoreCase);
-
-            if (terms != null)
+            var seen = new HashSet<string>(caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+            foreach (string value in terms ?? Array.Empty<string>())
             {
-                foreach (string rawTerm in terms)
-                {
-                    string term = (rawTerm ?? string.Empty).Trim();
-                    if (term.Length == 0 || !seen.Add(term))
-                    {
-                        continue;
-                    }
-
-                    Node node = root;
-                    foreach (char rawCharacter in term)
-                    {
-                        char character = Normalize(rawCharacter, caseSensitive);
-                        if (!node.Next.TryGetValue(character, out Node next))
-                        {
-                            next = new Node();
-                            node.Next[character] = next;
-                        }
-                        node = next;
-                    }
-
-                    node.Outputs.Add(new Output { Term = term, Length = term.Length });
-                }
+                token.ThrowIfCancellationRequested();
+                string term = value?.Trim();
+                if (string.IsNullOrEmpty(term) || !seen.Add(term)) continue;
+                Node node = root;
+                foreach (char ch in term) node = node.GetOrAdd(Normalize(ch, caseSensitive));
+                if (node.Terms == null) node.Terms = new List<string>(1);
+                node.Terms.Add(term);
             }
 
             var queue = new Queue<Node>();
-            foreach (Node child in root.Next.Values)
+            queue.Enqueue(root);
+            int visited = 0;
+            while (queue.Count != 0)
             {
-                child.Fail = root;
+                if ((visited++ & 1023) == 0) token.ThrowIfCancellationRequested();
+                var parent = queue.Dequeue();
+                if (parent.First == null) continue;
+                Connect(parent, parent.FirstKey, parent.First);
+                if (parent.Others != null)
+                    foreach (var edge in parent.Others) Connect(parent, edge.Key, edge.Value);
+            }
+            return new MultiPatternTextMatcher(root, caseSensitive);
+
+            void Connect(Node parent, char key, Node child)
+            {
+                Node suffix = parent.Fail;
+                while (suffix != null)
+                {
+                    var candidate = suffix.Lookup(key);
+                    if (candidate != null) { suffix = candidate; break; }
+                    suffix = suffix.Fail;
+                }
+                child.Fail = suffix ?? root;
+                child.SuffixHit = child.Fail.Terms == null ? child.Fail.SuffixHit : child.Fail;
                 queue.Enqueue(child);
             }
-
-            while (queue.Count > 0)
-            {
-                Node current = queue.Dequeue();
-                foreach (KeyValuePair<char, Node> edge in current.Next)
-                {
-                    char character = edge.Key;
-                    Node target = edge.Value;
-                    Node fallback = current.Fail;
-
-                    while (fallback != null && fallback != root && !fallback.Next.ContainsKey(character))
-                    {
-                        fallback = fallback.Fail;
-                    }
-
-                    if (fallback != null &&
-                        fallback.Next.TryGetValue(character, out Node failTarget) &&
-                        !ReferenceEquals(failTarget, target))
-                    {
-                        target.Fail = failTarget;
-                    }
-                    else
-                    {
-                        target.Fail = root;
-                    }
-
-                    foreach (Output output in target.Fail.Outputs)
-                    {
-                        target.Outputs.Add(output);
-                    }
-                    queue.Enqueue(target);
-                }
-            }
-
-            return new MultiPatternTextMatcher(root, caseSensitive);
         }
 
         public IEnumerable<MultiPatternTextMatch> FindMatches(
-            string text,
-            CancellationToken cancellationToken = default(CancellationToken),
-            int maxMatches = int.MaxValue)
-        {
-            if (string.IsNullOrEmpty(text) || maxMatches <= 0)
-            {
-                yield break;
-            }
+            string text, CancellationToken cancellationToken = default(CancellationToken), int maxMatches = int.MaxValue)
+            => FindInRange(text, 0, text?.Length ?? 0, cancellationToken, maxMatches);
 
+        // Each unprotected interval starts at the root. Offsets remain relative to
+        // the document without allocating a second string or overlapping windows.
+        internal IEnumerable<MultiPatternTextMatch> FindInRange(
+            string text, int start, int end, CancellationToken cancellationToken, int maxMatches = int.MaxValue)
+        {
+            if (string.IsNullOrEmpty(text) || maxMatches <= 0) yield break;
+            if (start < 0 || start > end || end > text.Length) throw new ArgumentOutOfRangeException(nameof(start));
+            cancellationToken.ThrowIfCancellationRequested();
             int emitted = 0;
             Node node = root;
-            for (int i = 0; i < text.Length; i++)
+            for (int i = start; i < end; ++i)
             {
-                if ((i & 2047) == 0)
+                if ((i & 2047) == 0) cancellationToken.ThrowIfCancellationRequested();
+                char key = Normalize(text[i], caseSensitive);
+                Node next;
+                while ((next = node.Lookup(key)) == null && node != root) node = node.Fail;
+                node = next ?? root;
+                for (var hit = node.Terms == null ? node.SuffixHit : node; hit != null; hit = hit.SuffixHit)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-
-                char character = Normalize(text[i], caseSensitive);
-                while (node != root && !node.Next.ContainsKey(character))
-                {
-                    node = node.Fail ?? root;
-                }
-
-                if (node.Next.TryGetValue(character, out Node next))
-                {
-                    node = next;
-                }
-
-                foreach (Output output in node.Outputs)
-                {
-                    yield return new MultiPatternTextMatch
+                    foreach (string term in hit.Terms)
                     {
-                        Start = i - output.Length + 1,
-                        Length = output.Length,
-                        Term = output.Term
-                    };
-
-                    emitted++;
-                    if (emitted >= maxMatches)
-                    {
-                        yield break;
+                        if ((emitted & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                        yield return new MultiPatternTextMatch { Start = i - term.Length + 1, Length = term.Length, Term = term };
+                        if (++emitted >= maxMatches) yield break;
                     }
                 }
             }
         }
 
         private static char Normalize(char character, bool caseSensitive)
-        {
-            return caseSensitive ? character : char.ToUpperInvariant(character);
-        }
+            => caseSensitive ? character : char.ToUpperInvariant(character);
 
         private sealed class Node
         {
-            public Dictionary<char, Node> Next { get; } = new Dictionary<char, Node>();
-            public Node Fail { get; set; }
-            public List<Output> Outputs { get; } = new List<Output>();
-        }
+            // A long term usually has a single outgoing edge per character.
+            // Allocate a dictionary only at forks and an output list only at terminals.
+            internal char FirstKey;
+            internal Node First, Fail, SuffixHit;
+            internal Dictionary<char, Node> Others;
+            internal List<string> Terms;
 
-        private sealed class Output
-        {
-            public string Term { get; set; }
-            public int Length { get; set; }
+            internal Node Lookup(char key)
+            {
+                if (key == FirstKey) return First;
+                return Others != null && Others.TryGetValue(key, out var child) ? child : null;
+            }
+
+            internal Node GetOrAdd(char key)
+            {
+                if (First == null) { FirstKey = key; return First = new Node(); }
+                if (key == FirstKey) return First;
+                if (Others == null) Others = new Dictionary<char, Node>();
+                if (!Others.TryGetValue(key, out var child)) Others.Add(key, child = new Node());
+                return child;
+            }
         }
     }
 }
