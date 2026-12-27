@@ -17,9 +17,23 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.0.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.0.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.2.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.2.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-## 3.0.0 · 本机稿件核验
+## 3.2.0 · 稿件版本与手动同步
+
+在 **ManuCheck → 校对 → 稿件版本** 保存本机 DOCX 节点、逐段比较正文、恢复完整副本。版本功能需要 Git for Windows 或 WinGet MinGit。校对与排版不依赖 Git。
+
+默认离线。可手动选择自己有权限的私有 HTTPS Git 仓库，或 OneDrive 等网盘的本地目录。先预览双方历史，再确认上传或接收。**完整历史包含原文、修订和批注，请勿将稿件同步到这个公开源码仓库。**
+
+[版本说明与安装](RELEASE_NOTES_v3.2.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.2.0/SHA256SUMS.txt)
+
+## 投稿核验改进
+
+新增“交稿残留”分组，检查交叉引用错误、草稿标记与未填模板。正文统计给出起止分段。多文件核对可以使用当前期刊或临时选择的 JSON，核对手稿、图注、补充材料和回复信的术语、大小写和表述。导出时隐藏规则写法。
+
+[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.0.0.md)
+
+## 本机稿件核验
 
 | 场景 | 入口 | 可用操作 |
 |---|---|---|
@@ -28,7 +42,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.0.0/ManuscriptGuide_Setup_v3.0.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.0.0/ManuGuide-Offline-v3.0.0.zip) · [升级与验证](RELEASE_NOTES_v3.0.0.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.2.0/ManuscriptGuide_Setup_v3.2.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.2.0/ManuGuide-Offline-v3.2.0.zip) · [升级与验证](RELEASE_NOTES_v3.2.0.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 

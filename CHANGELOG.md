@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.2.0 - 2026-12-27
+
+- Save complete, named DOCX checkpoints in local Git repositories, compare text and restore independent copies.
+- Preview and manually synchronize manuscript history with a dedicated HTTPS branch or immutable Git bundles in a local drive folder.
+- Block divergent or stale updates and keep active Word files unchanged during recovery.
+- Make Git optional for existing Word checks and the offline CLI.
+
+### Submission improvements from the 3.1.0 local candidate
+
+- Surface unresolved Word reference errors, explicit draft markers and unfilled template prompts in submission reports, the offline checker and attachment checks. Show visible paragraph numbers without exporting excerpts.
+- Compare enabled journal wording and case rules across saved files. Filter results locally by rule or file role. Keep profile terms out of shared reports. Both package APIs and the CLI support opt-in journal checks.
+- Report the body boundaries used for length estimates. Recognize bilingual headings, standalone legends and supplementary sections. Defer ambiguous back matter to the author.
+- Fetch each Word object collection once per batch. Validate observable document state immediately before exporting a report.
+- The provider catalog adds text.readiness revision 1 and updates length.body to revision 2. Existing journal files and CLI invocations remain supported.
+
 ## v3.0.0 - 2026-12-27
 
 ### Added
