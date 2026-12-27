@@ -1,5 +1,24 @@
 # Changelog
 
+## v3.3.2 - 2026-12-27
+
+### Added
+
+- Open a dedicated page from each of the seven Word ribbon groups. Inspect term frequencies and case variants, draft exceptions and preview selection-only spacing fixes.
+- Compare two saved DOCX files without Git. Search both columns, swap sides, filter unchanged paragraphs and jump between edits.
+- Search all checkpoint pages by message, date or identifier. Continue from a selected checkpoint in an independent local history.
+- Filter the submission queue by severity and jump to the next unread item with Ctrl+F8.
+
+### Changed
+
+- Follow the Word Office theme by default. Support White, Colorful, Dark Gray and Black, session-only overrides and Windows high contrast. Suspend theme checks when hidden or manually overridden.
+- Apply common field, list, focus and button styles to panes and dialogs. Preserve draft input during navigation and theme changes.
+- Validate reachable manuscript versions and DOCX package relationships before transfer. Read Git objects in bounded batches and avoid redundant downloads.
+
+### Compatibility
+
+- Existing profiles and local checkpoints remain supported. Git is optional for file comparison and document checks. Synchronization stays manual.
+
 ## v3.2.0 - 2026-12-27
 
 - Save complete, named DOCX checkpoints in local Git repositories, compare text and restore independent copies.

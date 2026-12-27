@@ -17,7 +17,29 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.2.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.2.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.3.2 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.3.2) · [Build and installation instructions](Manuscript%20guide/README.md)
+
+## 3.3.2 · Fluent 2 面板与主题
+
+[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuscriptGuide_Setup_v3.3.2.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Offline-v3.3.2.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Templates-v3.3.2.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.3.2/SHA256SUMS.txt)
+
+在 Word 中打开 **ManuCheck → 备份与设置组右下角 → 面板外观**，也可以从侧栏顶部进入「设置」。默认跟随 Word 的 Office 主题，支持白色、彩色、深灰色和黑色。选择「使用系统设置」或无法读取 Office 主题时回退到 Windows 应用颜色模式。窗格可见时约每两秒检查一次，文档页面颜色独立。手动选择「浅色」或「深色」会立即同步到本次 Word 会话的其他插件窗格，完全退出 Word 后恢复默认。Windows 高对比度优先。选择外观不会修改 Word 主题、系统设置或文稿标记色。
+
+校对首页把全文检测与检查选区放在最上方，接下来是投稿前检查、稿件版本、比较文件和期刊规范。主按钮、输入框和键盘焦点有独立的视觉提示。版本对照、同步、多文件核对、期刊版本和术语统计等窗口打开时沿用当前配色。
+
+在「全文校对」「稿件调整」「文字规范」「科学排版」「检索与定位」「修复与清理」「备份与设置」任一分组，点击右下角小箭头即可进入相应页面。键盘用户可按 Alt，跟随 Word 提示进入 ManuCheck，再按 3 至 9 选择分组。详见[分组入口与主题说明](Manuscript%20guide/README.md)。
+
+## 稿件工具与版本对照
+
+点击功能区右下角的小箭头展开本组侧栏。首页保留全文检测、投稿核验、版本与期刊入口，专项检查按用途分开。在「检索与定位」统计术语和大小写变体，在「修复与清理」先预览选区内的空格问题。可以把适用的大小写和缩写建议加入排除词草稿，保存后才会对所有稿件生效。
+
+交互参考 [Word Frequency](https://github.com/mts7/obsidian-word-frequency) 的按频次筛选、[Code Spell Checker](https://github.com/streetsidesoftware/vscode-spell-checker) 的建议词典入口与 [Text Format](https://github.com/Benature/obsidian-text-format) 的选区整理。上述功能均在 ManuGuide 内独立实现，不需要安装这些插件。
+
+校对首页可直接点「比较文件」。按 Ctrl+F 搜索两栏文字，F3 与 Shift+F3 跳转，交换左右会同步更新段号与增删方向。在版本窗口可用说明、日期和节点编号组合检索全部本机历史。投稿核验按状态筛选后，按 Ctrl+F8 跳到下一条未看的问题。
+
+在 **ManuCheck → 校对 → 稿件版本** 点「比较两个文件」，依次选择左右两份 DOCX。也可以选两个历史节点，或将节点和当前已保存稿并排比较。按 F7 或 Shift+F7 切换改动，勾选「只看改动」收起相同段落。比较内容为提取的正文，不含图片及版式。
+
+接收后可用「另存并接续」保留截至所选节点的本机历史，新副本默认离线。上传和接收前检查可达历史中的稿件及包内关系。完整历史包含批注、修订与原文，请先确认云端目标为私有。
 
 ## 3.2.0 · 稿件版本与手动同步
 
@@ -25,24 +47,24 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 默认离线。可手动选择自己有权限的私有 HTTPS Git 仓库，或 OneDrive 等网盘的本地目录。先预览双方历史，再确认上传或接收。**完整历史包含原文、修订和批注，请勿将稿件同步到这个公开源码仓库。**
 
-[版本说明与安装](RELEASE_NOTES_v3.2.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.2.0/SHA256SUMS.txt)
+[版本说明与安装](RELEASE_NOTES_v3.3.2.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.3.2/SHA256SUMS.txt)
 
 ## 投稿核验改进
 
 新增“交稿残留”分组，检查交叉引用错误、草稿标记与未填模板。正文统计给出起止分段。多文件核对可以使用当前期刊或临时选择的 JSON，核对手稿、图注、补充材料和回复信的术语、大小写和表述。导出时隐藏规则写法。
 
-[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.0.0.md)
+[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.2.0.md)
 
 ## 本机稿件核验
 
 | 场景 | 入口 | 可用操作 |
 |---|---|---|
-| 编辑中的稿件 | Word → ManuCheck → 校对面板 | 检查主稿、定位、修复、撤销与复核 |
+| 编辑中的稿件 | Word → ManuCheck → 全文校对组右下角 | 检查主稿、定位、修复、撤销与复核 |
 | 多个交稿文件 | 投稿核验 → 多文件核对 | 对照主稿、图注、补充材料及回复信，核查图表编号和标题 |
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.2.0/ManuscriptGuide_Setup_v3.2.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.2.0/ManuGuide-Offline-v3.2.0.zip) · [升级与验证](RELEASE_NOTES_v3.2.0.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuscriptGuide_Setup_v3.3.2.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Offline-v3.3.2.zip) · [升级与验证](RELEASE_NOTES_v3.3.2.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 
@@ -58,13 +80,13 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 在「校对 → 期刊规范 → 管理 → 规则脚本」可以用词表生成术语、正斜体、大小写或整句替换建议。预览后再启用和保存。新导入脚本默认只提示。
 
-ManuCheck 功能区的七个分组均带有 Word 原生的右下角小箭头。单击任意箭头即可展开校对侧栏，保留当前页面、筛选和草稿。原来的「校对面板」按钮仍可回到建议列表或首页。
+ManuCheck 功能区的七个分组均带有 Word 原生的右下角小箭头。点击箭头进入本组工具，保留筛选和草稿。任务运行时显示当前进度。「校对结果」按钮仍可回到建议列表或首页。
 
 快速切换专项时，只有最近发起的检查会接管结果页。内置规则可按名称、用途和编号检索，切换角标输出方式后点击“保存设置”统一生效。切换文档、关闭文档或修改有效检查规则会撤销过期结果的写入权限。设置文件发生外部改写时，面板会提示重新加载。
 
 在「校对 → 期刊规范 → 管理」中，可组合期刊专属的表述、大小写、斜体或正体规则，以及多套正文、标题和图注版式。可从 Word 选区取词或取样。新规则默认只提示，排版需预览再应用。构建和安装本地版本请参阅[使用说明](Manuscript%20guide/README.md)。
 
-退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 校对面板** 首页下方核对安装版本和加载来源。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
+退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 全文校对组右下角 → 校对** 首页下方核对安装版本和加载来源。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
 
 The installer and VSTO manifests use a self-signed certificate. Check the release notes for the SHA-256 checksum, signing identity and installation requirements.
 
