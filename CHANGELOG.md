@@ -1,5 +1,120 @@
 # Changelog
 
+## v3.0.0 - 2026-12-27
+
+### Added
+
+- Check a saved manuscript, separate captions, supplements and a response letter together. Reconcile numbered figures and tables, distinguish supplementary labels and compare explicitly labelled titles.
+- Preview journal imports, compare rules, scripts and formatting, save local versions and recover a version as a separate inactive profile.
+- Ship a standalone .NET Framework library and a command-line tool for offline submission checks. Their text analyzers and journal compiler are shared with the Word add-in.
+- Include stable item IDs and module revisions in reports. Search the pending queue by check ID.
+
+### Changed
+
+- Reuse complete analysis groups according to declared inputs. Re-read live Word state on each pass. Inspect inline and floating objects in cancellable batches.
+- Clear both manual and scripted repair permissions on external import and version recovery. Existing local settings retain their permissions.
+- Mark unsupported files, unresolved fields and ambiguous numbering as incomplete. Do not infer missing references from an incomplete package.
+
+### Compatibility
+
+Existing journal formats remain readable. Reauthorize intended fixes after import. The standalone tool covers saved text only and does not apply changes. See [migration and verification](RELEASE_NOTES_v3.0.0.md).
+
+### Earlier development milestones included in this release
+
+#### v2.8.0
+
+- Register eight submission modules with stable IDs, revisions, source and blind-disclosure policies. Show active and skipped checks in the Word pane and offline reports.
+- Add optional body_words and body_han journal limits with separate estimates. Leave ambiguous or incomplete text unverified and explain the counting boundaries.
+- Stream numbered citation checks with bounded buffers and cancellation. Validate review reuse by module identity and revision. Keep live Word checks fresh.
+
+#### v2.7.0
+
+- Add keyboard navigation, multi-term search and temporary review marks for pending submission items. Preserve progress only for the same snapshot. Provide script-free filters in offline reports and print every item regardless of screen filters.
+- Reconcile common author lists, grouped year suffixes, month-day entries and Chinese narrative citations. Distinguish physical quantities from dates and check DOI duplicates independently when reference boundaries are reliable.
+- Reduce repeated Word property and bookmark calls, detect incomplete author redaction and limit blind-review text scanning to likely candidates.
+- Plan equal-length text corrections by changed spans. Preserve mixed character formatting during case changes and stop ambiguous length-changing replacements before writing.
+
+#### v2.6.0
+
+- Add six editable starting profiles and a native journal template picker. Store a copy per journal and preserve existing numbered defaults. Support disjoint forms for section and citation options, limits and declarations.
+- Compose submission groups from read-only providers. Check standalone headings and aliases, order, missing and duplicate sections, common author-year citations in both directions, ambiguity and duplicate DOIs. Offer a manual citation mode and explicit missing-item policies.
+- Key report reuse on canonical statements, redact custom section names in blind reports, and keep generated profiles advisory.
+- Share formatting reads when Word returns uniform styles. Use the same expanded bibliography heading detection for snapshots, live guards and post-write invalidation.
+
+#### v2.5.0
+
+- Compare the latest submission check outcomes in the task pane. Distinguish added, updated and missing rows, preserve the reader's position on unchanged runs, and always export the current full report.
+- Refresh Word state on every run. Reuse complete text providers for the same visible text and profile only. Check the active manuscript again after asynchronous validation and before writing the report.
+- Reduce scanning overhead for case, italic candidates, CJK spacing, caption checks, references and structure. Detect field markers even after unrelated ADDIN substrings.
+
+#### v2.4.0
+
+- Add a journal requirements form and validated limit/require statements to the local manuscript language. Run abstract, keyword and declaration checks independently of spelling and typographic corrections.
+- Add opt-in blind-review checks, read-only checks for saved local core properties, bounded identity cues and offline DOI duplicate detection. No remote lookups or manuscript changes.
+- Filter the submission pane by section and compare pending counts across checks. Revalidate the current profile, document and visible-text snapshot before writing an HTML report. Retain an existing report when the manuscript has changed.
+- Retain earlier profiles and script sources. Journals using limit or require need version 2.4.0 or later.
+
+#### v2.3.0
+
+- Inspect the active manuscript on demand. Read visible text and field results without updating links or changing selection. Report review state, outstanding marks and linked objects with explicit coverage limits.
+- Check bounded abstracts and declaration cues. Reconcile explicit numbered entries with bracket citations and flag unsupported or mixed numbering for manual inspection.
+- Review outstanding items, navigate verified unique targets and export a self-contained HTML snapshot. Preserve the earlier review and backup shortcut, invalidate the snapshot on a document switch, and avoid refreshing formula marks when starting a review from this page.
+
+#### v2.2.0
+
+- Compile local .mgs terminology lists into journal rules for spelling, case, italics, upright type and paired replacements. Preview and navigate to the source line before applying a profile.
+- Store source separately, share the effective rule set across scans and correction checks, and require both explicit fix directives and per-journal authorization. Imports discard script write consent.
+- Resolve duplicate preferred styles and respect word boundaries at the recommended spelling. Read earlier journal files and retain the v1 format for profiles without scripts.
+
+#### v2.1.0
+
+- Expose the native Office dialog launcher in each of the seven ribbon groups. All seven reveal the current pane without changing the active view, filters, unsaved edits or work in progress.
+- Preserve journal and settings drafts during navigation. Detect conflicting rule edits or deletion and provide explicit recovery.
+- Skip irrelevant numeric passes, walk punctuation candidates directly and index native equations once per snapshot. Revalidate standalone edits against live story boundaries, falling back to the full positional index for ambiguous fields and LaTeX.
+- Reuse shading objects, verify mixed runs and honor cancellation before removing owned bookmarks.
+- Remove unused scalar font fields from IssueBackup. Native run history remains the source for undo. Rebuild third-party consumers that referenced these fields or the changed snapshot helper signature.
+
+#### v2.0.0
+
+- Coordinate Word operations per pane. Keep only the newest scan, finish each write before accepting another operation and revoke stale notifications on document changes or shutdown.
+- Reduce module results in registry order with round-robin quotas independent of worker completion order. Limit the temporary preview to 64 suggestions and build the actionable review once.
+- Share an interval-aware Aho–Corasick matcher between keyword and journal checks. Use sparse trie edges and linked suffix outputs. Preserve original offsets across protected gaps.
+- Centralize checks for stale bookmarks, protection ranges, revisions and Word text. Invalidate the old review when an edit may change a reference or equation boundary. Retain mixed or recolored shading.
+- Open the rule editor on demand, search built-in rules and commit all settings together. Detect stale drafts and external writes, validate settings and preserve unreadable or malformed originals.
+- Split the pane host from operation, correction, batch, cleanup, scan, result, keyword and settings handlers. Retire unused legacy EventBus commands. External consumers that referenced these internals must migrate.
+
+#### v1.6.0
+
+- Group literal phrase rules, spelling, case, italic and upright requirements with named paragraph and font presets in switchable journal profiles. New rules start in review-only mode.
+- Support individual JSON exchange, import as a separate copy, selection sampling, custom rule categories and inactive rules. Keep earlier personal presets and settings.
+- Check preferred forms on rescan, guard conflicting replacements, show formatting targets, and preserve Word undo for style-only and combined changes.
+- Add compact review, optional automatic advance, keyboard operations, orphan and widow control, font-only or paragraph-only application, and cancellable cleanup progress.
+- Skip unnecessary subscript scans and expensive candidate checks. Retain the existing document protection, range limits and correction guards.
+
+#### v1.5.1
+
+- Use the WPF rule picker with keyboard search and simplify result rows. Respect Windows high contrast colors without changing manuscript marker colors.
+- Reuse a validated index for filtering, document order and overlap checks. Revalidate the row references, offsets and eligibility before reuse.
+- Limit abbreviation definition searches to relevant windows. Keep Unicode word boundaries and scannable spans.
+- Probe small groups of nearby formatting candidates in Word. Fall back to exact retrieval for mixed ranges or failed probes. Skip needless Word calls on a cold cache.
+- Reduce repeated Word range and shading lookups during optional recovery of old shading without bookmarks.
+
+#### v1.5.0
+
+- Review a selected passage with document-wide context. Keep the original bounds across navigation, filtering, batch cancellation and rescans. Apply result limits after excluding unrelated locations.
+- Offer document-order navigation, preserve the active row through filtering and confine repair and export to the current view.
+- Save selected formatting properties as reusable, named profiles. Validate imports and preserve local profiles when reading older settings.
+- Flag visible Word cross-reference failures and suspect paired punctuation for manual review only.
+- Reduce Word interop calls when clearing a minority of plugin bookmarks among unrelated user bookmarks.
+
+#### v1.4.0
+
+- Add a manuscript tools group to the Word ribbon and persistent navigation in the WPF task pane. Allow users to turn off the pane at startup.
+- Sample consistent properties from a Word selection. Preview and apply chosen font and paragraph settings, with five editable presets and one native undo action.
+- Detect repeated and misplaced spaces. Offer optional nonbreaking spaces for measurements and figure or table labels. Show the difference in the pane and HTML export.
+- Add manual checks for captions, citations of figures and tables, and unfinished draft markers. Keep supplementary series separate.
+- Preserve previous scan results on rejected formatting previews. Validate plugin bookmark ownership for the new scanners. Migrate old preferences and replace settings files atomically.
+
 ## v1.3.2 - 2026-12-25
 
 - Let Word append ManuCheck after the built-in tabs. Users can order it after other add-ins in Customize Ribbon. All six groups and 24 commands are unchanged.

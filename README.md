@@ -2,7 +2,7 @@
 
 # ManuGuide
 
-**面向中英文科技论文的 Word 排版、格式与学术语言审查插件**  
+**面向中英文科技论文的 Word 排版、格式与学术语言审查插件**
 *Microsoft Word add-in for manuscript formatting, style diagnostics, bilingual academic writing checks, and controlled one-click correction.*
 
 ![Type](https://img.shields.io/badge/type-Word%20Add--in-blue?style=flat-square)
@@ -17,9 +17,40 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v1.3.2 for Windows](https://github.com/groele/ManuGuide/releases/tag/v1.3.2) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.0.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.0.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 校对面板** 首页下方核对 **ManuCheck 1.3.2 · 本机安装**。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
+## 3.0.0 · 本机稿件核验
+
+| 场景 | 入口 | 可用操作 |
+|---|---|---|
+| 编辑中的稿件 | Word → ManuCheck → 校对面板 | 检查主稿、定位、修复、撤销与复核 |
+| 多个交稿文件 | 投稿核验 → 多文件核对 | 对照主稿、图注、补充材料及回复信，核查图表编号和标题 |
+| 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
+| 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
+
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.0.0/ManuscriptGuide_Setup_v3.0.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.0.0/ManuGuide-Offline-v3.0.0.zip) · [升级与验证](RELEASE_NOTES_v3.0.0.md)
+
+安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
+
+## 使用流程
+
+投稿核验可展开「检查范围」查看模块状态和可选检查的未启用原因。期刊方案可分别限制正文英文词数和汉字数。[查看设置与计数范围](Manuscript%20guide/README.md)。在「投稿核验」中点「逐项核对」或按 Ctrl+F，可按分组、关键词、状态筛选待办，临时记录核看进度。清单可离线筛选，打印包含全部项目。
+
+在「校对 → 期刊规范 → 管理 → 新建」中，选择六类稿件模板或空白方案，保存并启用。在「规则脚本 → 章节与引文…」中可以修改标题、别名和顺序，选择编号制、作者年份制或人工核对。参阅[模板与脚本示例](Manuscript%20guide/README.md)。
+
+同一文档执行「重新核验」后，点「查看变化」可核对最近一次核验项变化。未列出的项目仍需人工确认。在「校对 → 期刊规范 → 管理 → 规则脚本 → 投稿要求」里可设置摘要字数上限、关键词范围和声明要求。写入后启用脚本、保存，再启用所在期刊。投稿核验还支持可选的双盲身份线索检查和离线重复 DOI 核对。清单导出前会复查稿件，若结果有变会先刷新供确认。
+
+从「校对 → 投稿前检查 → 核验」读取 Word 主文档的保存和审阅状态、标记书签及外链对象，核对摘要、常见声明和编号式引文。可筛选待办、定位原文、导出离线清单，再从「全文校对」或「图表与交稿」处理建议。修改后请重新核验。未能判读的部分会注明覆盖范围。
+
+在「校对 → 期刊规范 → 管理 → 规则脚本」可以用词表生成术语、正斜体、大小写或整句替换建议。预览后再启用和保存。新导入脚本默认只提示。
+
+ManuCheck 功能区的七个分组均带有 Word 原生的右下角小箭头。单击任意箭头即可展开校对侧栏，保留当前页面、筛选和草稿。原来的「校对面板」按钮仍可回到建议列表或首页。
+
+快速切换专项时，只有最近发起的检查会接管结果页。内置规则可按名称、用途和编号检索，切换角标输出方式后点击“保存设置”统一生效。切换文档、关闭文档或修改有效检查规则会撤销过期结果的写入权限。设置文件发生外部改写时，面板会提示重新加载。
+
+在「校对 → 期刊规范 → 管理」中，可组合期刊专属的表述、大小写、斜体或正体规则，以及多套正文、标题和图注版式。可从 Word 选区取词或取样。新规则默认只提示，排版需预览再应用。构建和安装本地版本请参阅[使用说明](Manuscript%20guide/README.md)。
+
+退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 校对面板** 首页下方核对安装版本和加载来源。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
 
 The installer and VSTO manifests use a self-signed certificate. Check the release notes for the SHA-256 checksum, signing identity and installation requirements.
 
@@ -51,6 +82,9 @@ ManuGuide provides a controlled scanner-and-fix workflow inside Word.
 
 | Module | What it does | 中文说明 |
 |---|---|---|
+| Selection formatting | Sample consistent formatting from a selection, preview the scope and apply in one Word undo record | 选区格式取样、五种可编辑预设、字体与段落排版、一次撤销 |
+| Space cleanup | Review extra spaces, optionally keep measurements and figure labels on one line | 检查连空格、标点前空格，按需开启不间断空格 |
+| Figures and submission | Flag possible caption, callout and draft-marker problems for manual review | 人工核对图表编号、引用和草稿占位符 |
 | Punctuation & Formatting | Detects full-width punctuation misuse, comma spacing, Greek symbol encoding, and equation punctuation | 检查全角标点误用、逗号后空格、希腊字符编码、公式标点等 |
 | Capitalization | Checks abbreviation definitions, acronym consistency, and figure/table/citation capitalization | 检查缩写首次定义、大小写一致性、图表引用大小写 |
 | Dash & Spacing | Distinguishes hyphen, en-dash, em-dash, compound modifiers, and mixed Chinese-English spacing | 检查连字符、短横线、长破折号、复合修饰语和中英文间距 |
