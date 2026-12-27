@@ -89,7 +89,7 @@
       Warning level for the compiler.
   -->
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
-    <DebugType>pdbonly</DebugType>
+    <DebugType>none</DebugType>
     <Optimize>true</Optimize>
     <OutputPath>bin\Release\</OutputPath>
     <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
@@ -257,7 +257,17 @@
     <Compile Include="Services\PortableInput.cs" />
     <Compile Include="Services\JournalExport.cs" />
     <Compile Include="Services\JournalRevision.cs" />
+    <Compile Include="Services\ManuscriptGitProcess.cs" />
+    <Compile Include="Services\ManuscriptVersionStore.cs" />
+    <Compile Include="Services\ManuscriptVersionSync.cs" />
+    <Compile Include="Services\VersionChannels.cs" />
+    <Compile Include="Services\ManuscriptVersionDiff.cs" />
+    <Compile Include="UI\ManuscriptVersionDialog.cs" />
+    <Compile Include="UI\ManuscriptCloudDialog.cs" />
+    <Compile Include="UI\TaskPaneVersions.cs" />
     <Compile Include="Services\PackageAudit.cs" />
+    <Compile Include="Services\PackageTerminology.cs" />
+    <Compile Include="Services\SubmissionReadiness.cs" />
     <Compile Include="Services\PackageReader.cs" />
     <Compile Include="Services\PackageReferences.cs" />
     <Compile Include="UI\JournalRevisionDialog.cs" />
@@ -343,7 +353,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>3.0.0.0</ApplicationVersion>
+    <ApplicationVersion>3.2.0.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

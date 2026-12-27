@@ -149,7 +149,21 @@ namespace Manuscript_guide.Services
             return result.ToString();
         }
 
-        private static string ReadWord(Stream stream, CancellationToken token)
+        // Version history retains the complete file. A text comparison projects tracked
+        // insertions and deletions to the final text without accepting edits in Word.
+        internal static string VersionText(byte[] source, CancellationToken token, bool validateOnly = false)
+        {
+            try
+            {
+                using (var stream = new MemoryStream(source, false))
+                    return ReadWord(stream, token, true, validateOnly);
+            }
+            catch (Rejected e) { throw new InvalidOperationException(e.Message); }
+            catch (Exception e) when (ReadFailure(e) || e is InvalidDataException || e is XmlException)
+            { throw new InvalidOperationException(InvalidWord); }
+        }
+
+        private static string ReadWord(Stream stream, CancellationToken token, bool version = false, bool validateOnly = false)
         {
             if (stream.ReadByte() == 0xd0 && stream.ReadByte() == 0xcf)
                 throw new Rejected("文件可能已加密或使用旧版 Word 格式，请提供可读的 .docx 副本。");
@@ -178,6 +192,8 @@ namespace Manuscript_guide.Services
                 foreach (var entry in zip.Entries)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (version && entry.FullName.EndsWith("vbaProject.bin", StringComparison.OrdinalIgnoreCase))
+                        throw new Rejected("版本管理仅支持无宏的 DOCX 稿件。");
                     if (!string.Equals(entry.FullName, "word/document.xml", StringComparison.OrdinalIgnoreCase)) continue;
                     if (body != null) throw new Rejected(InvalidWord);
                     body = entry;
@@ -188,11 +204,31 @@ namespace Manuscript_guide.Services
                     MaxCharactersInDocument = MaxXml, IgnoreProcessingInstructions = true, IgnoreComments = true };
                 using (var data = body.Open())
                 using (var reader = XmlReader.Create(data, options))
-                    return Story(reader, token);
+                {
+                    if (!validateOnly) return Story(reader, token, version);
+                    reader.MoveToContent();
+                    if (reader.LocalName != "document" || reader.NamespaceURI != W && reader.NamespaceURI != Strict)
+                        throw new Rejected(InvalidWord);
+                    string ns = reader.NamespaceURI;
+                    bool bodySeen = false;
+                    while (reader.Read())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (reader.Depth > 128) throw new Rejected(TooLarge);
+                        if (reader.NodeType == XmlNodeType.Element && reader.Depth == 1 &&
+                            reader.LocalName == "body" && reader.NamespaceURI == ns)
+                        {
+                            if (bodySeen) throw new Rejected(InvalidWord);
+                            bodySeen = true;
+                        }
+                    }
+                    if (!bodySeen) throw new Rejected(InvalidWord);
+                    return null;
+                }
             }
         }
 
-        private static string Story(XmlReader reader, CancellationToken token)
+        private static string Story(XmlReader reader, CancellationToken token, bool version)
         {
             var text = new StringBuilder();
             // A field without a stored result must not silently erase a citation.
@@ -264,6 +300,11 @@ namespace Manuscript_guide.Services
                 switch (name)
                 {
                     case "del": case "ins": case "moveFrom": case "moveTo":
+                        if (version)
+                        {
+                            if ((name == "del" || name == "moveFrom") && !reader.IsEmptyElement) skipDepth = reader.Depth;
+                            break;
+                        }
                         throw new Rejected("主文档含未决修订，无法确认可见版本。请使用已核定的副本。");
                     case "altChunk": case "subDoc":
                         throw new Rejected("主文档引用了未展开的内容，请核对合并后的文件。");
@@ -277,6 +318,7 @@ namespace Manuscript_guide.Services
                     case "p":
                         if (paragraph >= 0) throw new Rejected(InvalidWord);
                         if (!reader.IsEmptyElement) paragraph = reader.Depth;
+                        else if (version) text.Append('\r');
                         break;
                     case "t":
                         if (paragraph >= 0 && !reader.IsEmptyElement) value = reader.Depth;

@@ -7,14 +7,35 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Core")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.2.0.0")]
+[assembly: AssemblyFileVersion("3.2.0.0")]
 
 namespace ManuGuide
 {
     /// <summary>Offline text analysis. Never consults an active Word window or user settings.</summary>
     public static class ManuscriptAudit
     {
+        public static PackageResult CheckPackage(IReadOnlyList<PackageInput> files, string journalPath = null,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return PackageAudit.Run(files, ReadJournal(journalPath), cancellationToken);
+        }
+
+        private static JournalStandard ReadJournal(string journalPath)
+        {
+            JournalStandard profile = null;
+            if (journalPath != null)
+            {
+                PackageReader.ValidateLocal(journalPath);
+                if (!string.Equals(Path.GetExtension(journalPath), ".json", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("请选择导出的期刊 JSON 文件。");
+                profile = JournalFile.ReadWithFontValidation(journalPath, false);
+                profile.ClearRepairPermissions();
+            }
+            return profile;
+        }
+
         public static AuditResult CheckFile(string path, string journalPath = null, bool blind = true,
             CancellationToken cancellationToken = default(CancellationToken))
         {
@@ -30,15 +51,7 @@ namespace ManuGuide
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(text) || text.Length > 2000000)
                 throw new InvalidDataException("请提供非空正文，最多 200 万个字符。");
-            JournalStandard profile = null;
-            if (journalPath != null)
-            {
-                PackageReader.ValidateLocal(journalPath);
-                if (!string.Equals(Path.GetExtension(journalPath), ".json", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("请选择导出的期刊 JSON 文件。");
-                profile = JournalFile.ReadWithFontValidation(journalPath, false);
-                profile.ClearRepairPermissions();
-            }
+            var profile = ReadJournal(journalPath);
             var scope = new List<SubmissionCheck>
             {
                 new SubmissionCheck(SubmissionLevel.Unknown, "离线文字核验",

@@ -64,7 +64,7 @@ namespace ManuscriptGuide.RegressionTests
             Run("Submission module dependency reuse agrees with complete reanalysis", () =>
             {
                 var initial = Check(source);
-                AssertTrue(initial.Groups.Count == 6 && initial.Groups.All(g => g.Complete), "incomplete control sample");
+                AssertTrue(initial.Groups.Count == 7 && initial.Groups.All(g => g.Complete), "incomplete control sample");
                 void Compare(string script, params string[] changed)
                 {
                     var partial = Check(script, initial);

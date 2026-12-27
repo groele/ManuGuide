@@ -19,20 +19,24 @@ namespace Manuscript_guide.Services
 
     public sealed class PackageFinding
     {
-        internal PackageFinding(string level, string title, string detail)
+        internal PackageFinding(string level, string title, string detail, string localHint = null)
         {
             Level = level;
             Title = title;
             Detail = detail;
+            LocalHint = localHint;
         }
 
+        // Only the local WPF view may show the journal's own rule text.
+        // Never include hints in the public API, clipboard text or shared HTML.
+        internal string LocalHint { get; }
         public string Level { get; }
         public string Title { get; }
         public string Detail { get; }
         public string Label => Level == "Info" ? "说明" : Level == "Review" ? "待确认" : "未核验";
     }
 
-    // Findings contain only fixed strings, anonymous roles, counts and
+    // Exported findings contain only fixed strings, anonymous roles, counts and
     // recognized numeric labels. Never retain the inputs, paths or raw text.
     public sealed class PackageResult
     {
@@ -94,7 +98,10 @@ namespace Manuscript_guide.Services
             internal string Error;
         }
 
-        public static PackageResult Run(IReadOnlyList<PackageInput> inputs, CancellationToken token)
+        public static PackageResult Run(IReadOnlyList<PackageInput> inputs, CancellationToken token) =>
+            Run(inputs, null, token);
+
+        public static PackageResult Run(IReadOnlyList<PackageInput> inputs, JournalStandard journal, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var rows = new List<PackageFinding>();
@@ -106,6 +113,14 @@ namespace Manuscript_guide.Services
                 return new PackageResult(count, 0, rows);
             }
 
+            PackageTerminology terminology = null;
+            if (journal != null)
+            {
+                JournalStandards.Validate(journal, false);
+                var frozen = journal.Copy();
+                frozen.ClearRepairPermissions();
+                terminology = new PackageTerminology(frozen, token);
+            }
             var sources = new List<Source>(count);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int remaining = MaxCharacters;
@@ -152,6 +167,14 @@ namespace Manuscript_guide.Services
                 }
                 var document = source.Document;
                 documents.Add(document);
+                var visible = source.Snapshot.Text;
+                terminology?.Inspect(visible, source.Name, token);
+                foreach (var check in SubmissionReadiness.Inspect(visible, token))
+                {
+                    if (check.Level == SubmissionLevel.Info) continue;
+                    rows.Add(new PackageFinding(check.Level == SubmissionLevel.Unknown ? "Unknown" : "Review",
+                        source.Name + " · " + check.Title, check.Detail));
+                }
                 rows.Add(new PackageFinding("Info", source.Name,
                     $"已读取。识别到 {document.Citations.Count} 个不同的引用编号和 {document.Captions.Count} 个不同的图表标题编号。"));
                 if (document.Ambiguous)
@@ -161,12 +184,23 @@ namespace Manuscript_guide.Services
 
             bool compareAbsences = documents.Count == count && !documents.Any(d => d.Ambiguous);
             PackageReferences.Compare(documents, compareAbsences, rows, token);
+            terminology?.AppendTo(rows, token);
             if (!compareAbsences)
                 rows.Add(new PackageFinding("Info", "比对范围受限", "部分输入未能完整核对，已跳过缺失、未引用和编号断档推断。"));
             rows.Add(new PackageFinding("Info", "核对范围",
                 "文件按选取顺序匿名标记。仅核对已保存的主文档文字或 UTF-8 文本。补充材料中的普通编号按补图或补表处理。" +
-                "回复信只对照引用目标。仅比较明确标注的稿件标题。图像、版式、页眉页脚、脚注和文本框需另行核对。"));
+                "回复信不作为图注来源。只比较有明确标签的标题。所有可读文件核对常见占位符、模板语和交叉引用报错。" +
+                "段号按提取文字的换行计算，包含空行。图像、版式、页眉页脚、脚注和文本框需另行核对。"));
             token.ThrowIfCancellationRequested();
+            // Text and term checks can take time. A change to an earlier file
+            // invalidates all cross-file inferences, even if its role stayed the same.
+            foreach (var source in sources)
+            {
+                token.ThrowIfCancellationRequested();
+                if (source.Error != null || source.Snapshot.StillCurrent()) continue;
+                return new PackageResult(count, 0, new List<PackageFinding> {
+                    new PackageFinding("Unknown", source.Name, "文件在比对期间发生变化。已丢弃本组结果，请保存后重新核对。") });
+            }
             return new PackageResult(count, documents.Count, rows);
         }
     }

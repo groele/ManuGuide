@@ -126,23 +126,25 @@ namespace Manuscript_guide.UI
                 var objects = new List<SubmissionCheck>(4);
                 var inline = new SubmissionHost.ObjectBatch(SubmissionHost.InlineTitle);
                 var floating = new SubmissionHost.ObjectBatch(SubmissionHost.FloatingTitle);
-                async Task ReadObjects(SubmissionHost.ObjectBatch batch, Func<int> count, Func<int, SubmissionHost.ObjectKind> read)
+                while (!inline.StepCollection(objects, () => doc.InlineShapes, items => items.Count,
+                    (items, i) => SubmissionHost.Classify(items[i].Type), token))
                 {
-                    while (!batch.Step(objects, count, read, token))
-                    {
-                        await YieldToWordUiAsync(token);
-                        EnsureOperationDocumentIsActive(doc, token);
-                        if (batch == floating && !inline.MatchesCount(() => doc.InlineShapes.Count))
-                            throw new OperationCanceledException();
-                    }
+                    await YieldToWordUiAsync(token);
+                    EnsureOperationDocumentIsActive(doc, token);
                 }
-                await ReadObjects(inline, () => doc.InlineShapes.Count,
-                    i => SubmissionHost.Classify(doc.InlineShapes[i].Type));
-                await ReadObjects(floating, () => doc.Shapes.Count,
-                    i => SubmissionHost.Classify(doc.Shapes[i].Type));
+                while (!floating.StepCollection(objects, () => doc.Shapes, items => items.Count,
+                    (items, i) => SubmissionHost.Classify(items[i].Type), token))
+                {
+                    await YieldToWordUiAsync(token);
+                    EnsureOperationDocumentIsActive(doc, token);
+                    if (!inline.MatchesCount(() => doc.InlineShapes.Count))
+                        throw new OperationCanceledException();
+                }
                 token.ThrowIfCancellationRequested();
                 var captured = DateTime.Now;
-                var file = SubmissionHost.Capture(doc, out string text, blind, out var metadata, deferObjects: true);
+                var export = exportPath == null ? null : new SubmissionHost.ExportState();
+                var file = SubmissionHost.Capture(doc, out string text, blind, out var metadata,
+                    deferObjects: true, export: export);
                 file.AddRange(objects);
                 if (metadata != null)
                 {
@@ -156,7 +158,8 @@ namespace Manuscript_guide.UI
                 var reference = prior ?? (reuseDocument == operation.DocumentId ? reuseCandidate : null);
                 var report = await Task.Run(() => SubmissionReport.Refresh(captured, file, text, token, journal, blind, reference), token);
                 EnsureOperationDocumentIsActive(doc, token);
-                if (submissionPolicyKey != PolicyIdentity(JournalStandards.Active(SettingsManager.Current)))
+                if (submissionPolicyKey != PolicyIdentity(JournalStandards.Active(SettingsManager.Current)) ||
+                    (metadata != null && !doc.Saved))
                     throw new OperationCanceledException();
                 bool same = DisplaySubmission(report, operation.DocumentId) && prior != null;
                 if (exportPath != null)
@@ -170,7 +173,9 @@ namespace Manuscript_guide.UI
                     // A same-length edit can arrive while this STA awaits the background checks.
                     // Read once more after the last await, without persisting a second body.
                     if (!string.Equals(text, SubmissionHost.ReadVisibleText(doc), StringComparison.Ordinal) ||
-                        (metadata != null && (!doc.Saved || !string.Equals(doc.FullName, metadata.Path, StringComparison.OrdinalIgnoreCase))))
+                        !export.IsCurrent(doc) || !inline.MatchesCount(() => doc.InlineShapes.Count) ||
+                        !floating.MatchesCount(() => doc.Shapes.Count) ||
+                        (metadata != null && !string.Equals(doc.FullName, metadata.Path, StringComparison.OrdinalIgnoreCase)))
                     {
                         ClearSubmission("复核期间文档已变化，未导出。请重新核验。");
                         return false;

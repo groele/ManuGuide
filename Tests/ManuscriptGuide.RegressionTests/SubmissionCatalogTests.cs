@@ -34,7 +34,7 @@ namespace ManuscriptGuide.RegressionTests
                     }
                 }
                 var normal = SubmissionReport.Build(DateTime.UtcNow, new List<SubmissionCheck>(), SubmissionSample, CancellationToken.None);
-                AssertTrue(normal.Groups.Select(g => g.Provider.Id).SequenceEqual(new[] { "word.file", "structure.summary", "citations.numbered" }) &&
+                AssertTrue(normal.Groups.Select(g => g.Provider.Id).SequenceEqual(new[] { "word.file", "structure.summary", "text.readiness", "citations.numbered" }) &&
                     normal.CoverageDetail.Contains("未设置正文上限") && normal.CoverageDetail.Contains("未开启双盲核验"), "default coverage");
             });
             Run("Submission reuse never relies on a translated label or ordinal, and blind titles fail closed", () =>
@@ -70,7 +70,7 @@ namespace ManuscriptGuide.RegressionTests
                 string html = report.ToHtml();
                 AssertTrue(report.Groups.Single(g => g.Provider.Id == "length.body").Rows.Any(r => r.Level == SubmissionLevel.Attention) &&
                     report.CoverageDetail.Contains("人工核对") && !html.Contains("PRIVATE") &&
-                    html.Contains("必需章节 1") && html.Contains("data-check=\"length.body\" data-revision=\"1\""),
+                    html.Contains("必需章节 1") && html.Contains("data-check=\"length.body\" data-revision=\"2\""),
                     "missing length violation, manual mode or blind disclosure");
                 var missing = SubmissionReport.Create(DateTime.UtcNow, new List<SubmissionCheck>(), "Introduction\rNo end",
                     CancellationToken.None, journal, false);

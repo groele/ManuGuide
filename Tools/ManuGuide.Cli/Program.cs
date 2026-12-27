@@ -7,20 +7,20 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Cli")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyVersion("3.2.0.0")]
+[assembly: AssemblyFileVersion("3.2.0.0")]
 
 namespace ManuGuide
 {
     internal static class Program
     {
         private const string Help =
-@"ManuGuide 3.0 · 本地只读核验
+@"ManuGuide 3.2 · 本地只读核验
   ManuGuide.Cli text MAIN [--journal PROFILE.json] [--out REPORT.html]
-  ManuGuide.Cli package MAIN [--captions FILE] [--supplement FILE] [--response FILE] [--out REPORT.html]
+  ManuGuide.Cli package MAIN [--captions FILE] [--supplement FILE] [--response FILE] [--journal PROFILE.json] [--out REPORT.html]
 
 输入本机 DOCX 或 UTF-8 TXT，附件参数可多次指定。text 默认双盲，使用期刊方案的投稿要求。
-package 核对跨文件图表编号。只读已保存内容，不启动 Word，不检查实时批注、属性或版式。
+package 核对图表编号、标题和交稿残留。指定期刊可附加跨文件术语与大小写核对。只读已保存内容，不启动 Word，不检查实时批注、属性或版式。
 默认仅输出摘要。--out 只新建本机 HTML 文件，不覆盖已有文件。Ctrl+C 可取消。
 退出码 0 表示所选文字检查无待办，1 表示有待确认，2 表示覆盖不完整，3 表示输入或执行失败，130 表示取消。";
 
@@ -59,7 +59,7 @@ package 核对跨文件图表编号。只读已保存内容，不启动 Word，�
                 switch (args[i])
                 {
                     case "--out" when output == null: output = value; break;
-                    case "--journal" when !package && journal == null: journal = value; break;
+                    case "--journal" when journal == null: journal = value; break;
                     case "--captions" when package: inputs.Add(new PackageInput(PackageRole.Captions, value)); break;
                     case "--supplement" when package: inputs.Add(new PackageInput(PackageRole.Supplement, value)); break;
                     case "--response" when package: inputs.Add(new PackageInput(PackageRole.Response, value)); break;
@@ -71,7 +71,7 @@ package 核对跨文件图表编号。只读已保存内容，不启动 Word，�
             if (package)
             {
                 if (inputs.Count > PackageAudit.MaxFiles) throw new ArgumentException();
-                var result = PackageAudit.Run(inputs, token);
+                var result = ManuscriptAudit.CheckPackage(inputs, journal, token);
                 html = result.ToHtml();
                 summary = result.Summary;
                 status = !result.Complete ? 2 : result.ReviewCount > 0 ? 1 : 0;

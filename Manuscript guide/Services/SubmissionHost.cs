@@ -44,6 +44,31 @@ namespace Manuscript_guide.Services
             internal Task<SubmissionCheck> Result;
         }
 
+        // Export-only snapshot. Never retain an RCW or use old values on a new pass.
+        // A change can leave the visible text identical (comments, track changes,
+        // saving the document, toggling the privacy option or adding a bookmark).
+        internal sealed class ExportState
+        {
+            internal bool? Saved, Tracking, Privacy;
+            internal int? Revisions, Comments, Bookmarks;
+
+            internal static bool Matches<T>(T? observed, Func<T> current) where T : struct, IEquatable<T>
+            {
+                // An unavailable property is already marked unknown in the report.
+                if (!observed.HasValue) return true;
+                try { return observed.Value.Equals(current()); }
+                catch (Exception error) when (ReadFailure(error)) { return false; }
+            }
+
+            internal bool IsCurrent(Word.Document doc) =>
+                Matches(Saved, () => doc.Saved) &&
+                Matches(Tracking, () => doc.TrackRevisions) &&
+                Matches(Privacy, () => doc.RemovePersonalInformation) &&
+                Matches(Revisions, () => doc.Revisions.Count) &&
+                Matches(Comments, () => doc.Comments.Count) &&
+                Matches(Bookmarks, () => doc.Bookmarks.Count);
+        }
+
         internal static string ReadVisibleText(Word.Document doc)
         {
             // Document.Content already returns a new range for this read. Never
@@ -59,7 +84,7 @@ namespace Manuscript_guide.Services
         }
 
         internal static List<SubmissionCheck> Capture(Word.Document doc, out string text,
-            bool blindReview, out PendingIdentity metadata, bool deferObjects = false)
+            bool blindReview, out PendingIdentity metadata, bool deferObjects = false, ExportState export = null)
         {
             PendingIdentity pending = null;
             var checks = new List<SubmissionCheck>(blindReview ? 10 : 8);
@@ -91,6 +116,7 @@ namespace Manuscript_guide.Services
             Read(SavedTitle, () =>
             {
                 bool saved = doc.Saved;
+                if (export != null) export.Saved = saved;
                 bool hasPath = !string.IsNullOrWhiteSpace(doc.Path);
                 savedToFile = saved && hasPath;
                 checks.Add(new SubmissionCheck(savedToFile.Value ? SubmissionLevel.Info : SubmissionLevel.Review,
@@ -120,6 +146,7 @@ namespace Manuscript_guide.Services
                 Read(PrivacyTitle, () =>
                 {
                     bool enabled = doc.RemovePersonalInformation;
+                    if (export != null) export.Privacy = enabled;
                     checks.Add(new SubmissionCheck(enabled ? SubmissionLevel.Info : SubmissionLevel.Review,
                         PrivacyTitle, enabled ? "已开启此选项，仍需复核实际投稿文件。" :
                         "未开启此选项。请用 Word 的“检查文档”复核个人信息。"));
@@ -128,12 +155,14 @@ namespace Manuscript_guide.Services
             Read(RevisionTitle, () =>
             {
                 int count = doc.Revisions.Count;
+                if (export != null) export.Revisions = count;
                 checks.Add(new SubmissionCheck(count > 0 ? SubmissionLevel.Attention : SubmissionLevel.Info,
                     RevisionTitle, $"正文有 {count} 处未决修订。仅统计主文档，其他区域请另行核对。"));
             });
             Read(TrackingTitle, () =>
             {
                 bool enabled = doc.TrackRevisions;
+                if (export != null) export.Tracking = enabled;
                 checks.Add(new SubmissionCheck(enabled ? SubmissionLevel.Review : SubmissionLevel.Info,
                     TrackingTitle, enabled ? "修订已开启，继续编辑时可能留下修改记录。" :
                     "修订已关闭。关闭开关不会移除已有修订。"));
@@ -141,6 +170,7 @@ namespace Manuscript_guide.Services
             Read(CommentTitle, () =>
             {
                 int count = doc.Comments.Count;
+                if (export != null) export.Comments = count;
                 checks.Add(new SubmissionCheck(count > 0 ? SubmissionLevel.Attention : SubmissionLevel.Info,
                     CommentTitle, $"Word 报告 {count} 条批注。" + (count > 0 ? "请核对当前提交版本是否应保留批注。" : "")));
             });
@@ -148,6 +178,7 @@ namespace Manuscript_guide.Services
             {
                 var bookmarks = doc.Bookmarks;
                 int count = bookmarks.Count;
+                if (export != null) export.Bookmarks = count;
                 AddBookmarks(checks, count, () =>
                 {
                     object type = Word.WdReferenceType.wdRefTypeBookmark;
@@ -413,7 +444,13 @@ namespace Manuscript_guide.Services
             }
 
             internal bool Step(List<SubmissionCheck> rows, Func<int> count, Func<int, ObjectKind> read,
-                CancellationToken token)
+                CancellationToken token) => StepCollection(rows, () => count, getCount => getCount(),
+                    (unused, index) => read(index), token);
+
+            // Obtain a fresh collection for each synchronous slice. Both Count and
+            // every indexed read use that one collection, never a previous slice's RCW.
+            internal bool StepCollection<T>(List<SubmissionCheck> rows, Func<T> acquire, Func<T, int> count,
+                Func<T, int, ObjectKind> read, CancellationToken token)
             {
                 if (done) throw new InvalidOperationException("Object group already finished.");
                 token.ThrowIfCancellationRequested();
@@ -422,17 +459,19 @@ namespace Manuscript_guide.Services
                 elapsed.Start();
                 try
                 {
-                    int current = count();
+                    T collection = acquire();
+                    token.ThrowIfCancellationRequested();
+                    int current = count(collection);
                     if (current < 0) throw new InvalidOperationException();
                     if (total < 0) total = current;
                     if (current != total) reason = "分批读取时对象数量发生变化，请重新核验。";
                     else
                     {
                         int limit = Math.Min(Math.Min(total, ObjectLimit), inspected + 8);
-                        while (inspected < limit)
+                        while (inspected < limit && elapsed.ElapsedMilliseconds < 600)
                         {
                             token.ThrowIfCancellationRequested();
-                            ObjectKind kind = read(inspected + 1);
+                            ObjectKind kind = read(collection, inspected + 1);
                             inspected++;
                             if (kind == ObjectKind.Linked) linked++;
                             if (kind == ObjectKind.Container) containers++;

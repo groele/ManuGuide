@@ -19,6 +19,14 @@ namespace ManuscriptGuide.RegressionTests
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--versions")
+            {
+                RunManuscriptVersionDiffTests();
+                RunManuscriptVersionTests();
+                RunVersionDialogTests();
+                if (args.Contains("--word")) RunVersionWordTests();
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--marker-ownership")
             {
                 Run("Word mixed fills, manual colors and cross-module ownership", CheckMarkerOwnership);
@@ -92,6 +100,11 @@ namespace ManuscriptGuide.RegressionTests
             RunJournalFileTests();
             RunJournalRevisionTests();
             RunPackageAuditTests();
+            RunPackageTerminologyTests();
+            RunManuscriptVersionDiffTests();
+            RunManuscriptVersionTests();
+            RunVersionDialogTests();
+            RunSubmissionReadinessTests();
             RunSubmissionIdentityTests();
             RunPlatformIntegrationTests();
             RunJournalScriptCompilerTests();
@@ -157,6 +170,7 @@ namespace ManuscriptGuide.RegressionTests
                 RunWordWriteGuardWordTests();
                 RunJournalScriptWordTests();
                 RunSubmissionWordTests();
+                RunVersionWordTests();
                 RunWordCorrectionTests();
                 RunWordScanSafetyTests();
                 Run("Word sparse and full format indexes agree", TestSparseFormatting);
@@ -237,7 +251,22 @@ namespace ManuscriptGuide.RegressionTests
                         // Never delete a caller-provided parent or a pre-existing directory.
                         if (Directory.Exists(root) && Path.GetFileName(root) == leaf &&
                             (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0)
+                        {
+                            // Git marks loose objects and pack files read-only on Windows. Only
+                            // normalize files inside the uniquely allocated test directory.
+                            void ClearFixtureAttributes(DirectoryInfo dir)
+                            {
+                                foreach (var entry in dir.EnumerateFileSystemInfos())
+                                {
+                                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                                    if (entry is DirectoryInfo child) ClearFixtureAttributes(child);
+                                    else if ((entry.Attributes & FileAttributes.ReadOnly) != 0)
+                                        entry.Attributes &= ~FileAttributes.ReadOnly;
+                                }
+                            }
+                            ClearFixtureAttributes(new DirectoryInfo(root));
                             Directory.Delete(root, true);
+                        }
                     }
                 }
                 catch (Exception ex)

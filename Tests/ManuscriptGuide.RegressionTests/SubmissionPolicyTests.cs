@@ -116,7 +116,7 @@ namespace ManuscriptGuide.RegressionTests
                 var blindReport = Create(text, true);
                 string html = blindReport.ToHtml();
                 AssertTrue(!report.SameSnapshot(blindReport) && !html.Contains("PRIVATE") && !html.Contains("abc@example") &&
-                    html.Contains("双盲核验") && blindReport.Groups.Count == 4, "identity disclosure in report");
+                    html.Contains("双盲核验") && blindReport.Groups.Count == 5, "identity disclosure in report");
                 journal.RuleScript += "\n# harmless";
                 AssertTrue(report.SameSnapshot(Create(text)), "trivia changed policy");
                 journal.RuleScript = "limit abstract_words 100";

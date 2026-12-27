@@ -71,6 +71,66 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(SubmissionLength.Inspect("Introduction\rBody\rFunding", policy, CancellationToken.None)
                     .Single().Level == SubmissionLevel.Unknown, "closing alias ambiguity");
             });
+            Run("Body length identifies separate captions, supplementary sections and bilingual boundaries", () =>
+            {
+                var policy = new SubmissionPolicy { BodyWords = 3, BodyHan = 2 };
+                foreach (string start in new[] { "1. Introduction (引言)", "前 言", "绪论（Introduction）", "第1章 引言 / Introduction" })
+                foreach (string end in new[] { "Figure Legends", "Table Captions", "图注（Figure captions）", "表注",
+                    "Figure and Table Legends", "Legends to Figures", "Supplementary Data", "Supporting Materials",
+                    "Supplementary Materials and Methods", "补充图表", "Code availability", "References（参考文献）" })
+                {
+                    string sample = "Contents\r\nFigure Legends\t8\r\n" + start + "\r\nA test film. 样品\r\n" +
+                        end + "\r\nPrivate data from excluded captions. 文后\r\nReferences";
+                    var rows = SubmissionLength.Inspect(sample, policy, CancellationToken.None);
+                    AssertTrue(rows.Count == 3 && rows.All(r => r.Level == SubmissionLevel.Info && r.Target == null) &&
+                        rows[0].Detail.Contains("3 个英文词") && rows[1].Detail.Contains("2 个汉字") &&
+                        rows[2].Detail.Contains("第 3 段") && rows[2].Detail.Contains("第 5 段"),
+                        "failed title or boundaries " + start + ", " + end);
+                }
+            });
+            Run("Body length preserves ordinary prose, inline captions and late methods before back matter", () =>
+            {
+                const string sample = "Introduction\rA test.\rFigure legends describe results.\rFigure 1. Red.\r" +
+                    "2. Discussion\r3. Online Methods\rTwo words\rTable Captions\rIgnore this.\rReferences";
+                var rows = SubmissionLength.Inspect(sample, new SubmissionPolicy { BodyWords = 13 }, CancellationToken.None);
+                AssertTrue(rows.Count == 2 && rows[0].Detail.Contains("13 个英文词") &&
+                    rows[1].Detail.Contains("已计入方法") && rows[1].Detail.Contains("独立图注或表注"),
+                    "prose, standalone captions or late methods were miscounted");
+                foreach (var text in new[] { "A new introduction (引言)", "Introduction (引言) describes the methods",
+                    "引言（Results）", "Introduction / Contents", "Introduction （引言)" })
+                    AssertTrue(SubmissionLength.Inspect(text + "\rTwo words\rReferences",
+                        new SubmissionPolicy { BodyWords = 5 }, CancellationToken.None).Single().Level == SubmissionLevel.Unknown,
+                        "partial bilingual phrase became a heading");
+            });
+            Run("Body length declines early cutoffs and recognizes methods inside a separate supplement", () =>
+            {
+                var policy = new SubmissionPolicy { BodyWords = 2 };
+                policy.AddSection("Methods", new[] { "PRIVATE_EXPERIMENT" }, 1);
+                policy.AddSection("Figure captions", new[] { "PRIVATE_CAPTIONS" }, 2);
+                foreach (var start in new[] { "References", "Author contributions", "致谢", "PRIVATE_CAPTIONS" })
+                foreach (var after in new[] { "Online Methods", "第3章 研究方法", "Results", "PRIVATE_EXPERIMENT" })
+                {
+                    string text = "Introduction\rTwo words\r" + start + "\rMore text\r" + after + "\rLate text.\rReferences";
+                    var row = SubmissionLength.Inspect(text, policy, CancellationToken.None).Single();
+                    AssertTrue(row.Level == SubmissionLevel.Unknown && row.RuleId == "length.scope" &&
+                        row.Detail.Contains("后置") && !row.Detail.Contains("PRIVATE"), "early cutoff was silently accepted");
+                }
+                var profile = new JournalStandard { Name = "PRIVATE_JOURNAL", ScriptEnabled = true,
+                    RuleScript = "limit body_words 2\nsection \"Introduction\" [\"PRIVATE_INTRO\"]\n" +
+                        "section \"Figure captions\" [\"PRIVATE_CAPTIONS\"]" };
+                var report = SubmissionReport.Create(DateTime.UtcNow, new System.Collections.Generic.List<SubmissionCheck>(),
+                    "PRIVATE_INTRO\rTwo words\rPRIVATE_CAPTIONS\rExtra words.", CancellationToken.None, profile, true);
+                var html = report.ToHtml();
+                AssertTrue(html.Contains("独立图注或表注") && html.Contains("2 个英文词") &&
+                    !html.Contains("PRIVATE") && !html.Contains("Extra words"), "blind output exposed an alias or source text");
+                foreach (var supplement in new[] { "Supplementary Information", "Supporting Materials", "Appendix A", "附录一" })
+                {
+                    var rows = SubmissionLength.Inspect("Introduction\rTwo words\rPRIVATE_CAPTIONS\rFig. 1. Private.\r" +
+                        supplement + "\rMethods\rAdditional text.", policy, CancellationToken.None);
+                    AssertTrue(rows.Count == 2 && rows.All(x => x.Level == SubmissionLevel.Info && !x.Detail.Contains("PRIVATE")) &&
+                        rows[0].Detail.Contains("2 个英文词"), "supplemental methods changed main counts");
+                }
+            });
             Run("Body length remains opt-in, language aware and cancellable", () =>
             {
                 const string sample = "引言\r汉字\r参考文献";

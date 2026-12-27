@@ -13,14 +13,89 @@ namespace Manuscript_guide.Services
         private const int ParagraphLength = 16384, HeadingLength = 256;
         private static readonly char[] Breaks = { '\r', '\n', '\v', '\f', '\a', '\u2028', '\u2029' };
         private static readonly char[] FieldMarks = { '\u0013', '\u0014', '\u0015' };
-        private static readonly string[] Starts = { "INTRODUCTION", "引言", "绪论" };
-        private const string Scope = "从引言标题后至首个可识别的文后独立标题前，不含两端标题。计入区间内小标题、图注和表格的可见文字。请按期刊口径复核。";
+        private enum Heading { None, Intro, Methods, Body, References, Appendix, Supplement, Captions, Statements, Thanks }
 
-        private static bool Closing(string key) => SubmissionSections.IsEnd(key) ||
-            SubmissionStructure.IsClosingPart(key) || key == "ACKNOWLEDGEMENTS" || key == "ACKNOWLEDGMENTS" ||
-            key == "致谢" || key == "声明" || key == "DECLARATIONS" || key == "DECLARATION" ||
-            key == "伦理声明" || key == "ETHICS STATEMENT" || key == "ETHICS APPROVAL" ||
-            key == "参考文献(REFERENCES)" || key == "REFERENCES（参考文献）";
+        private static readonly Dictionary<string, Heading> Fixed = BuildHeadings();
+        private static readonly bool[] HeadingInitials = BuildInitials();
+
+        // Shared closing labels and numbering prefixes, plus this module's full vocabulary.
+        private static bool[] BuildInitials()
+        {
+            var possible = new bool[128];
+            foreach (char c in "ABCDEFILMPRSVWX") possible[c] = true;
+            foreach (string key in Fixed.Keys) if (key[0] < possible.Length) possible[key[0]] = true;
+            return possible;
+        }
+
+        private static Dictionary<string, Heading> BuildHeadings()
+        {
+            var values = new Dictionary<string, Heading>(StringComparer.Ordinal);
+            void Register(Heading kind, params string[] keys)
+            {
+                foreach (var key in keys) values.Add(key, kind);
+            }
+            Register(Heading.Intro, "INTRODUCTION", "引言", "绪论", "前言");
+            Register(Heading.Methods, "METHODS", "MATERIALS AND METHODS", "MATERIALS & METHODS", "METHODS AND MATERIALS",
+                "METHODOLOGY", "EXPERIMENTAL SECTION", "EXPERIMENTAL METHODS", "ONLINE METHODS", "STAR METHODS", "STAR★METHODS",
+                "方法", "实验方法", "研究方法", "材料与方法", "材料和方法", "实验部分");
+            Register(Heading.Body, "RESULTS", "RESULTS AND DISCUSSION", "RESULTS & DISCUSSION", "DISCUSSION", "CONCLUSION",
+                "CONCLUSIONS", "CONCLUSIONS AND OUTLOOK", "结果", "讨论", "结果与讨论", "结果和讨论", "研究结果", "结论", "总结与展望");
+            Register(Heading.Captions, "FIGURE LEGENDS", "FIGURE CAPTIONS", "TABLE LEGENDS", "TABLE CAPTIONS",
+                "FIGURE AND TABLE LEGENDS", "FIGURE AND TABLE CAPTIONS", "LEGENDS TO FIGURES", "图注", "表注", "图表说明",
+                "图注与表注", "图注和表注", "图片说明");
+            Register(Heading.Supplement, "SUPPORTING MATERIAL", "SUPPORTING MATERIALS", "SUPPLEMENTARY DATA",
+                "SUPPLEMENTARY FIGURE LEGENDS", "SUPPLEMENTARY MATERIALS AND METHODS", "SUPPLEMENTAL METHODS",
+                "SUPPLEMENTAL FIGURES", "SUPPLEMENTAL TABLES", "补充数据", "补充方法", "补充图表", "补充图注", "支持信息");
+            Register(Heading.Thanks, "ACKNOWLEDGEMENTS", "ACKNOWLEDGMENTS", "致谢");
+            Register(Heading.Statements, "声明", "DECLARATIONS", "DECLARATION", "伦理声明", "ETHICS STATEMENT",
+                "ETHICS APPROVAL", "CODE AVAILABILITY", "CODE AVAILABILITY STATEMENT", "代码可用性", "代码可用性声明");
+            return values;
+        }
+
+        private static Heading StandardHeading(string key)
+        {
+            if (Fixed.TryGetValue(key, out var kind)) return kind;
+            if (SubmissionStructure.IsClosingPart(key)) return Heading.Statements;
+            if (!SubmissionSections.IsEnd(key)) return Heading.None;
+            if (key.StartsWith("APPEND", StringComparison.Ordinal) || key.StartsWith("附录", StringComparison.Ordinal))
+                return Heading.Appendix;
+            if (key.StartsWith("SUPP", StringComparison.Ordinal) || key.StartsWith("补充", StringComparison.Ordinal))
+                return Heading.Supplement;
+            return Heading.References;
+        }
+
+        // Bilingual titles must be a single standalone label. Never treat a
+        // sentence beginning with a heading, or a numbered caption, as a boundary.
+        private static Heading Recognize(string key)
+        {
+            Heading heading = StandardHeading(key);
+            if (heading != Heading.None || key.Length == 0) return heading;
+            int split;
+            bool parens = key[key.Length - 1] == ')' || key[key.Length - 1] == '）';
+            if (parens) split = key.IndexOf(key[key.Length - 1] == ')' ? '(' : '（');
+            else split = key.IndexOf('/');
+            if (split < 1 || split >= key.Length - (parens ? 2 : 1)) return Heading.None;
+            string left = key.Substring(0, split).Trim();
+            string right = key.Substring(split + 1, key.Length - split - (parens ? 2 : 1)).Trim();
+            if (left.Length == 0 || right.Length == 0 || Latin(left[0]) == Latin(right[0])) return Heading.None;
+            heading = StandardHeading(left);
+            return heading != Heading.None && StandardHeading(right) == heading ? heading : Heading.None;
+        }
+
+        private static string Caption(Heading heading)
+        {
+            switch (heading)
+            {
+                case Heading.References: return "参考文献";
+                case Heading.Appendix: return "附录";
+                case Heading.Supplement: return "补充材料";
+                case Heading.Captions: return "独立图注或表注";
+                case Heading.Thanks: return "致谢";
+                case Heading.Statements: return "文后声明";
+                case Heading.Methods: return "方法";
+                default: return "正文";
+            }
+        }
 
         private static List<SubmissionCheck> Unknown(string message) => new List<SubmissionCheck>
         {
@@ -51,31 +126,40 @@ namespace Manuscript_guide.Services
 
         private static List<SubmissionCheck> InspectBody(string text, SubmissionPolicy policy, CancellationToken token)
         {
-            var starts = new HashSet<string>(Starts, StringComparer.Ordinal);
-            int groups = 0;
+            var aliases = new Dictionary<string, Heading>(StringComparer.Ordinal);
+            int intros = 0;
             foreach (var section in policy.Sections)
             {
-                bool intro = false;
-                foreach (string alias in section.Aliases)
-                    if (Array.IndexOf(Starts, SubmissionSections.HeadingKey(alias)) >= 0) { intro = true; break; }
-                if (!intro) continue;
-                if (++groups > 1) return Unknown("多组章节都可能表示引言，请统一引言别名。");
+                token.ThrowIfCancellationRequested();
+                Heading group = Heading.None;
+                var keys = new List<string>(section.Aliases.Count);
                 foreach (string alias in section.Aliases)
                 {
                     string key = SubmissionSections.HeadingKey(alias);
-                    if (key.Length == 0 || Closing(key)) return Unknown("引言别名无效或与文后标题冲突，请调整章节设置。");
-                    starts.Add(key);
+                    keys.Add(key);
+                    Heading heading = Recognize(key);
+                    if (heading == Heading.None) continue;
+                    if (group != Heading.None && group != heading)
+                        return Unknown("同一组章节别名指向不同的统计边界，请核对章节设置。");
+                    group = heading;
+                }
+                if (group == Heading.None) continue;
+                if (group == Heading.Intro && ++intros > 1)
+                    return Unknown("多组章节都可能表示引言，请统一引言别名。");
+                foreach (string key in keys)
+                {
+                    if (key.Length == 0 || aliases.TryGetValue(key, out var prior) && prior != group)
+                        return Unknown("章节别名无效或与其他标题冲突，请核对章节设置。");
+                    aliases[key] = group;
                 }
             }
 
-            // Skip unambiguous prose before allocating a normalized heading. Preserve
-            // all numbering, wrappers, non-ASCII prefixes and custom alias initials.
-            var possible = new bool[128];
-            foreach (char c in "ABCDEFILMPRSVWX") possible[c] = true;
-            foreach (string alias in starts)
-                if (alias.Length != 0 && alias[0] < possible.Length) possible[alias[0]] = true;
+            var possible = aliases.Count == 0 ? HeadingInitials : (bool[])HeadingInitials.Clone();
+            foreach (string key in aliases.Keys) if (key[0] < possible.Length) possible[key[0]] = true;
 
-            int from = -1, until = -1, paragraphs = 0;
+            int from = -1, until = -1, paragraphs = 0, startLine = 0, endLine = 0;
+            Heading endHeading = Heading.None;
+            bool inAppendix = false, includesMethods = false;
             // Continue checking for a second introduction even after a candidate end,
             // so a contents page or a second manuscript cannot yield a clean verdict.
             for (int pos = 0; pos < text.Length;)
@@ -95,19 +179,38 @@ namespace Manuscript_guide.Services
                 string line = text.Substring(first, last - first);
                 if (SubmissionSections.ContentsLine(line)) continue;
                 string key = SubmissionSections.HeadingKey(line);
-                if (starts.Contains(key))
+                var heading = aliases.Count != 0 && aliases.TryGetValue(key, out var mapped) ? mapped : Recognize(key);
+                if (heading == Heading.None) continue;
+                if (heading == Heading.Intro)
                 {
                     if (from >= 0) return Unknown("识别到多个引言标题，请核对目录、双语并列标题或分章结构。");
                     from = pos;
+                    startLine = paragraphs;
                 }
-                else if (until < 0 && Closing(key))
+                else if (heading == Heading.Methods || heading == Heading.Body)
                 {
-                    if (from >= 0) until = first;
-                    else if (SubmissionSections.IsEnd(key)) return Unknown("文献或附录标题在引言之前，请核对目录和章节顺序。");
+                    if (until >= 0 && !inAppendix)
+                        return Unknown($"第 {endLine} 段遇到{Caption(endHeading)}标题，第 {paragraphs} 段又出现{Caption(heading)}章节。请核对后置章节是否计入正文。");
+                    if (from >= 0 && until < 0 && heading == Heading.Methods) includesMethods = true;
+                }
+                else
+                {
+                    if (heading == Heading.Supplement || heading == Heading.Appendix) inAppendix = true;
+                    if (from < 0)
+                    {
+                        if (inAppendix || heading == Heading.References)
+                            return Unknown("文献、补充材料或附录标题在引言之前，请核对目录和章节顺序。");
+                    }
+                    else if (until < 0)
+                    {
+                        until = first;
+                        endLine = paragraphs;
+                        endHeading = heading;
+                    }
                 }
             }
-            if (from < 0) return Unknown("未找到唯一独立的引言、绪论、Introduction 或对应别名。");
-            if (until < 0) return Unknown("引言后缺少独立的致谢、声明、参考文献、附录或补充材料等文后标题。");
+            if (from < 0) return Unknown("未找到唯一独立的引言、绪论、前言、Introduction 或对应别名。");
+            if (until < 0) return Unknown("引言后缺少独立的致谢、声明、图注、表注、参考文献、附录或补充材料等文后标题。");
             Count(text, from, until, token, out int words, out int han);
             if (words + han == 0) return Unknown("两个标题之间未识别到英文词或汉字。");
 
@@ -126,8 +229,14 @@ namespace Manuscript_guide.Services
             }
             Add(policy.BodyWords, words, "英文正文字数", "英文词", "length.words");
             Add(policy.BodyHan, han, "中文正文字数", "汉字", "length.han");
+            // Report numeric positions and fixed categories only. Section names
+            // or their configured aliases may identify the manuscript or author.
             rows.Add(new SubmissionCheck(SubmissionLevel.Info, "正文字数范围",
-                Scope + (policy.BodyWords > 0 ? "英文按拉丁字母词估算，词内连字符和撇号不拆分，不计纯数字。" : ""), ruleId: "length.scope"));
+                $"第 {startLine} 段引言标题后至第 {endLine} 段{Caption(endHeading)}标题前，不含两端标题。" +
+                "按可见文字的换行和单元格分隔计段。计入区间内小标题、图注和表格文字。" +
+                (includesMethods ? "已计入方法章节。" : "") +
+                (policy.BodyWords > 0 ? "英文词内连字符和撇号不拆分，不计纯数字。" : "") +
+                "请按期刊口径复核。", ruleId: "length.scope"));
             return rows;
         }
 

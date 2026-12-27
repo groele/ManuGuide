@@ -20,7 +20,7 @@ namespace Manuscript_guide.UI
         private void PackageAudit_Click(object sender, RoutedEventArgs args)
         {
             if (!IsIdle) return;
-            try { new PackageAuditDialog().ShowFor(this); }
+            try { new PackageAuditDialog(JournalStandards.Active(SettingsManager.Current)).ShowFor(this); }
             catch (Exception) { ShowToast("无法打开多文件核对，请稍后重试。"); }
         }
     }
@@ -41,15 +41,25 @@ namespace Manuscript_guide.UI
         private readonly Button close = Action("关闭");
         private readonly CheckBox pending = new CheckBox { Content = "只看待办", VerticalAlignment = VerticalAlignment.Center };
         private readonly WrapPanel toolbar = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
+        private readonly CheckBox useTerms = new CheckBox { Content = "按期刊核对用词", VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock profileName = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+        private readonly Button choose = Action("选择方案…");
+        private readonly TextBox filter = new TextBox { MinWidth = 110, Padding = new Thickness(4, 2, 4, 2),
+            VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 128 };
+        private readonly Button clearFilter = Action("清除");
+        private JournalStandard journal;
         private Window window;
         private CancellationTokenSource active;
         private PackageResult report;
 
-        internal PackageAuditDialog()
+        internal PackageAuditDialog() : this(null) { }
+
+        internal PackageAuditDialog(JournalStandard saved)
         {
             Margin = new Thickness(18, 14, 18, 14);
             LastChildFill = true;
-            var intro = Text("只读取本机已保存的 DOCX 或 UTF-8 文本。核对主图、补图和表格的引用与图注。请先保存 Word 中的改动。");
+            var intro = Text("核对图表编号、标题与交稿残留。只读本机 DOCX 和 UTF-8 文本，请先保存改动。");
             AddDocked(intro, System.Windows.Controls.Dock.Top);
             for (int i = 0; i < Roles.Length; ++i)
             {
@@ -70,6 +80,16 @@ namespace Manuscript_guide.UI
             AutomationProperties.SetName(listing, "核对文件和角色");
             listing.SelectionChanged += (s, e) => remove.IsEnabled = listing.SelectedIndex >= 0;
             AddDocked(listing, System.Windows.Controls.Dock.Top);
+            var profile = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            choose.Margin = new Thickness(0);
+            choose.Click += (s, e) => ChooseJournal();
+            SetDock(choose, System.Windows.Controls.Dock.Right);
+            profile.Children.Add(choose);
+            useTerms.Click += (s, e) => ResetChecks();
+            profile.Children.Add(useTerms);
+            profile.Children.Add(profileName);
+            SetJournal(saved, false);
+            AddDocked(profile, System.Windows.Controls.Dock.Top);
             var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 10, 0, 0) };
             run.IsDefault = true;
@@ -95,9 +115,61 @@ namespace Manuscript_guide.UI
             AutomationProperties.SetLiveSetting(summary, AutomationLiveSetting.Polite);
             row.Children.Add(summary);
             AddDocked(row, System.Windows.Controls.Dock.Top);
+            var search = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
+            var label = new Label { Content = "筛选(_F)", Target = filter, Padding = new Thickness(0, 3, 9, 3) };
+            AutomationProperties.SetName(filter, "筛选文件角色、编号或期刊用词");
+            filter.ToolTip = "例如：补充材料、图 S1、手工 #1。仅影响显示，导出仍含全部项目。";
+            filter.TextChanged += (s, e) => { clearFilter.IsEnabled = filter.Text.Length > 0; Display(); };
+            clearFilter.MinWidth = 52;
+            clearFilter.Margin = new Thickness(6, 0, 0, 0);
+            clearFilter.Click += (s, e) => { filter.Clear(); filter.Focus(); };
+            SetDock(clearFilter, System.Windows.Controls.Dock.Right);
+            search.Children.Add(clearFilter);
+            search.Children.Add(label);
+            search.Children.Add(filter);
+            AddDocked(search, System.Windows.Controls.Dock.Top);
             AutomationProperties.SetName(findings, "核对结果");
             Children.Add(findings);
             Changed(-1);
+        }
+
+        private void ChooseJournal()
+        {
+            if (active != null) return;
+            var picker = new OpenFileDialog { Filter = "期刊规范 (*.json)|*.json", Title = "选择本次核对的期刊方案" };
+            if (picker.ShowDialog(window) != true) return;
+            try
+            {
+                PackageReader.ValidateLocal(picker.FileName);
+                SetJournal(JournalFile.ReadWithFontValidation(picker.FileName, false), true);
+                ResetChecks();
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException))
+            {
+                summary.Text = "无法读取该期刊方案。已保留原来的设置，请检查本地 JSON 文件。";
+            }
+        }
+
+        private void SetJournal(JournalStandard value, bool enabled)
+        {
+            journal = value?.Copy();
+            journal?.ClearRepairPermissions();
+            profileName.Text = journal?.Name ?? "选择本地期刊 JSON";
+            profileName.ToolTip = journal == null ? "不会导入或更改当前期刊。" :
+                journal.Name + "。本次使用已保存的规则副本。仅核对文字，不改写文件。";
+            useTerms.IsChecked = enabled && journal != null;
+        }
+
+        private void ResetChecks()
+        {
+            report = null;
+            pending.IsChecked = false;
+            filter.Clear();
+            summary.Text = "核对设置已变化，请重新核对。";
+            findings.Text = useTerms.IsChecked == true ?
+                "检查本次方案中已启用的手工和脚本用词。规则写法仅在本窗口显示，清单只列规则编号、文件角色、次数和段号。字体与正斜体请在 Word 中检查。" :
+                "本次检查标题、图表编号、交叉引用报错和草稿标记。";
+            UpdateActions();
         }
 
         private void AddDocked(UIElement child, System.Windows.Controls.Dock side) { SetDock(child, side); Children.Add(child); }
@@ -108,7 +180,7 @@ namespace Manuscript_guide.UI
         internal void ShowFor(DependencyObject owner)
         {
             window = new Window { Title = "多文件核对 · ManuGuide", Content = this,
-                Width = 676, Height = 574, MinWidth = 514, MinHeight = 440, ShowInTaskbar = false,
+                Width = 694, Height = 620, MinWidth = 514, MinHeight = 500, ShowInTaskbar = false,
                 Background = SystemColors.WindowBrush, Foreground = SystemColors.WindowTextBrush,
                 FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 13,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner };
@@ -152,6 +224,7 @@ namespace Manuscript_guide.UI
         {
             report = null;
             pending.IsChecked = false;
+            filter.Clear();
             listing.Items.Clear();
             for (int n = 0; n < files.Count; ++n)
             {
@@ -172,6 +245,10 @@ namespace Manuscript_guide.UI
             bool idle = active == null;
             toolbar.IsEnabled = listing.IsEnabled = idle;
             remove.IsEnabled = listing.SelectedIndex >= 0;
+            choose.IsEnabled = idle;
+            useTerms.IsEnabled = idle && journal != null;
+            filter.IsEnabled = idle && report != null;
+            clearFilter.IsEnabled = filter.IsEnabled && filter.Text.Length > 0;
             run.IsEnabled = idle && files.Any(f => f.Role == PackageRole.Main);
             run.Content = report == null ? "开始核对" : "重新核对";
             export.IsEnabled = pending.IsEnabled = idle && report != null;
@@ -189,10 +266,15 @@ namespace Manuscript_guide.UI
         private void Display()
         {
             if (report == null) return;
+            string query = filter.Text.Trim();
             var items = report.Findings.Where(row => pending.IsChecked != true || row.Level != "Info")
+                .Where(row => query.Length == 0 || (row.Title + " " + row.Detail + " " + row.LocalHint)
+                    .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
                 .OrderBy(row => row.Level == "Unknown" ? 0 : row.Level == "Review" ? 1 : 2);
-            var text = string.Join("\r\n\r\n", items.Select(row => $"【{row.Label}】{row.Title}\r\n{row.Detail}"));
-            findings.Text = text.Length == 0 ? "本次核对范围内没有待办项。" : text;
+            var text = string.Join("\r\n\r\n", items.Select(row => $"【{row.Label}】{row.Title}\r\n" +
+                (string.IsNullOrEmpty(row.LocalHint) ? "" : row.LocalHint + "（仅本机显示）\r\n") + row.Detail));
+            findings.Text = text.Length != 0 ? text : query.Length == 0 ?
+                "本次核对范围内没有待办项。" : "没有符合筛选条件的项目。请清除筛选或取消“只看待办”。";
             findings.ScrollToHome();
         }
 
@@ -201,16 +283,17 @@ namespace Manuscript_guide.UI
             if (active != null) return;
             var previous = report;
             var snapshot = files.ToArray();
+            var profile = useTerms.IsChecked == true ? journal : null;
             using (var pendingRun = new CancellationTokenSource())
             {
                 active = pendingRun;
                 report = null;
                 findings.Clear();
-                summary.Text = "正在读取已保存的文件并比对图表…";
+                summary.Text = "正在读取已保存的文件并核对各项要求…";
                 UpdateActions();
                 try
                 {
-                    var current = await Task.Run(() => PackageAudit.Run(snapshot, pendingRun.Token), pendingRun.Token);
+                    var current = await Task.Run(() => PackageAudit.Run(snapshot, profile, pendingRun.Token), pendingRun.Token);
                     pendingRun.Token.ThrowIfCancellationRequested();
                     ShowResult(current);
                     if (destination == null) return;

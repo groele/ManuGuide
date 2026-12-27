@@ -41,8 +41,8 @@ namespace ManuscriptGuide.RegressionTests
                 var report = SubmissionReport.Build(DateTime.Now, hostRows, null, CancellationToken.None);
                 hostRows.Clear();
                 var html = report.ToHtml();
-                AssertTrue(report.Pending == 4 && report.Groups.Count == 3 &&
-                    report.Groups[0].Rows[1].Target == null && html.Contains("未核验 2") &&
+                AssertTrue(report.Pending == 5 && report.Groups.Count == 4 &&
+                    report.Groups[0].Rows[1].Target == null && html.Contains("未核验 3") &&
                     !html.Contains("<img") && !html.Contains("<script") && !html.Contains("private-anchor") &&
                     html.Contains("&lt;script&gt;") && html.Contains("default-src 'none'") &&
                     html.Contains("A &amp; B"), "unsafe or incomplete submission export");
@@ -130,7 +130,7 @@ namespace ManuscriptGuide.RegressionTests
                     CheckBackup(count > list.Children.Count && list.Children.OfType<Border>().Count() == report.Pending &&
                         Get<Button>("btnSubmissionExport").IsEnabled, "pending view lost rows");
                     var sections = Get<ComboBox>("submissionGroup");
-                    CheckBackup(sections.Items.Count == 4 && Get<TextBlock>("submissionProfile").Text.Contains("5 项要求"), "profile header");
+                    CheckBackup(sections.Items.Count == 5 && Get<TextBlock>("submissionProfile").Text.Contains("5 项要求"), "profile header");
                     sections.SelectedIndex = 1;
                     CheckBackup(list.Children.OfType<Border>().Count() == 2, "group leaked other sections");
                     sections.SelectedIndex = 0;
@@ -165,7 +165,7 @@ namespace ManuscriptGuide.RegressionTests
                         CancellationToken.None, journal, false, report);
                     pane.DisplaySubmission(updated, "fixture");
                     var changes = Get<Button>("btnSubmissionChanges");
-                    CheckBackup(changes.Visibility == Visibility.Visible && sections.Items.Count == 5, "change entry missing");
+                    CheckBackup(changes.Visibility == Visibility.Visible && sections.Items.Count == 6, "change entry missing");
                     changes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     CheckBackup(list.Children.OfType<Border>().Count() == updated.Compare(report).Count &&
                         pending.Visibility == Visibility.Collapsed && !pending.IsEnabled, "filter hid changes");
@@ -196,7 +196,7 @@ namespace ManuscriptGuide.RegressionTests
                     CheckBackup(sections.SelectedIndex == 0 && changes.Visibility == Visibility.Collapsed,
                         "blind toggle silently hid new findings or exposed old differences");
                     sections.SelectedIndex = 2;
-                    CheckBackup(sections.Items.Count == 5 && Get<CheckBox>("submissionBlind").IsChecked == true &&
+                    CheckBackup(sections.Items.Count == 6 && Get<CheckBox>("submissionBlind").IsChecked == true &&
                         list.Children.OfType<Border>().Count() >= 2, "missing blind review signals");
                     if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1" && Directory.Exists("work"))
                     {
@@ -276,12 +276,33 @@ namespace ManuscriptGuide.RegressionTests
                     }
                     finally { group.IsEnabledChanged -= editDuringExport; }
                     CheckBackup(await pane.RunSubmissionAsync(), "new check after concurrent edit failed");
+                    // A status-only edit leaves both the text and unsaved flag unchanged.
+                    // The last export gate must still retain the previous file.
+                    bool tracking = doc.TrackRevisions;
+                    bool toggled = false;
+                    DependencyPropertyChangedEventHandler changeTracking = (sender, args) =>
+                    {
+                        if (toggled || !(bool)args.NewValue) return;
+                        toggled = true;
+                        doc.TrackRevisions = !tracking;
+                    };
+                    group.IsEnabledChanged += changeTracking;
+                    try
+                    {
+                        CheckBackup(!await pane.ExportCurrentSubmissionAsync(path) && toggled &&
+                            File.ReadAllText(path) == "retain-on-race", "a changed tracking flag overwrote the export");
+                    }
+                    finally
+                    {
+                        group.IsEnabledChanged -= changeTracking;
+                        doc.TrackRevisions = tracking;
+                    }
                     doc.SaveAs2(Path.Combine(root, "saved-submission.docx"),
                         Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
                     var toggle = (CheckBox)pane.FindName("submissionBlind");
                     toggle.IsChecked = true;
                     CheckBackup(await pane.RunSubmissionAsync() && doc.Saved &&
-                        ((ComboBox)pane.FindName("submissionGroup")).Items.Count == 5, "blind pane dirtied the file");
+                        ((ComboBox)pane.FindName("submissionGroup")).Items.Count == 6, "blind pane dirtied the file");
                     CheckBackup(await pane.ExportCurrentSubmissionAsync(path) && doc.Saved &&
                         File.ReadAllText(path).Contains("双盲核验"), "blind revalidation failed");
                     doc.Range(0, 7).Font.Hidden = -1;

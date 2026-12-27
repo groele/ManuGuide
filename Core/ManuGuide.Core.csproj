@@ -36,6 +36,9 @@
     <Compile Include="..\Manuscript guide\Services\SubmissionSections.cs"><Link>Shared\SubmissionSections.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionStructure.cs"><Link>Shared\SubmissionStructure.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageAudit.cs"><Link>Shared\PackageAudit.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageTerminology.cs"><Link>Shared\PackageTerminology.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionReadiness.cs"><Link>Shared\SubmissionReadiness.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\MultiPatternTextMatcher.cs"><Link>Shared\MultiPatternTextMatcher.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageReader.cs"><Link>Shared\PackageReader.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageReferences.cs"><Link>Shared\PackageReferences.cs</Link></Compile>
   </ItemGroup>

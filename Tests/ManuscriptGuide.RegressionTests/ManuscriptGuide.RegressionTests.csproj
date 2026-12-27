@@ -62,7 +62,12 @@
     <Compile Include="SubmissionSectionsTests.cs" />
     <Compile Include="SubmissionLengthTests.cs" />
     <Compile Include="JournalRevisionTests.cs" />
+    <Compile Include="ManuscriptVersionTests.cs" />
+    <Compile Include="ManuscriptVersionHostTests.cs" />
+    <Compile Include="ManuscriptVersionDiffTests.cs" />
     <Compile Include="PackageAuditTests.cs" />
+    <Compile Include="PackageTerminologyTests.cs" />
+    <Compile Include="SubmissionReadinessTests.cs" />
     <Compile Include="SubmissionIdentityTests.cs" />
     <Compile Include="PlatformIntegrationTests.cs" />
     <Compile Include="SubmissionCatalogTests.cs" />

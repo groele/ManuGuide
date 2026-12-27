@@ -72,16 +72,16 @@ namespace ManuscriptGuide.RegressionTests
                     SubmissionReport.Refresh(DateTime.Now, new List<SubmissionCheck>(), ReviewExample,
                         CancellationToken.None, journal, blind, prior);
                 var first = Refresh(null);
-                AssertTrue(first.Groups.Count == 4 && first.Groups[1].Rows[0].Level == SubmissionLevel.Info &&
-                    first.Groups[3].Name == "作者年份引文" && first.Groups[3].Rows.Count(r => r.Level == SubmissionLevel.Review) == 2,
+                AssertTrue(first.Groups.Count == 5 && first.Groups[1].Rows[0].Level == SubmissionLevel.Info &&
+                    first.Groups[4].Name == "作者年份引文" && first.Groups[4].Rows.Count(r => r.Level == SubmissionLevel.Review) == 2,
                     "provider selection or author-year audit incorrect");
                 var html = Refresh(first, true).ToHtml();
                 AssertTrue(!html.Contains("PRIVATE") && !html.Contains("Clark") && !html.Contains("Taylor") &&
                     html.Contains("必需章节 1"), "identity leaked in HTML");
                 journal.RuleScript = journal.RuleScript.Replace("Introduction", "Background");
                 var updated = Refresh(first);
-                AssertTrue(updated.ReusedGroups == 2 && ReferenceEquals(first.Groups[2], updated.Groups[2]) &&
-                    ReferenceEquals(first.Groups[3], updated.Groups[3]) && !ReferenceEquals(first.Groups[1], updated.Groups[1]) &&
+                AssertTrue(updated.ReusedGroups == 3 && ReferenceEquals(first.Groups[3], updated.Groups[3]) && ReferenceEquals(first.Groups[2], updated.Groups[2]) &&
+                    ReferenceEquals(first.Groups[4], updated.Groups[4]) && !ReferenceEquals(first.Groups[1], updated.Groups[1]) &&
                     !updated.SameProfile(first) &&
                     updated.Groups[1].Rows[0].Level == SubmissionLevel.Attention, "alias-only change missed");
                 journal.RuleScript = "citations manual\nchecks configured\nrequire funding";
@@ -91,7 +91,7 @@ namespace ManuscriptGuide.RegressionTests
                     !manual.Groups[1].Rows.Any(r => r.Title == "摘要"), "manual mode or missing configured item");
                 journal.ScriptEnabled = false;
                 var standard = Refresh(manual);
-                AssertTrue(standard.Groups.Count == 3 && standard.Groups.Last().Name == "参考文献编号" &&
+                AssertTrue(standard.Groups.Count == 4 && standard.Groups.Last().Name == "参考文献编号" &&
                     standard.Groups[1].Rows.Any(r => r.Title == "摘要"), "defaults not restored");
             });
             RunBackupTest("All profile copies survive journal exchange with no script repair permissions", root =>
@@ -154,7 +154,7 @@ namespace ManuscriptGuide.RegressionTests
                         var group = Find<ComboBox>("submissionGroup");
                         group.SelectedIndex = 2;
                         RenderProfilePage(pane, "sections", "submissionGroup", "btnSubmissionExport");
-                        group.SelectedIndex = 4;
+                        group.SelectedIndex = 5;
                         RenderProfilePage(pane, "author-year", "submissionGroup", "btnSubmissionExport");
                         if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1" && Directory.Exists("work"))
                         {

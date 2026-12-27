@@ -26,14 +26,11 @@ namespace Manuscript_guide.Scanners
             Space + @"{0,8}" + Number + @"(?:" + Space + @"{0,8}" + Separator + Space + @"{0,8}" + Number + @"){0,32}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
         private static readonly Regex Placeholder = new Regex(
-            @"(?<![a-zA-Z0-9_])(?:TODO|FIXME|TBD)(?![a-zA-Z0-9_])" +
-            @"|(?i:\[(?:ref|citation needed|insert (?:figure|table) here|\?{1,3})\])" +
-            @"|(?:【(?:待补充|待确认|待核实|待修改|补引用|待插图)】|\[(?:待补充|待确认|待核实|待修改|补引用|待插图)\])",
+            SubmissionReadiness.DraftPattern,
             RegexOptions.Compiled | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
         private static readonly char[] LineEnds = { '\r', '\n', '\v' };
         private static readonly Regex BrokenReference = new Regex(
-            @"(?<![a-z0-9_])Error[!！][ \t\u00A0]{0,8}(?:Reference[ \t\u00A0]{1,8}source[ \t\u00A0]{1,8}not[ \t\u00A0]{1,8}found|Bookmark[ \t\u00A0]{1,8}not[ \t\u00A0]{1,8}defined)(?![a-z0-9_])[.。]?" +
-            @"|错误[！!][ \t\u00A0\u3000]{0,8}(?:未找到引用源|找不到引用源|未定义书签|书签未定义)[.。]?",
+            SubmissionReadiness.BrokenPattern,
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
         private static readonly Regex ChineseSentence = new Regex(
             @"\G(?:所|中|是|为|显示|展示|给出|示出|说明|表明|呈现|比较|列出|汇总|描述|反映|对应|包含|提供|可|分别|还|与|和|及|的|则)",
