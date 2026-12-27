@@ -19,10 +19,35 @@ namespace ManuscriptGuide.RegressionTests
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "--workspace")
+            {
+                RunKeywordSearchTests();
+                RunSelectionTextCleanupTests();
+                RunManuscriptPaneTests();
+                RunReviewTests();
+                RunReviewIndexTests();
+                if (args.Contains("--word"))
+                {
+                    RunWordTermStatisticsTests();
+                    RunSelectionTextCleanupWordTests();
+                    RunWordReviewTests();
+                }
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--word-format-scan")
+            {
+                RunFormatCancellationTests();
+                Run("Word formatted manuscript scan", TestWordFullScan);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--versions")
             {
                 RunManuscriptVersionDiffTests();
                 RunManuscriptVersionTests();
+                RunGitTransportTests();
+                RunHistoryIntegrityTests();
+                RunComparisonTests();
+                RunVersionPackageTests();
                 RunVersionDialogTests();
                 if (args.Contains("--word")) RunVersionWordTests();
                 return failures == 0 ? 0 : 1;
@@ -103,6 +128,10 @@ namespace ManuscriptGuide.RegressionTests
             RunPackageTerminologyTests();
             RunManuscriptVersionDiffTests();
             RunManuscriptVersionTests();
+            RunGitTransportTests();
+            RunHistoryIntegrityTests();
+            RunComparisonTests();
+            RunVersionPackageTests();
             RunVersionDialogTests();
             RunSubmissionReadinessTests();
             RunSubmissionIdentityTests();
@@ -118,6 +147,7 @@ namespace ManuscriptGuide.RegressionTests
             RunJournalPaneTests();
             RunReviewIndexTests();
             RunFormattingProbeTests();
+            RunFormatCancellationTests();
             RunDefinitionScanTests();
             RunScopedReviewTests();
             RunSelectionBudgetTests();
@@ -128,6 +158,7 @@ namespace ManuscriptGuide.RegressionTests
             RunDeterministicScanTests();
             RunArchitectureTests();
             RunKeywordSearchTests();
+            RunSelectionTextCleanupTests();
             RunWordWriteGuardTests();
             RunSelectionFormattingTests();
             RunConsistencyTests();
@@ -159,6 +190,8 @@ namespace ManuscriptGuide.RegressionTests
             {
                 RunWordReviewTests();
                 RunWordScopedReviewTests();
+                RunWordTermStatisticsTests();
+                RunSelectionTextCleanupWordTests();
                 RunWordSelectionFormattingTests();
                 RunWordSamplerTests();
                 RunWordCleanupTests();
@@ -995,6 +1028,63 @@ namespace ManuscriptGuide.RegressionTests
             }
         }
 
+        private static void RunFormatCancellationTests()
+        {
+            Run("A slow mixed font query yields to queued cancellation before Word Find", () => TestFormatCancel(true));
+            Run("Cancellation inside Word Find stops before reading match coordinates", () => TestFormatCancel(false));
+        }
+
+        private static void TestFormatCancel(bool queued)
+        {
+            RunDispatcherOperation(async () =>
+            {
+                var snapshot = CreateSnapshot("abc", new SnapshotTextSpan { End = 3 });
+                int findRequests = 0, bounds = 0;
+                bool cancelled = false;
+                var timing = new WordScanTimings();
+                using (var cancel = new System.Threading.CancellationTokenSource())
+                {
+                    var font = new FontProbeProxy(typeof(Word.Font), call =>
+                    {
+                        if (call.MethodName == "set_Italic") return null;
+                        if (call.MethodName != "get_Italic") throw new InvalidOperationException("unexpected font call");
+                        if (queued)
+                        {
+                            System.Threading.Thread.Sleep(45); // exceed the 32 ms slice in one simulated COM call
+                            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                                System.Windows.Threading.DispatcherPriority.Input, new Action(cancel.Cancel));
+                        }
+                        return 9999999;
+                    }).GetTransparentProxy();
+                    var find = new FontProbeProxy(typeof(Word.Find), call =>
+                    {
+                        if (call.MethodName == "get_Font") return font;
+                        if (call.MethodName == "Execute") { cancel.Cancel(); return true; }
+                        return null;
+                    }).GetTransparentProxy();
+                    var range = new FontProbeProxy(typeof(Word.Range), call =>
+                    {
+                        if (call.MethodName == "get_Font") return font;
+                        if (call.MethodName == "get_Find") { findRequests++; return find; }
+                        bounds++;
+                        return 0;
+                    }).GetTransparentProxy();
+                    var doc = (Word.Document)new FontProbeProxy(typeof(Word.Document), call => range).GetTransparentProxy();
+                    try
+                    {
+                        await DocumentSnapshotBuilder.CompleteFormattingAsync(doc, snapshot, SnapshotFeatures.Italics,
+                            null, null, cancel.Token, timing);
+                    }
+                    catch (OperationCanceledException) { cancelled = true; }
+                    timing.Mark(WordScanTimings.Stage.None);
+                }
+                AssertTrue(cancelled && bounds == 0 && findRequests == (queued ? 0 : 1) &&
+                    timing.Calls(WordScanTimings.Stage.FontValue) == 1 &&
+                    timing.Calls(WordScanTimings.Stage.FindExecute) == (queued ? 0 : 1) &&
+                    (!queued || timing.Calls(WordScanTimings.Stage.Dispatcher) > 0), timing.Summary());
+            });
+        }
+
         private static void TestWordFullScan()
         {
             var word = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
@@ -1012,23 +1102,38 @@ namespace ManuscriptGuide.RegressionTests
                 }
                 doc.Bookmarks.Add("mg_sub_keep", doc.Range(4, 8));
                 string before = doc.Content.Text;
+                var timing = new WordScanTimings();
                 var watch = Stopwatch.StartNew();
-                long last = 0, maxGap = 0;
+                long last = 0, maxGap = 0, gapStart = 0;
+                void SampleGap()
+                {
+                    long now = watch.ElapsedMilliseconds;
+                    if (now - last > maxGap) { maxGap = now - last; gapStart = last; }
+                    last = now;
+                }
                 int beats = 0;
                 var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input)
                     { Interval = TimeSpan.FromMilliseconds(25) };
-                timer.Tick += (s, e) => { long now = watch.ElapsedMilliseconds; maxGap = Math.Max(maxGap, now - last); last = now; beats++; };
+                timer.Tick += (s, e) => { SampleGap(); beats++; };
                 ScanResult result = null;
+                timing.Mark(WordScanTimings.Stage.Dispatcher);
                 timer.Start();
                 try
                 {
                     RunDispatcherOperation(async () =>
                     {
-                        result = await ScannerOrchestrator.ScanAsync(doc, "all", null, null, System.Threading.CancellationToken.None);
+                        result = await ScannerOrchestrator.ScanCoreAsync(doc, "all", null, null,
+                            System.Threading.CancellationToken.None, null, timing);
                     });
                 }
-                finally { timer.Stop(); }
-                maxGap = Math.Max(maxGap, watch.ElapsedMilliseconds - last);
+                finally
+                {
+                    timer.Stop();
+                    SampleGap();
+                    timing.Mark(WordScanTimings.Stage.None);
+                    watch.Stop();
+                    Console.WriteLine($"      Word scan phases gap={gapStart}..{gapStart + maxGap}ms (calls/max_ms@start_ms) {timing.Summary()}");
+                }
                 Console.WriteLine($"      Word {before.Length} chars, 400 runs: {watch.ElapsedMilliseconds} ms, {beats} UI ticks, max gap {maxGap} ms, italic {result.Snapshot.Italics.Ranges.Count}, sub {result.Snapshot.Subscripts.Ranges.Count}");
                 AssertTrue(result.IsComplete, string.Join("; ", result.Warnings.Concat(result.FailedModules)));
                 AssertTrue(result.Snapshot.FormattingScope == null, "dense manuscript should use full sweep");

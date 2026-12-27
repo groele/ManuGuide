@@ -473,11 +473,12 @@ namespace Manuscript_guide.UI
             var style = journalItalic.SelectedIndex == 1 ? "斜体" : journalItalic.SelectedIndex == 2 ? "正体" : "";
             journalPreview.Inlines.Clear();
             journalPreview.Inlines.Add(mode + (style.Length == 0 ? "" : " · " + style) + "　");
-            journalPreview.Inlines.Add(new System.Windows.Documents.Run(text)
+            var preview = new System.Windows.Documents.Run(text)
             {
-                FontStyle = journalItalic.SelectedIndex == 1 ? FontStyles.Italic : FontStyles.Normal,
-                Foreground = (System.Windows.Media.Brush)FindResource("PaneText")
-            });
+                FontStyle = journalItalic.SelectedIndex == 1 ? FontStyles.Italic : FontStyles.Normal
+            };
+            preview.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "PaneText");
+            journalPreview.Inlines.Add(preview);
             journalPreview.ToolTip = text;
         }
 

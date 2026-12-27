@@ -40,6 +40,31 @@ namespace Manuscript_guide.Models
         public string OriginalText { get; set; }
         // Only the presentation layer uses visible whitespace. Word always gets the original characters.
         public string ReviewOriginal => ShowSpacing(OriginalText);
+
+        // Match the two whole-word token families consumed by CapitalizationScanner.
+        // Never derive an exception from descriptions, suggestions or a full definition.
+        internal bool TryGetExclusion(out string word, out bool acronym)
+        {
+            word = OriginalText;
+            acronym = RuleId == "cap.acronym_definition" &&
+                (Subtype == "UndefinedAcronym" || Subtype == "DefinitionLag");
+            bool casing = RuleId == "cap.casing_consistency" && Subtype == "CasingInconsistency";
+            if (Type != "cap" || IsFixed || IsIgnored || (!acronym && !casing) ||
+                string.IsNullOrEmpty(word) || Start < 0 || End <= Start || End - Start != word.Length ||
+                word.Length < (acronym ? 2 : 3) || word.Length > (acronym ? 6 : 20)) return false;
+            foreach (char c in word)
+            {
+                if (c >= 'A' && c <= 'Z') continue;
+                if (acronym || c < 'a' || c > 'z') return false;
+            }
+            return true;
+        }
+
+        public string ExclusionLabel => TryGetExclusion(out _, out bool acronym)
+            ? (acronym ? "加入缩写排除词…" : "加入大小写排除词…") : "";
+        public System.Windows.Visibility ExclusionVisibility => TryGetExclusion(out _, out _)
+            ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
         internal string ShowSpacing(string value, bool includeContext = true)
         {
             if (Type != "cleanup" || value == null) return value;
@@ -85,6 +110,8 @@ namespace Manuscript_guide.Models
                 {
                     _isFixed = value;
                     OnPropertyChanged(nameof(IsFixed));
+                    OnPropertyChanged(nameof(ExclusionLabel));
+                    OnPropertyChanged(nameof(ExclusionVisibility));
                     OnPropertyChanged(nameof(NormalStateVisibility));
                     OnPropertyChanged(nameof(CorrectedStateVisibility));
                     OnPropertyChanged(nameof(CardVisibility));
@@ -104,6 +131,8 @@ namespace Manuscript_guide.Models
                 {
                     _isIgnored = value;
                     OnPropertyChanged(nameof(IsIgnored));
+                    OnPropertyChanged(nameof(ExclusionLabel));
+                    OnPropertyChanged(nameof(ExclusionVisibility));
                     OnPropertyChanged(nameof(CardVisibility));
                 }
             }

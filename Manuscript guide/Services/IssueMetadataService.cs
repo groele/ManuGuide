@@ -35,6 +35,7 @@ namespace Manuscript_guide.Services
                 return null;
             }
 
+            if (SelectionTextCleanup.Enrich(issue)) return issue;
             if (issue.Type == "custom")
             {
                 JournalScanner.Reviewer()(issue);

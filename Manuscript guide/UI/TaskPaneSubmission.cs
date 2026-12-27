@@ -63,6 +63,10 @@ namespace Manuscript_guide.UI
             submissionProfile.ToolTip = null;
             submissionRows.Children.Clear();
             submissionSummary.Text = message;
+            submissionSummary.Visibility = Visibility.Visible;
+            submissionLevels.Visibility = Visibility.Collapsed;
+            homeSubmissionStatus.Text = "声明与引文";
+            homeSubmissionStatus.ToolTip = null;
             submissionStatus.Text = "";
             submissionScope.Text = SubmissionReport.Scope;
             btnSubmissionExport.IsEnabled = submissionPending.IsEnabled = false;
@@ -111,7 +115,7 @@ namespace Manuscript_guide.UI
                     btnSubmissionChanges.IsEnabled = btnSubmissionExport.IsEnabled = false;
                     txtFooterStatus.Text = "正在读取文档…";
                 }
-                submissionTools.IsEnabled = btnSubmissionQueue.IsEnabled = false;
+                submissionLevels.IsEnabled = submissionTools.IsEnabled = btnSubmissionQueue.IsEnabled = false;
                 var journal = JournalStandards.Active(SettingsManager.Current)?.Copy();
                 submissionPolicyKey = PolicyIdentity(journal);
                 bool blind = submissionBlind.IsChecked == true;
@@ -206,7 +210,7 @@ namespace Manuscript_guide.UI
                 if (same) savedFooter();
                 if (!operations.IsClosed)
                 {
-                    submissionTools.IsEnabled = true;
+                    submissionLevels.IsEnabled = submissionTools.IsEnabled = true;
                     btnSubmissionQueue.IsEnabled = submissionReport != null;
                     submissionBlind.IsEnabled = submissionRows.IsEnabled = btnSubmissionChanges.IsEnabled = true;
                     btnPackageAudit.IsEnabled = btnSubmissionRun.IsEnabled = btnSubmissionReview.IsEnabled = btnSubmissionFigures.IsEnabled = true;
@@ -228,6 +232,8 @@ namespace Manuscript_guide.UI
             btnSubmissionQueue.IsEnabled = true;
             submissionReport = report;
             submissionIdentity = identity;
+            homeSubmissionStatus.Text = $"待办 {report.Pending} 项";
+            homeSubmissionStatus.ToolTip = report.Captured.ToString("HH:mm:ss") + " · 上次全稿快照，修改后请重新核验。";
             if (unchanged)
             {
                 btnSubmissionExport.IsEnabled = submissionGroup.IsEnabled = true;
@@ -317,6 +323,9 @@ namespace Manuscript_guide.UI
             int groupIndex = submissionGroup.SelectedIndex - 1;
             submissionSummary.Text = changes ? submissionComparison.Summary : groupIndex >= 0 && groupIndex < submissionReport.Groups.Count ?
                 SubmissionReport.Counts(submissionReport.Groups[groupIndex].Rows) : submissionReport.Summary;
+            submissionSummary.Visibility = changes ? Visibility.Visible : Visibility.Collapsed;
+            submissionLevels.Visibility = changes ? Visibility.Collapsed : Visibility.Visible;
+            if (!changes) RefreshSeverityCounts(groupIndex);
             if (CheckingQueue)
             {
                 RenderQueue();
@@ -330,10 +339,7 @@ namespace Manuscript_guide.UI
                     .OrderBy(row => row.Level == SubmissionLevel.Attention ? 0 :
                         row.Level == SubmissionLevel.Info ? 2 : 1).ToList();
                 if (rows.Count == 0) continue;
-                var heading = new TextBlock { Text = group.Name, FontWeight = FontWeights.SemiBold,
-                    FontSize = 14, Margin = new Thickness(0, 9, 0, 4) };
-                heading.SetResourceReference(ForegroundProperty, "PaneAccent");
-                submissionRows.Children.Add(heading);
+                submissionRows.Children.Add(SubmissionHeading(group.Name));
                 foreach (var row in rows) AddSubmissionRow(row);
             }
             if (submissionRows.Children.Count == 0)
@@ -342,9 +348,18 @@ namespace Manuscript_guide.UI
             submissionScroll.ScrollToTop();
         }
 
+        private static TextBlock SubmissionHeading(string name)
+        {
+            var heading = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, FontSize = 13,
+                Padding = new Thickness(9,8,9,8), Margin = new Thickness(0,16,0,0), TextWrapping = TextWrapping.Wrap };
+            heading.SetResourceReference(ForegroundProperty, "PaneAccent");
+            heading.SetResourceReference(TextBlock.BackgroundProperty, "PaneQuiet");
+            return heading;
+        }
+
         private Border AddSubmissionRow(SubmissionCheck row, CheckBox mark = null)
         {
-            var box = new StackPanel { Margin = new Thickness(0, 7, 0, 8) };
+            var box = new StackPanel { Margin = new Thickness(4, 13, 4, 13) };
             var header = new DockPanel { ToolTip = "检查编号 " + row.CheckId };
             System.Windows.Automation.AutomationProperties.SetHelpText(header, "检查编号 " + row.CheckId);
             if (mark != null)
@@ -357,23 +372,26 @@ namespace Manuscript_guide.UI
                 var locate = new Button { Content = "定位", Tag = row.Target, Padding = new Thickness(4, 2, 4, 2),
                     Margin = new Thickness(5, 0, 0, 0), ToolTip = "在正文中核对并选中唯一匹配的文字" };
                 locate.SetResourceReference(StyleProperty, "GhostButton");
+                locate.SetResourceReference(ForegroundProperty, "PaneAccent");
+                System.Windows.Automation.AutomationProperties.SetName(locate, "定位 · " + row.Title);
                 locate.Click += LocateSubmission_Click;
                 DockPanel.SetDock(locate, Dock.Right);
                 header.Children.Add(locate);
             }
             var status = new TextBlock { Text = row.Label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(5, 0, 0, 0) };
-            status.SetResourceReference(ForegroundProperty, row.Level == SubmissionLevel.Info ? "PaneSecondary" : "PaneWarning");
+            status.SetResourceReference(ForegroundProperty, row.Level == SubmissionLevel.Attention ? "PanePriority" :
+                row.Level == SubmissionLevel.Review ? "PaneWarning" : "PaneSecondary");
             DockPanel.SetDock(status, Dock.Right);
             header.Children.Add(status);
             header.Children.Add(new TextBlock { Text = row.Title, FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
             box.Children.Add(header);
-            var detail = new TextBlock { Text = row.Detail, TextWrapping = TextWrapping.Wrap, LineHeight = 18,
-                Margin = new Thickness(0, 3, 0, 0), FontSize = 12 };
+            var detail = new TextBlock { Text = row.Detail, TextWrapping = TextWrapping.Wrap, LineHeight = 21,
+                Margin = new Thickness(mark == null ? 0 : 19, 6, 0, 0), FontSize = 13 };
             detail.SetResourceReference(ForegroundProperty, "PaneSecondary");
             box.Children.Add(detail);
-            var line = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = box };
+            var line = new Border { BorderThickness = new Thickness(0, 0, 0, 1), Child = box };
             line.SetResourceReference(Border.BorderBrushProperty, "PaneLine");
             submissionRows.Children.Add(line);
             return line;

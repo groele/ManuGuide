@@ -29,7 +29,9 @@ namespace Manuscript_guide.Services
         public string Inspect(CancellationToken token)
         {
             string tip = RemoteHead(token);
-            if (tip == null || tip == store.Head(token)) return tip;
+            // Re-inspection and a local lead commonly reference a commit we already have.
+            // The store still validates the incoming range and checks the plan before publishing.
+            if (tip == null || store.HasCommit(tip, token)) return tip;
             // Import objects without a checkout, configured remote or change to main.
             transport("fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules manuguide " +
                 profile.Branch, token);

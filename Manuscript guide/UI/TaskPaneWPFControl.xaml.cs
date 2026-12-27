@@ -225,6 +225,7 @@ namespace Manuscript_guide.UI
             if (operations.IsClosed) return;
             operations.Shutdown();
             HostCleanup.Run(
+                StopAppearanceWatch,
                 () => SystemParameters.StaticPropertyChanged -= OnSystemAppearanceChanged,
                 () => EventBus.ReviewRequested -= OnReviewRequested,
                 () => EventBus.ScanTriggered -= OnScanTriggered,
@@ -311,7 +312,8 @@ namespace Manuscript_guide.UI
                 ? Visibility.Visible : Visibility.Collapsed;
             if (panelName != "format") InvalidateFormattingPreview();
             foreach (var button in new[] { btnHome, btnResults, btnFormatting, btnSettings })
-                SetIsCurrentPage(button, (string)button.Tag == (panelName == "keyword" || panelName == "journal" || panelName == "submission" ? "overview" : panelName));
+                SetIsCurrentPage(button, (string)button.Tag == (panelName == "language" || panelName == "science" || panelName == "repairs" || panelName == "keyword" || panelName == "journal" || panelName == "submission" ? "overview" : panelName));
+            panelLanguage.Visibility = panelScience.Visibility = panelRepairs.Visibility = Visibility.Collapsed;
             panelFormat.Visibility = Visibility.Collapsed;
             panelJournal.Visibility = Visibility.Collapsed;
             panelSubmission.Visibility = Visibility.Collapsed;
@@ -322,6 +324,12 @@ namespace Manuscript_guide.UI
 
             switch (panelName)
             {
+                case "language": panelLanguage.Visibility = Visibility.Visible; break;
+                case "science": panelScience.Visibility = Visibility.Visible; break;
+                case "repairs":
+                    panelRepairs.Visibility = Visibility.Visible;
+                    RefreshRepairPage();
+                    break;
                 case "submission":
                     panelSubmission.Visibility = Visibility.Visible;
                     break;
@@ -342,7 +350,6 @@ namespace Manuscript_guide.UI
                     break;
                 case "keyword":
                     RefreshKeywordColor();
-                    radColorDefault.IsChecked = true;
                     panelKeyword.Visibility = Visibility.Visible;
                     txtTitleText.Text = "关键词标记";
                     break;

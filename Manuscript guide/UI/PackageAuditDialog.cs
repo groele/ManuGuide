@@ -58,6 +58,7 @@ namespace Manuscript_guide.UI
         internal PackageAuditDialog(JournalStandard saved)
         {
             Margin = new Thickness(18, 14, 18, 14);
+            VersionAppearance.Apply(this, run);
             LastChildFill = true;
             var intro = Text("核对图表编号、标题与交稿残留。只读本机 DOCX 和 UTF-8 文本，请先保存改动。");
             AddDocked(intro, System.Windows.Controls.Dock.Top);
@@ -184,6 +185,7 @@ namespace Manuscript_guide.UI
                 Background = SystemColors.WindowBrush, Foreground = SystemColors.WindowTextBrush,
                 FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 13,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            VersionAppearance.Surface(window);
             if (PresentationSource.FromDependencyObject(owner) is HwndSource host)
                 new WindowInteropHelper(window).Owner = host.Handle;
             window.Closing += (s, e) => { if (active != null) { e.Cancel = true; active.Cancel(); } };

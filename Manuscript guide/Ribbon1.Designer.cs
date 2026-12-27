@@ -93,7 +93,7 @@ namespace Manuscript_guide
             this.groupReview.KeyTip = "G1";
             this.groupReview.Label = "全文校对";
             this.groupReview.Name = "groupReview";
-            ConfigurePaneLauncher(this.groupReview, "3");
+            ConfigurePaneLauncher(this.groupReview, "3", Services.ReviewCommand.OpenReview);
             //
             // btnDetectAll
             //
@@ -112,7 +112,7 @@ namespace Manuscript_guide
             this.btnReview.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
             this.btnReview.Image = ((System.Drawing.Image)(resources.GetObject("btnReview.Image")));
             this.btnReview.KeyTip = "R";
-            this.btnReview.Label = "校对面板";
+            this.btnReview.Label = "校对结果";
             this.btnReview.Name = "btnReview";
             this.btnReview.ScreenTip = "打开校对面板";
             this.btnReview.ShowImage = true;
@@ -160,7 +160,7 @@ namespace Manuscript_guide
             this.groupManuscript.Label = "稿件调整";
             this.groupManuscript.KeyTip = "G7";
             this.groupManuscript.Name = "groupManuscript";
-            ConfigurePaneLauncher(this.groupManuscript, "4");
+            ConfigurePaneLauncher(this.groupManuscript, "4", Services.ReviewCommand.OpenManuscript);
             this.groupManuscript.Items.Add(this.btnFormatting);
             this.btnFormatting.Image = ((System.Drawing.Image)(resources.GetObject("btnFormatting.Image")));
             this.btnFormatting.Label = "选区排版";
@@ -196,7 +196,7 @@ namespace Manuscript_guide
             this.groupDiagnostics.KeyTip = "G2";
             this.groupDiagnostics.Label = "文字规范";
             this.groupDiagnostics.Name = "groupDiagnostics";
-            ConfigurePaneLauncher(this.groupDiagnostics, "5");
+            ConfigurePaneLauncher(this.groupDiagnostics, "5", Services.ReviewCommand.OpenLanguage);
             //
             // btnPunc
             //
@@ -251,7 +251,7 @@ namespace Manuscript_guide
             this.groupScience.KeyTip = "G3";
             this.groupScience.Label = "科学排版";
             this.groupScience.Name = "groupScience";
-            ConfigurePaneLauncher(this.groupScience, "6");
+            ConfigurePaneLauncher(this.groupScience, "6", Services.ReviewCommand.OpenScience);
             //
             // btnData
             //
@@ -267,7 +267,6 @@ namespace Manuscript_guide
             //
             // btnItal
             //
-            this.btnItal.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
             this.btnItal.Image = ((System.Drawing.Image)(resources.GetObject("btnItal.Image")));
             this.btnItal.KeyTip = "I";
             this.btnItal.Label = "变量斜体";
@@ -279,7 +278,6 @@ namespace Manuscript_guide
             //
             // btnSub
             //
-            this.btnSub.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
             this.btnSub.Image = ((System.Drawing.Image)(resources.GetObject("btnSub.Image")));
             this.btnSub.KeyTip = "T";
             this.btnSub.Label = "角标改写";
@@ -298,14 +296,14 @@ namespace Manuscript_guide
             this.groupKeywordSearch.KeyTip = "G4";
             this.groupKeywordSearch.Label = "检索与定位";
             this.groupKeywordSearch.Name = "groupKeywordSearch";
-            ConfigurePaneLauncher(this.groupKeywordSearch, "7");
+            ConfigurePaneLauncher(this.groupKeywordSearch, "7", Services.ReviewCommand.OpenSearch);
             //
             // btnKeyword
             //
             this.btnKeyword.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
             this.btnKeyword.Image = ((System.Drawing.Image)(resources.GetObject("btnKeyword.Image")));
             this.btnKeyword.KeyTip = "K";
-            this.btnKeyword.Label = "关键词";
+            this.btnKeyword.Label = "术语检索";
             this.btnKeyword.Name = "btnKeyword";
             this.btnKeyword.ScreenTip = "打开关键词检索";
             this.btnKeyword.ShowImage = true;
@@ -357,7 +355,7 @@ namespace Manuscript_guide
             this.groupCorrections.KeyTip = "G5";
             this.groupCorrections.Label = "修复与清理";
             this.groupCorrections.Name = "groupCorrections";
-            ConfigurePaneLauncher(this.groupCorrections, "8");
+            ConfigurePaneLauncher(this.groupCorrections, "8", Services.ReviewCommand.OpenRepairs);
             //
             // btnFixVisible
             //
@@ -365,7 +363,7 @@ namespace Manuscript_guide
             this.btnFixVisible.Enabled = false;
             this.btnFixVisible.Image = ((System.Drawing.Image)(resources.GetObject("btnFixVisible.Image")));
             this.btnFixVisible.KeyTip = "L";
-            this.btnFixVisible.Label = "修复列表";
+            this.btnFixVisible.Label = "修复筛选项";
             this.btnFixVisible.Name = "btnFixVisible";
             this.btnFixVisible.ScreenTip = "修复当前列表";
             this.btnFixVisible.ShowImage = true;
@@ -415,7 +413,7 @@ namespace Manuscript_guide
             this.groupToolsSetup.KeyTip = "G6";
             this.groupToolsSetup.Label = "备份与设置";
             this.groupToolsSetup.Name = "groupToolsSetup";
-            ConfigurePaneLauncher(this.groupToolsSetup, "9");
+            ConfigurePaneLauncher(this.groupToolsSetup, "9", Services.ReviewCommand.OpenTools);
             //
             // btnBackup
             //
@@ -455,7 +453,7 @@ namespace Manuscript_guide
             this.btnSettings.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
             this.btnSettings.Image = ((System.Drawing.Image)(resources.GetObject("btnSettings.Image")));
             this.btnSettings.KeyTip = "Z";
-            this.btnSettings.Label = "高级设置";
+            this.btnSettings.Label = "校对设置";
             this.btnSettings.Name = "btnSettings";
             this.btnSettings.ScreenTip = "打开高级设置";
             this.btnSettings.ShowImage = true;

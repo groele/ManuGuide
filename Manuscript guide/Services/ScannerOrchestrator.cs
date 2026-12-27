@@ -7,9 +7,52 @@ using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 using Manuscript_guide.Scanners;
 using Task = System.Threading.Tasks.Task;
+using Step = Manuscript_guide.Services.WordScanTimings.Stage;
 
 namespace Manuscript_guide.Services
 {
+    // Opt-in, STA-owned probe for the Word regression fixture. Only fixed phase IDs,
+    // counts and timings are retained. Awaited stages include scheduler wait time.
+    internal sealed class WordScanTimings
+    {
+        internal enum Stage
+        {
+            None, Dispatcher, Setup, Cache, ContentBounds, ContentText, SavedState, Fields, Protection,
+            TextIndex, Scanners, FontPlan, Probe, Range, Font, FontValue, PairedValue, FindSetup, FindExecute,
+            FindBounds, FindReset, Other, Workers, Revalidate, Publish, Count
+        }
+
+        private readonly int[] count = new int[(int)Stage.Count];
+        private readonly long[] max = new long[(int)Stage.Count], at = new long[(int)Stage.Count];
+        private readonly long origin = Stopwatch.GetTimestamp();
+        private long started;
+        private Stage current;
+
+        internal void Mark(Stage next)
+        {
+            long now = Stopwatch.GetTimestamp();
+            int i = (int)current;
+            if (current != Stage.None)
+            {
+                count[i]++;
+                if (now - started > max[i]) { max[i] = now - started; at[i] = started - origin; }
+            }
+            started = now;
+            current = next;
+        }
+
+        internal int Calls(Stage stage) => count[(int)stage];
+
+        internal string Summary()
+        {
+            long Ms(long ticks) => ticks * 1000 / Stopwatch.Frequency;
+            var parts = new List<string>();
+            for (int i = 1; i < count.Length; i++)
+                if (count[i] != 0) parts.Add($"{(Stage)i}={count[i]}/{Ms(max[i])}@{Ms(at[i])}");
+            return string.Join(" ", parts);
+        }
+    }
+
     public static class ScannerOrchestrator
     {
         public static Task<ScanResult> ScanAsync(
@@ -20,15 +63,21 @@ namespace Manuscript_guide.Services
             CancellationToken cancellationToken) =>
             ScanScopedAsync(doc, moduleType, progress, issueProgress, cancellationToken, null);
 
-        internal static async Task<ScanResult> ScanScopedAsync(
+        internal static Task<ScanResult> ScanScopedAsync(
             Document doc,
             string moduleType,
             IProgress<int> progress,
             IProgress<IReadOnlyList<IssueItem>> issueProgress,
             CancellationToken cancellationToken,
-            ReviewScope scope)
+            ReviewScope scope) =>
+            ScanCoreAsync(doc, moduleType, progress, issueProgress, cancellationToken, scope, null);
+
+        internal static async Task<ScanResult> ScanCoreAsync(
+            Document doc, string moduleType, IProgress<int> progress, IProgress<IReadOnlyList<IssueItem>> issueProgress,
+            CancellationToken cancellationToken, ReviewScope scope, WordScanTimings timing)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            timing?.Mark(Step.Setup);
             var clock = Stopwatch.StartNew();
             var settings = SettingsManager.CreateReadSnapshot();
             string hash = DocumentStateManager.ComputeSettingsHash(settings);
@@ -43,6 +92,7 @@ namespace Manuscript_guide.Services
                 progress?.Report(5);
                 cancellationToken.ThrowIfCancellationRequested();
                 var snapshotProgress = progress == null ? null : new SnapshotProgress(progress);
+                timing?.Mark(Step.Cache);
                 bool reuse = DocumentStateManager.TryGetReusableSnapshot(
                     doc, required, hash, out DocumentSnapshot snapshot, module, allowStructureOnly: true);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -63,8 +113,9 @@ namespace Manuscript_guide.Services
 
                 if (!reuse)
                     snapshot = await DocumentSnapshotBuilder.ReadBaseAsync(
-                        doc, required, snapshotProgress, cancellationToken);
+                        doc, required, snapshotProgress, cancellationToken, timing);
                 var structureTime = clock.Elapsed;
+                timing?.Mark(Step.Scanners);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var ready = new List<ISpecializedScanner>();
@@ -92,7 +143,8 @@ namespace Manuscript_guide.Services
                     {
                         var start = clock.Elapsed;
                         var formatted = await DocumentSnapshotBuilder.CompleteFormattingAsync(
-                            doc, snapshot, required, module, snapshotProgress, cancellationToken);
+                            doc, snapshot, required, module, snapshotProgress, cancellationToken, timing);
+                        timing?.Mark(Step.Workers);
                         formattingTime = clock.Elapsed - start;
                         return formatted;
                     }
@@ -100,7 +152,11 @@ namespace Manuscript_guide.Services
                     await Task.WhenAll(early, formatting);
                     snapshot = await formatting;
                 }
-                else await early;
+                else
+                {
+                    timing?.Mark(Step.Workers);
+                    await early;
+                }
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(87);
                 if (deferred.Count > 0)
@@ -112,7 +168,9 @@ namespace Manuscript_guide.Services
                 int suppressed = reduction.Suppressed;
                 progress?.Report(95);
                 cancellationToken.ThrowIfCancellationRequested();
+                timing?.Mark(Step.Revalidate);
                 bool current = DocumentStateManager.IsSnapshotCurrent(doc, snapshot, out string reason);
+                timing?.Mark(Step.Publish);
                 if (!ReferenceEquals(epoch, DocumentStateManager.GetScanEpoch(doc)))
                 {
                     // A concurrent close, edit or settings reset invalidated this read.

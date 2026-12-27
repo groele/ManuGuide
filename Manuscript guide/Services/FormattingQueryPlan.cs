@@ -33,8 +33,10 @@ namespace Manuscript_guide.Services
                 try
                 {
                     if (all || module == "ital") ItalicsScanner.PlanFormatting(source.FullText, plan);
+                    token.ThrowIfCancellationRequested();
                     if (!plan.FullIndex && (all || module == "sub"))
                         SubscriptScanner.PlanFormatting(source.FullText, plan);
+                    token.ThrowIfCancellationRequested();
                     if (!plan.FullIndex && (all || module == "custom"))
                     {
                         // Use the scanner's matcher for both source and recommended phrases.
@@ -54,6 +56,7 @@ namespace Manuscript_guide.Services
                     plan.RequireFullIndex();
                 }
             }
+            token.ThrowIfCancellationRequested();
             if (!plan.FullIndex)
             {
                 Merge(plan.italics);
@@ -115,7 +118,11 @@ namespace Manuscript_guide.Services
                 token.ThrowIfCancellationRequested();
                 if (misses >= 2 || first < nextProbe || queries.Count - first < MinQueries) return first;
                 int start = queries[first].Start;
-                while (partition < allowed.Count && allowed[partition].End <= start) partition++;
+                while (partition < allowed.Count && allowed[partition].End <= start)
+                {
+                    if ((partition & 255) == 0) token.ThrowIfCancellationRequested();
+                    partition++;
+                }
                 if (partition >= allowed.Count || start < allowed[partition].Start) return first;
                 int boundary = allowed[partition].End;
                 int after = first;
@@ -128,6 +135,7 @@ namespace Manuscript_guide.Services
                 try { value = read(start, queries[after - 1].End); }
                 catch (System.Runtime.InteropServices.COMException)
                 {
+                    token.ThrowIfCancellationRequested();
                     // A broad probe is optional. Errors on an exact query are
                     // still handled by the standard incomplete-index path.
                     misses++;

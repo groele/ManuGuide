@@ -19,6 +19,80 @@ namespace Manuscript_guide.UI
     {
         private void UpdatePendingCount() => RefreshReview();
 
+        private void AddExclusion_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle || panelActiveScan.Visibility != Visibility.Visible) return;
+            if (!(sender is Button button) || !(button.Tag is IssueItem issue) ||
+                !ReferenceEquals(button.DataContext, issue) || !issue.TryGetExclusion(out string word, out bool acronym) ||
+                displayedReview?.Visible.Contains(issue) != true || !currentIssues.Contains(issue)) return;
+
+            // Rows are recycled. Verify membership, the active document, and the original
+            // span against the same snapshot before carrying any text into global settings.
+            var snapshot = currentSnapshot;
+            try
+            {
+                var doc = GetActiveDocument();
+                if (!scanComplete || scanTruncated || snapshot?.FullText == null || issue.End > snapshot.FullText.Length ||
+                    string.CompareOrdinal(snapshot.FullText, issue.Start, word, 0, word.Length) != 0 ||
+                    !IsSnapshotForDocument(doc) || !DocumentStateManager.IsSnapshotCurrent(doc, snapshot, out _) ||
+                    !ReferenceEquals(snapshot, currentSnapshot) || !IsIdle || !ScopeAllowsAction(doc, issue))
+                {
+                    ShowToast("请先重新扫描当前稿件，再加入排除词。");
+                    return;
+                }
+            }
+            catch (Exception)
+            {
+                ShowToast("无法核对建议来源。请重新扫描当前稿件。");
+                return;
+            }
+
+            ShowPanel("rules");
+            if (settingsConflict || settingsDraft == null)
+            {
+                ShowToast("设置已更新，请先核对已有草稿，再加入排除词。");
+                return;
+            }
+            var field = acronym ? txtWhitelistAcronyms : txtWhitelistCasing;
+            // The settings page may just have become visible. Initialize the WPF editor
+            // before opening the undo unit, including on its first visit in a new pane.
+            panelRules.UpdateLayout();
+            field.Focus();
+            bool added = InsertExclusion(field, word);
+            field.BringIntoView();
+            ShowToast(added ? "已加入设置草稿。Ctrl+Z 可撤销，保存后对所有稿件生效。" :
+                "该词已在排除词列表中，未重复添加。");
+        }
+
+        internal static bool InsertExclusion(TextBox field, string word)
+        {
+            string text = field.Text;
+            int offset = 0;
+            foreach (string entry in text.Split(','))
+            {
+                if (string.Equals(entry.Trim(), word, StringComparison.OrdinalIgnoreCase))
+                {
+                    field.Select(offset + entry.Length - entry.TrimStart().Length, word.Length);
+                    return false;
+                }
+                offset += entry.Length + 1;
+            }
+
+            // Preserve the exact draft and its undo history, including trailing spaces.
+            string trimmed = text.TrimEnd();
+            string delimiter = trimmed.Length == 0 ? "" : trimmed.EndsWith(",", StringComparison.Ordinal)
+                ? (trimmed.Length == text.Length ? " " : "") : ", ";
+            field.BeginChange();
+            try
+            {
+                field.Select(text.Length, 0);
+                field.SelectedText = delimiter + word;
+            }
+            finally { field.EndChange(); }
+            field.Select(text.Length + delimiter.Length, word.Length);
+            return true;
+        }
+
         private void OpenBackupFolder_Click(object sender, RoutedEventArgs e)
         {
             string backup = btnOpenBackup.Tag as string;
@@ -116,6 +190,12 @@ namespace Manuscript_guide.UI
             btnReviewScope.Content = ActiveScope == null ? "仅看选区" : "仅选区 · 返回全文";
             btnReviewScope.ToolTip = ActiveScope == null ? "在 Word 中选择正文，再点此限定结果范围。" :
                 "当前仅处理原选区内的完整建议。点击恢复全文，保留关键词和规则。";
+            if (currentModuleType == SelectionCleanupModule)
+            {
+                btnReviewScope.Content = "仅原选区";
+                btnReviewScope.ToolTip = "整理仅处理原选区。更换范围请在正文重新选择并启动整理。";
+                btnReviewScope.IsEnabled = false;
+            }
             btnResults.IsEnabled = idle && displayedReview != null;
             btnReviewOptions.IsEnabled = btnResults.IsEnabled;
             btnNextIssue.IsEnabled = btnPreviousIssue.IsEnabled = btnResults.IsEnabled && itemsIssueList.Items.Count > 0;

@@ -12,22 +12,26 @@ namespace Manuscript_guide.Services
         private const int MaxEdits = 1024, MaxRows = 80, Excerpt = 240;
         private const string Scope = "仅比较可见正文，按换行分段，空段计入。未比较格式、图像、批注、页眉和页脚。";
 
-        internal static string Compare(string before, string after, CancellationToken token)
+        internal static string Compare(string before, string after, CancellationToken token) =>
+            Detailed(before, after, token).Summary;
+
+        internal static ManuscriptComparison Detailed(string before, string after, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (before == null || after == null) throw new ArgumentNullException(before == null ? nameof(before) : nameof(after));
             if (before.Length > MaxChars || after.Length > MaxChars)
-                return "正文超过 200 万字符，未完成比较。请恢复副本后使用 Word 比较。\r\n" + Scope;
+                return new ManuscriptComparison("正文超过 200 万字符，未完成比较。请恢复副本后使用 Word 比较。\r\n" + Scope);
             var a = Split(before, token);
             var b = Split(after, token);
             if (a == null || b == null)
-                return "正文超过 10 万段，未完成比较。请恢复副本后使用 Word 比较。\r\n" + Scope;
+                return new ManuscriptComparison("正文超过 10 万段，未完成比较。请恢复副本后使用 Word 比较。\r\n" + Scope);
 
             int first = 0, endA = a.Count, endB = b.Count;
             while (first < endA && first < endB && a[first] == b[first]) first++;
             while (endA > first && endB > first && a[endA - 1] == b[endB - 1]) { endA--; endB--; }
             token.ThrowIfCancellationRequested();
-            if (first == endA && first == endB) return "可见正文相同，文件仍可能有其他变化。\r\n" + Scope;
+            if (first == endA && first == endB)
+                return Build(a, b, new List<Block>(), "可见正文相同，文件仍可能有其他变化。\r\n" + Scope, token);
 
             var blocks = Align(a, b, first, endA, endB, token);
             var result = new StringBuilder();
@@ -40,9 +44,43 @@ namespace Manuscript_guide.Services
                     if (i < endA) Row(result, "旧稿", i, a[i], 0);
                     if (i < endB) Row(result, "新稿", i, b[i], 0);
                 }
-                return result.ToString();
+                return new ManuscriptComparison(result.ToString());
             }
+            return Build(a, b, blocks, Excerpts(a, b, blocks, token), token);
+        }
 
+        private static ManuscriptComparison Build(List<string> a, List<string> b, List<Block> blocks,
+            string summary, CancellationToken token)
+        {
+            var rows = new List<ComparisonRow>(Math.Max(a.Count, b.Count));
+            int old = 0, current = 0;
+            void Common(int until)
+            {
+                while (old < until)
+                {
+                    token.ThrowIfCancellationRequested();
+                    rows.Add(new ComparisonRow(old + 1, a[old], current + 1, b[current]));
+                    old++; current++;
+                }
+            }
+            foreach (var block in blocks)
+            {
+                Common(block.A);
+                while (old < block.EndA || current < block.EndB)
+                {
+                    token.ThrowIfCancellationRequested();
+                    bool left = old < block.EndA, right = current < block.EndB;
+                    rows.Add(new ComparisonRow(left ? old + 1 : 0, left ? a[old++] : null,
+                        right ? current + 1 : 0, right ? b[current++] : null));
+                }
+            }
+            Common(a.Count);
+            return new ManuscriptComparison(summary, rows);
+        }
+
+        private static string Excerpts(List<string> a, List<string> b, List<Block> blocks, CancellationToken token)
+        {
+            var result = new StringBuilder();
             int removed = 0, added = 0;
             foreach (var block in blocks) { removed += block.EndA - block.A; added += block.EndB - block.B; }
             result.AppendLine($"删除 {removed} 段  ·  新增 {added} 段。改写按删去旧段、加入新段计。")

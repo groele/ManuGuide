@@ -111,6 +111,79 @@ namespace ManuscriptGuide.RegressionTests
                 SuggestionPreview.SetIssue(label, null);
                 AssertEqual(0, label.Inlines.Count, "recycled runs");
             });
+            Run("Review exclusions only accept supported source tokens, never descriptions or replacement text", () =>
+            {
+                IssueItem Candidate(string text, string subtype = "UndefinedAcronym") => new IssueItem
+                {
+                    Type = "cap", RuleId = subtype == "CasingInconsistency" ? "cap.casing_consistency" : "cap.acronym_definition",
+                    Subtype = subtype, OriginalText = text, Start = 2, End = 2 + text.Length,
+                    RecommendFix = "A different term (NOT)", Desc = "Word,another"
+                };
+                var word = Candidate("PhotoCell", "CasingInconsistency");
+                AssertTrue(word.TryGetExclusion(out string term, out bool acronym) && !acronym && term == "PhotoCell" &&
+                    Candidate("QRS", "DefinitionLag").TryGetExclusion(out term, out acronym) && acronym && term == "QRS" &&
+                    Candidate("QRS").ExclusionVisibility == Visibility.Visible, "safe token unavailable");
+                foreach (var row in new[] { Candidate("AB,CD"), Candidate("AB CD"), Candidate("Ab"), Candidate("A"),
+                    Candidate("ABCDEFG"), Candidate("QRS", "RedundantDefinition"), Candidate("QRS", "CrossRefCapitalization"),
+                    Candidate("ABC\n"), Candidate("a,b", "CasingInconsistency"), Candidate("Al2", "CasingInconsistency"),
+                    Candidate("іon", "CasingInconsistency"), Row(0, "QRS", "QRS") })
+                    AssertTrue(row.ExclusionVisibility == Visibility.Collapsed, "unsafe token offered");
+                word.IsFixed = true;
+                AssertTrue(word.ExclusionVisibility == Visibility.Collapsed, "fixed token offered");
+                word.IsFixed = false;
+                word.IsIgnored = true;
+                AssertTrue(word.ExclusionVisibility == Visibility.Collapsed, "ignored token offered");
+                word.IsIgnored = false;
+                word.RuleId = "cap.acronym_definition";
+                AssertTrue(word.ExclusionVisibility == Visibility.Collapsed, "wrong rule accepted");
+                var badSpan = Candidate("QRS");
+                badSpan.End++;
+                AssertTrue(badSpan.ExclusionVisibility == Visibility.Collapsed, "inconsistent span accepted");
+            });
+            Run("Review exclusion link targets its own row, preserves existing text and supports one-step undo", () =>
+            {
+                const string draft = " Existing ,  macOS ,  ";
+                var box = new TextBox { Text = draft };
+                // WPF only records native undo when a TextBox has an active presentation source.
+                var window = new Window { Content = box, Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
+                try
+                {
+                    window.Show();
+                    AssertTrue(TaskPaneWPFControl.InsertExclusion(box, "silicon") && box.Text == draft + "silicon" &&
+                        box.SelectedText == "silicon" && box.CanUndo, "draft was reformatted or not selected");
+                    AssertTrue(!TaskPaneWPFControl.InsertExclusion(box, "MACOS") && box.SelectedText == "macOS" &&
+                        box.Text == draft + "silicon", "case-insensitive duplicate");
+                    box.Undo();
+                    AssertTrue(box.Text == draft, "undo damaged the earlier draft");
+                    box.Text = "QRS";
+                    AssertTrue(TaskPaneWPFControl.InsertExclusion(box, "RST") && box.Text == "QRS, RST", "comma missing");
+                    box.Undo();
+                    AssertTrue(box.Text == "QRS", "undo left a separator");
+                }
+                finally { window.Close(); }
+
+                var pane = new TaskPaneWPFControl();
+                try
+                {
+                    var list = (ListBox)pane.FindName("itemsIssueList");
+                    var row = new IssueItem { Type = "cap", RuleId = "cap.acronym_definition", Subtype = "UndefinedAcronym",
+                        Start = 0, End = 3, OriginalText = "QRS", IsExplanationOpen = true };
+                    var card = new ContentPresenter { ContentTemplate = list.ItemTemplate, Content = row };
+                    card.Measure(new Size(244, 600));
+                    card.Arrange(new Rect(0, 0, 244, card.DesiredSize.Height));
+                    card.UpdateLayout();
+                    var link = (Button)list.ItemTemplate.FindName("addExclusion", card);
+                    AssertTrue(link != null && link.Tag == row && link.Visibility == Visibility.Visible &&
+                        link.ActualWidth > 45 && link.ActualWidth <= 244 && link.Content.ToString().Contains("缩写"), "row link or layout");
+                    row.IsFixed = true;
+                    AssertTrue(link.Visibility == Visibility.Collapsed, "recycled row retained link");
+                    card.Content = Row(1, "ABC", "DEF");
+                    card.UpdateLayout();
+                    link = (Button)list.ItemTemplate.FindName("addExclusion", card);
+                    AssertTrue(link.Visibility == Visibility.Collapsed && link.Tag != row, "recycled unrelated suggestion");
+                }
+                finally { pane.Shutdown(); }
+            });
             Run("Ignored anchors track edits and reject overlapping restores", TestIgnoredAnchors);
             Run("WPF filter, status, count and disabled actions agree", TestReviewPane);
         }
@@ -351,6 +424,49 @@ namespace ManuscriptGuide.RegressionTests
                         ClickIssue("AcceptIssue_Click", units[6]);
                         CheckBackup(doc.Content.Text.TrimEnd('\r') == "300 K 300 K 300 K 300 K 300 K 300K 300 K" &&
                             !units[5].IsFixed && units[6].IsFixed, "wrong repeated token was changed");
+
+                        var settingsHost = new Window { Content = pane, Width = 320, Height = 780,
+                            Opacity = 0, ShowInTaskbar = false, ShowActivated = false };
+                        try
+                        {
+                            settingsHost.Show();
+                            // A suggestion must not save settings, dismiss the row or edit the manuscript.
+                            doc.Content.Text = "We measured QRS in the sample.";
+                            CheckBackup(await pane.RunScanAsync("cap"), "cannot scan exception sample");
+                            var abbreviation = list.Items.Cast<IssueItem>().Single(i => i.Subtype == "UndefinedAcronym" && i.OriginalText == "QRS");
+                            var casing = (TextBox)pane.FindName("txtWhitelistCasing");
+                            var acronyms = (TextBox)pane.FindName("txtWhitelistAcronyms");
+                            var lag = (TextBox)pane.FindName("txtAcronymLag");
+                            var settings = (FrameworkElement)pane.FindName("panelRules");
+                            void Navigate(string name) => ((Button)pane.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            void Exclude(IssueItem row) =>
+                                typeof(TaskPaneWPFControl).GetMethod("AddExclusion_Click", BindingFlags.Instance | BindingFlags.NonPublic)
+                                    .Invoke(pane, new object[] { new Button { DataContext = row, Tag = row }, null });
+                            Navigate("btnSettings");
+                            casing.Text = "provisional";
+                            acronyms.Text = "ABC";
+                            lag.Text = "1250";
+                            Navigate("btnResults");
+                            string before = doc.Content.Text, published = SettingsManager.Current.WhitelistAcronyms;
+                            Exclude(abbreviation);
+                            CheckBackup(settings.Visibility == Visibility.Visible && acronyms.Text == "ABC, QRS" &&
+                                acronyms.SelectedText == "QRS" && lag.Text == "1250" && casing.Text == "provisional" &&
+                                SettingsManager.Current.WhitelistAcronyms == published && !abbreviation.IsIgnored && !abbreviation.IsFixed &&
+                                doc.Content.Text == before, "exception did not preserve draft, issue or document");
+                            Navigate("btnResults");
+                            Exclude(abbreviation);
+                            CheckBackup(acronyms.Text == "ABC, QRS", "duplicate exception");
+                            bool undoReady = acronyms.CanUndo;
+                            acronyms.Undo();
+                            CheckBackup(undoReady && acronyms.Text == "ABC" && lag.Text == "1250",
+                                $"cancel changed older drafts (undo={undoReady}, length={acronyms.Text.Length}, loaded={acronyms.IsLoaded}, visible={acronyms.IsVisible})");
+                            Navigate("btnResults");
+                            doc.Range(0, 1).Text = "Z";
+                            Exclude(abbreviation);
+                            CheckBackup(acronyms.Text == "ABC" && settings.Visibility != Visibility.Visible,
+                                "stale Word suggestion changed settings");
+                        }
+                        finally { settingsHost.Close(); }
                     }
                 }
                 finally

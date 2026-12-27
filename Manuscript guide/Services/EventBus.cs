@@ -4,7 +4,8 @@ namespace Manuscript_guide.Services
 {
     internal enum ReviewCommand
     {
-        Panel, Formatting, Rescan, Export, Cancel, Previous, Next, AutoOnly, FixVisible, Backup, Backups, RestoreIgnored, ExportSettings, RevealPane
+        Panel, Formatting, Rescan, Export, Cancel, Previous, Next, AutoOnly, FixVisible, Backup, Backups, RestoreIgnored, ExportSettings, RevealPane,
+        OpenReview, OpenManuscript, OpenLanguage, OpenScience, OpenSearch, OpenRepairs, OpenTools
     }
 
     internal sealed class ReviewState

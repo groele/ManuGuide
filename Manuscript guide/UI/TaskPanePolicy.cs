@@ -22,6 +22,7 @@ namespace Manuscript_guide.UI
 
         internal SubmissionPolicyForm(string source)
         {
+            VersionAppearance.Apply(this);
             original = source;
             JournalScriptCompiler.CompilePlan(source, false, out policy);
             Margin = new Thickness(18, 12, 18, 14);
@@ -74,7 +75,7 @@ namespace Manuscript_guide.UI
             Label("写入后请启用并保存脚本。修改源文会取消脚本修复授权。");
             warning = Label("");
             warning.Visibility = Visibility.Collapsed;
-            warning.Foreground = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Brushes.DarkRed;
+            warning.SetResourceReference(TextBlock.ForegroundProperty, "PanePriority");
             AutomationProperties.SetLiveSetting(warning, AutomationLiveSetting.Polite);
         }
 
@@ -123,6 +124,8 @@ namespace Manuscript_guide.UI
                 Margin = new Thickness(12, 8, 18, 14) };
             var save = new Button { Content = "写入脚本", IsDefault = true, MinWidth = 90, Padding = new Thickness(10, 5, 10, 5) };
             var cancel = new Button { Content = "取消", IsCancel = true, MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
+            VersionAppearance.Surface(window);
+            VersionAppearance.Apply(layout, save);
             string edited = null;
             save.Click += (sender, args) =>
             {

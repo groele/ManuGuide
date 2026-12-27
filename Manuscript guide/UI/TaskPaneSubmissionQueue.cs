@@ -17,6 +17,7 @@ namespace Manuscript_guide.UI
         private readonly List<QueueEntry> submissionQueue = new List<QueueEntry>();
         private TextBlock emptyQueue;
         private bool settingQueue;
+        private int queueCursor = -1;
         private bool CheckingQueue => submissionTools.Visibility == Visibility.Visible;
 
         private sealed class QueueEntry
@@ -39,6 +40,8 @@ namespace Manuscript_guide.UI
         private void InvalidateQueueRows()
         {
             submissionQueue.Clear();
+            queueCursor = -1;
+            reviewedProgress.Value = 0;
             emptyQueue = null;
             submissionRows.Children.Clear();
         }
@@ -56,6 +59,56 @@ namespace Manuscript_guide.UI
                 if (active && ShowingChanges) submissionGroup.SelectedIndex = 0;
             }
             finally { settingQueue = false; }
+        }
+
+        // Each figure always describes the selected group, before status and free-text filters.
+        // It is an entry into the same review queue; an export always uses the full report.
+        private void RefreshSeverityCounts(int groupIndex)
+        {
+            int urgent = 0, review = 0, unknown = 0;
+            for (int i = 0; i < submissionReport.Groups.Count; ++i)
+            {
+                if (groupIndex >= 0 && groupIndex != i) continue;
+                foreach (var row in submissionReport.Groups[i].Rows)
+                    switch (row.Level)
+                    {
+                        case SubmissionLevel.Attention: urgent++; break;
+                        case SubmissionLevel.Review: review++; break;
+                        case SubmissionLevel.Unknown: unknown++; break;
+                    }
+            }
+            void Label(Button button, TextBlock value, string label, int count)
+            {
+                value.Text = count.ToString();
+                AutomationProperties.SetName(button, $"{label} {count} 项，按此状态筛选");
+            }
+            Label(btnPriorityItems, priorityTotal, "优先核对", urgent);
+            Label(btnReviewItems, reviewTotal, "待确认", review);
+            Label(btnIncompleteItems, incompleteTotal, "未核验", unknown);
+            UpdateSeveritySelection();
+        }
+
+        private void UpdateSeveritySelection()
+        {
+            int state = CheckingQueue ? submissionState.SelectedIndex : -1;
+            SetIsCurrentPage(btnPriorityItems, state == 2);
+            SetIsCurrentPage(btnReviewItems, state == 3);
+            SetIsCurrentPage(btnIncompleteItems, state == 4);
+        }
+
+        private void Severity_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle || submissionReport == null || ShowingChanges ||
+                !int.TryParse((sender as Button)?.Tag as string, out int state) || state < 2 || state > 4) return;
+            if (!CheckingQueue)
+            {
+                SetQueueMode(true);
+                settingQueue = true;
+                try { submissionState.SelectedIndex = state; }
+                finally { settingQueue = false; }
+                RenderSubmission();
+            }
+            else submissionState.SelectedIndex = submissionState.SelectedIndex == state ? 0 : state;
         }
 
         private void SubmissionQueue_Click(object sender, RoutedEventArgs e)
@@ -101,9 +154,7 @@ namespace Manuscript_guide.UI
                 {
                     if (heading == null)
                     {
-                        heading = new TextBlock { Text = group.Name, FontWeight = FontWeights.SemiBold,
-                            FontSize = 14, Margin = new Thickness(0, 9, 0, 4) };
-                        heading.SetResourceReference(ForegroundProperty, "PaneAccent");
+                        heading = SubmissionHeading(group.Name);
                         submissionRows.Children.Add(heading);
                     }
                     int key = submissionQueue.Count;
@@ -113,6 +164,10 @@ namespace Manuscript_guide.UI
                         ToolTip = "标记已核看，不改变核验结论或导出清单。结果变化时清空。" };
                     AutomationProperties.SetName(mark, "已核看 · " + group.Name + " · " + row.Title + " · " + row.Label);
                     mark.Click += (sender, e) => ToggleQueueMark(key, mark);
+                    mark.GotKeyboardFocus += (sender, e) =>
+                    {
+                        if (key < submissionQueue.Count && submissionQueue[key].Mark == mark) queueCursor = key;
+                    };
                     submissionQueue.Add(new QueueEntry
                     {
                         Group = index, Heading = heading, Mark = mark, Level = row.Level,
@@ -131,6 +186,7 @@ namespace Manuscript_guide.UI
             if (!IsIdle) { mark.IsChecked = reviewedSubmission.Contains(key); return; }
             if (mark.IsChecked == true) reviewedSubmission.Add(key);
             else reviewedSubmission.Remove(key);
+            queueCursor = key;
             bool focused = mark.IsKeyboardFocusWithin;
             RenderQueue(false);
             if (focused && submissionQueue[key].Row.Visibility != Visibility.Visible) MoveQueueFocus(1, key);
@@ -142,7 +198,9 @@ namespace Manuscript_guide.UI
             string[] tokens = submissionFind.Text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
             int group = submissionGroup.SelectedIndex;
             int state = submissionState.SelectedIndex;
-            int shown = 0;
+            int shown = 0, unread = 0;
+            if (resetScroll) queueCursor = -1;
+            UpdateSeveritySelection();
             TextBlock prior = null;
             foreach (var item in submissionQueue)
             {
@@ -163,8 +221,14 @@ namespace Manuscript_guide.UI
                 if (!include) continue;
                 prior.Visibility = Visibility.Visible;
                 ++shown;
+                if (!viewed) ++unread;
             }
-            submissionProgress.Text = $"全稿已看 {reviewedSubmission.Count}/{submissionReport.Pending} · 当前 {shown} 项";
+            btnQueueNext.IsEnabled = unread > 0;
+            btnSubmissionReset.IsEnabled = state > 0 || group > 0 || submissionFind.Text.Length != 0;
+            reviewedProgress.Maximum = Math.Max(1, submissionReport.Pending);
+            reviewedProgress.Value = reviewedSubmission.Count;
+            submissionProgress.Text = $"已看 {reviewedSubmission.Count}/{submissionReport.Pending} · 当前 {shown} 项";
+            submissionProgress.ToolTip = $"全稿核看进度 {reviewedSubmission.Count}/{submissionReport.Pending}，当前筛选还有 {unread} 项未看。";
             emptyQueue.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
             emptyQueue.Text = submissionReport.Pending == 0 ? "本次没有待办项。" :
                 state == 1 && reviewedSubmission.Count == submissionReport.Pending ? "所有待办都已核看。修改稿件后请重新核验。" :
@@ -173,7 +237,13 @@ namespace Manuscript_guide.UI
             if (resetScroll) submissionScroll.ScrollToTop();
         }
 
-        private void MoveQueueFocus(int step, int from)
+        private void NextUnread_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle || !CheckingQueue || submissionReport == null || !btnQueueNext.IsEnabled) return;
+            MoveQueueFocus(1, queueCursor, true);
+        }
+
+        private void MoveQueueFocus(int step, int from, bool unreadOnly = false)
         {
             int count = submissionQueue.Count;
             if (from < 0) from = step < 0 ? 0 : -1;
@@ -181,7 +251,8 @@ namespace Manuscript_guide.UI
             {
                 from = (from + step + count) % count;
                 var item = submissionQueue[from];
-                if (item.Row.Visibility != Visibility.Visible) continue;
+                if (item.Row.Visibility != Visibility.Visible || unreadOnly && item.Mark.IsChecked == true) continue;
+                queueCursor = from;
                 item.Mark.Focus();
                 item.Row.BringIntoView();
                 return;
@@ -204,6 +275,8 @@ namespace Manuscript_guide.UI
                 if (submissionFind.Text.Length != 0) submissionFind.Clear();
                 else { SetQueueMode(false); RenderSubmission(); btnSubmissionQueue.Focus(); }
             }
+            else if (CheckingQueue && e.Key == Key.F8 && keys == ModifierKeys.Control)
+                NextUnread_Click(sender: null, e: e);
             else if (CheckingQueue && e.Key == Key.F8 && (keys == ModifierKeys.None || keys == ModifierKeys.Shift))
                 MoveQueueFocus(keys == ModifierKeys.Shift ? -1 : 1, submissionQueue.FindIndex(r => r.Row.IsKeyboardFocusWithin));
             else return;

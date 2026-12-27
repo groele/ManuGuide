@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -22,6 +23,18 @@ namespace ManuscriptGuide.RegressionTests
         {
             string doc = PackageDoc(root, "<w:p><w:r><w:t>" + text + "</w:t></w:r></w:p>").Path;
             string target = Path.Combine(root, name + ".docx");
+            using (var stream = File.Open(doc, FileMode.Open, FileAccess.ReadWrite))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Update))
+            {
+                using (var writer = new StreamWriter(zip.CreateEntry("[Content_Types].xml").Open()))
+                    writer.Write("<Types xmlns='http://schemas.openxmlformats.org/package/2006/content-types'>" +
+                        "<Default Extension='rels' ContentType='application/vnd.openxmlformats-package.relationships+xml'/>" +
+                        "<Override PartName='/word/document.xml' ContentType='application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'/></Types>");
+                using (var writer = new StreamWriter(zip.CreateEntry("_rels/.rels").Open()))
+                    writer.Write("<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>" +
+                        "<Relationship Id='rId1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' " +
+                        "Target='word/document.xml'/></Relationships>");
+            }
             File.Copy(doc, target, true);
             return target;
         }

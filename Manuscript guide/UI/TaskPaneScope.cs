@@ -29,7 +29,7 @@ namespace Manuscript_guide.UI
 
         private SelectionSession selectionSession;
         private ReviewScope ActiveScope => selectionSession?.Bounds;
-        private string ReviewTitle => currentModuleType == "all"
+        private string ReviewTitle => currentModuleType == SelectionCleanupModule ? SelectionCleanupModule : currentModuleType == "all"
             ? (ActiveScope == null ? "全文校对" : "选区校对")
             : DiagnosticModuleRegistry.GetDisplayName(currentModuleType);
         private const string StaleScope = "正文已变化。请重新选择文字，回到首页点击「检查选区」。";
@@ -80,6 +80,11 @@ namespace Manuscript_guide.UI
         internal async Task ChangeReviewScopeAsync()
         {
             if (!IsIdle || displayedReview == null) return;
+            if (currentModuleType == SelectionCleanupModule)
+            {
+                ShowToast("整理仅限原选区。要更换范围，请重新选中正文，再整理选区空格。");
+                return;
+            }
             try
             {
                 if (selectionSession == null)

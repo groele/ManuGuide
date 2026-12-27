@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 using Task = System.Threading.Tasks.Task;
+using Step = Manuscript_guide.Services.WordScanTimings.Stage;
 
 namespace Manuscript_guide.Services
 {
@@ -35,7 +36,8 @@ namespace Manuscript_guide.Services
             SnapshotFeatures.Subscripts | SnapshotFeatures.Superscripts;
 
         internal static async Task<DocumentSnapshot> ReadBaseAsync(
-            Document doc, SnapshotFeatures features, IProgress<int> progress, CancellationToken cancellationToken)
+            Document doc, SnapshotFeatures features, IProgress<int> progress, CancellationToken cancellationToken,
+            WordScanTimings timing = null)
         {
             if (doc == null)
             {
@@ -52,22 +54,29 @@ namespace Manuscript_guide.Services
             DateTime sourceFileWriteTimeUtc = DateTime.MinValue;
             try
             {
+                timing?.Mark(Step.ContentBounds);
                 Range content = doc.Content;
                 contentStart = content.Start;
                 contentEnd = content.End;
+                cancellationToken.ThrowIfCancellationRequested();
+                timing?.Mark(Step.ContentText);
                 rawText = content.Text ?? string.Empty;
+                cancellationToken.ThrowIfCancellationRequested();
+                timing?.Mark(Step.SavedState);
                 wasDocumentSaved = doc.Saved;
                 if (wasDocumentSaved)
                     DocumentStateManager.TryGetStamp(doc.FullName, out sourceFileWriteTimeUtc);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 throw new InvalidOperationException("无法读取 Word 正文，已停止扫描。", ex);
             }
 
             progress?.Report(8);
-            await YieldToWordAsync(cancellationToken);
+            await YieldToWordAsync(cancellationToken, timing);
 
+            timing?.Mark(Step.Fields);
             string sourceText = rawText;
             var fieldRanges = new List<ProtectedTextRange>();
             rawText = await ReadPositionedTextAsync(doc, sourceText, contentStart, contentEnd,
@@ -77,6 +86,7 @@ namespace Manuscript_guide.Services
 
             // Populate both views from the very same Word ranges, even when
             // protection is disabled and only the scanner needs the index.
+            timing?.Mark(Step.Protection);
             var equations = (features & SnapshotFeatures.OMaths) != 0 ? new FormattingIndex() : null;
             var protectedRanges = (features & SnapshotFeatures.ProtectedRanges) != 0
                 ? await ProtectedRangeService.GetProtectedRangesAsync(doc, rawText, cancellationToken, warnings, fieldRanges, equations)
@@ -87,6 +97,7 @@ namespace Manuscript_guide.Services
 
             // Build both managed text indexes on the same worker. Scheduling
             // the paragraph pass separately adds a needless return to Word.
+            timing?.Mark(Step.TextIndex);
             var textIndex = await Task.Run(() => (
                 Paragraphs: (features & SnapshotFeatures.Paragraphs) != 0
                     ? BuildParagraphs(rawText, cancellationToken) : new List<ParagraphRange>(),
@@ -94,7 +105,7 @@ namespace Manuscript_guide.Services
                 cancellationToken);
 
             progress?.Report(30);
-            await YieldToWordAsync(cancellationToken);
+            await YieldToWordAsync(cancellationToken, timing);
 
             progress?.Report(34);
             cancellationToken.ThrowIfCancellationRequested();
@@ -122,13 +133,15 @@ namespace Manuscript_guide.Services
         // the base snapshot while Word is collecting these formatting indexes.
         internal static async Task<DocumentSnapshot> CompleteFormattingAsync(
             Document doc, DocumentSnapshot source, SnapshotFeatures features, string module,
-            IProgress<int> progress, CancellationToken token)
+            IProgress<int> progress, CancellationToken token, WordScanTimings timing = null)
         {
             token.ThrowIfCancellationRequested();
             if ((features & FontFeatures) == 0 || doc == null) return source;
 
+            timing?.Mark(Step.FontPlan);
             var plan = module == null ? null : await Task.Run(
                 () => FormattingQueryPlan.Create(source, module, token), token);
+            timing?.Mark(Step.Other);
             token.ThrowIfCancellationRequested();
             var snapshot = source.WithFormatting(features, plan, module);
             DocumentStateManager.BindOwner(snapshot, doc);
@@ -144,14 +157,14 @@ namespace Manuscript_guide.Services
             if ((features & SnapshotFeatures.Italics) != 0)
                 snapshot.Italics = await BuildFormattingIndexAsync(doc, start,
                     sparse ? plan.Italics : spans, FormattingType.Italic, 35, 65, progress, token, warnings,
-                    sparse ? spans : null, uniform);
+                    timing, sparse ? spans : null, uniform);
             if ((features & SnapshotFeatures.Subscripts) != 0)
                 snapshot.Subscripts = await BuildFormattingIndexAsync(doc, start,
                     sparse ? plan.Subscripts : spans, FormattingType.Subscript, 65, 95, progress, token, warnings,
-                    sparse ? spans : null, uniform);
+                    timing, sparse ? spans : null, uniform);
             if ((features & SnapshotFeatures.Superscripts) != 0)
                 snapshot.Superscripts = await BuildFormattingIndexAsync(doc, start,
-                    spans, FormattingType.Superscript, 95, 99, progress, token, warnings);
+                    spans, FormattingType.Superscript, 95, 99, progress, token, warnings, timing);
             token.ThrowIfCancellationRequested();
             snapshot.IsComplete = source.IsComplete && warnings.Count == 0;
             return snapshot;
@@ -326,6 +339,7 @@ namespace Manuscript_guide.Services
             IProgress<int> progress,
             CancellationToken cancellationToken,
             ICollection<string> warnings,
+            WordScanTimings timing,
             IReadOnlyList<SnapshotTextSpan> probePartitions = null,
             UniformSubscripts uniform = null)
         {
@@ -343,9 +357,28 @@ namespace Manuscript_guide.Services
                 long workMs = 0;
                 int runs = 0;
                 int lastProgress = -1;
+                void CheckBudget()
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
+                        throw new TimeoutException("格式检查已达时限，请分专项检查。");
+                }
+                async Task PauseAsync()
+                {
+                    workMs += slice.ElapsedMilliseconds;
+                    await YieldToWordAsync(cancellationToken, timing);
+                    slice.Restart();
+                }
                 var probe = probePartitions == null || spans.Count < 4 ? null :
                     new FormattingQueryPlan.UniformProbe(probePartitions, spans,
-                        (left, right) => ReadFormattingValue(doc.Range(contentStart + left, contentStart + right).Font, type));
+                        (left, right) =>
+                        {
+                            var target = doc.Range(contentStart + left, contentStart + right);
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var font = target.Font;
+                            cancellationToken.ThrowIfCancellationRequested();
+                            return ReadFormattingValue(font, type);
+                        });
                 void ReportPosition(int completed)
                 {
                     int percent = progressStart + (int)((long)completed * (progressEnd - progressStart) /
@@ -357,15 +390,13 @@ namespace Manuscript_guide.Services
                 {
                     if (probe != null)
                     {
-                        if (workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
-                            throw new TimeoutException("格式检查已达时限，请分专项检查。");
+                        CheckBudget();
+                        timing?.Mark(Step.Probe);
                         int next = probe.Resolve(i, index, cancellationToken);
+                        timing?.Mark(Step.Other);
+                        CheckBudget();
                         if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
-                        {
-                            workMs += slice.ElapsedMilliseconds;
-                            await YieldToWordAsync(cancellationToken);
-                            slice.Restart();
-                        }
+                            await PauseAsync();
                         if (next > i)
                         {
                             i = next - 1;
@@ -376,26 +407,33 @@ namespace Manuscript_guide.Services
                     var span = spans[i];
                     for (int chunkStart = contentStart + span.Start; chunkStart < contentStart + span.End; chunkStart += FormatChunkSize)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        if (workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
-                            throw new TimeoutException("格式检查已达时限，请分专项检查。");
+                        CheckBudget();
                         int chunkEnd = Math.Min(contentStart + span.End, chunkStart + FormatChunkSize);
                         Range range = null;
                         int chunkFormat;
                         if (type != FormattingType.Subscript || uniform == null ||
                             !uniform.TryGet(chunkStart, chunkEnd, out chunkFormat))
                         {
+                            timing?.Mark(Step.Range);
                             range = doc.Range(chunkStart, chunkEnd);
+                            cancellationToken.ThrowIfCancellationRequested();
+                            timing?.Mark(Step.Font);
                             var font = range.Font;
+                            cancellationToken.ThrowIfCancellationRequested();
+                            timing?.Mark(Step.FontValue);
                             chunkFormat = ReadFormattingValue(font, type);
+                            timing?.Mark(Step.Other);
+                            CheckBudget();
                             if (type == FormattingType.Italic && uniform?.HasCapacity == true)
                             {
-                                cancellationToken.ThrowIfCancellationRequested();
+                                timing?.Mark(Step.PairedValue);
                                 try { uniform.Record(chunkStart, chunkEnd, font.Subscript); }
                                 catch (System.Runtime.InteropServices.COMException)
                                 {
                                     // The later independent pass retries this exact range.
                                 }
+                                timing?.Mark(Step.Other);
+                                CheckBudget();
                             }
                         }
                         if (chunkFormat == 1 || chunkFormat == -1)
@@ -405,16 +443,35 @@ namespace Manuscript_guide.Services
                         else if (chunkFormat != 0)
                         {
                             int cursor = chunkStart;
-                            Find find = ConfigureFormattingFind(range, type);
+                            Find find = null;
                             while (cursor < chunkEnd)
                             {
-                                cancellationToken.ThrowIfCancellationRequested();
-                                if (runs >= MaxFindRunsPerFormat ||
-                                    workMs + slice.ElapsedMilliseconds >= MaxFormatWorkMilliseconds)
+                                CheckBudget();
+                                if (runs >= MaxFindRunsPerFormat)
                                     throw new TimeoutException("格式过于密集，已达到检索上限。请分专项检查。");
-                                if (!find.Execute()) break;
+                                // A slow Font read or range reset may already have consumed this turn.
+                                // Word's shared Find options must be configured after any dispatcher yield.
+                                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                                {
+                                    await PauseAsync();
+                                    find = null;
+                                }
+                                if (find == null)
+                                {
+                                    timing?.Mark(Step.FindSetup);
+                                    find = ConfigureFormattingFind(range, type, cancellationToken);
+                                    CheckBudget();
+                                }
+                                timing?.Mark(Step.FindExecute);
+                                bool found = find.Execute();
+                                timing?.Mark(Step.Other);
+                                CheckBudget();
+                                if (!found) break;
+                                timing?.Mark(Step.FindBounds);
                                 int start = range.Start;
                                 int end = range.End;
+                                timing?.Mark(Step.Other);
+                                CheckBudget();
                                 if (start >= chunkEnd) break;
                                 if (start < cursor || end <= start)
                                     throw new InvalidOperationException($"Word 查找未前进 ({cursor}, {start}–{end})。");
@@ -423,26 +480,20 @@ namespace Manuscript_guide.Services
                                 runs++;
                                 cursor = end;
                                 if (cursor == chunkEnd) break;
-                                range.SetRange(cursor, chunkEnd);
-                                // Keep this Range's configured Find until another UI
-                                // turn can change Word's shared search settings.
                                 if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
                                 {
-                                    workMs += slice.ElapsedMilliseconds;
-                                    await YieldToWordAsync(cancellationToken);
-                                    slice.Restart();
-                                    find = ConfigureFormattingFind(range, type);
+                                    await PauseAsync();
+                                    find = null;
                                 }
+                                timing?.Mark(Step.FindReset);
+                                range.SetRange(cursor, chunkEnd);
+                                timing?.Mark(Step.Other);
                             }
                         }
 
                         ReportPosition(chunkEnd - contentStart);
                         if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
-                        {
-                            workMs += slice.ElapsedMilliseconds;
-                            await YieldToWordAsync(cancellationToken);
-                            slice.Restart();
-                        }
+                            await PauseAsync();
                     }
                 }
             }
@@ -452,6 +503,7 @@ namespace Manuscript_guide.Services
             }
             catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Debug.WriteLine($"Failed to build formatting index for {type}: " + ex.Message);
                 warnings?.Add($"{type} 格式索引未完整建立：{ex.Message}");
             }
@@ -475,10 +527,12 @@ namespace Manuscript_guide.Services
             }
         }
 
-        private static Find ConfigureFormattingFind(Range range, FormattingType type)
+        private static Find ConfigureFormattingFind(Range range, FormattingType type, CancellationToken token)
         {
             Find find = range.Find;
+            token.ThrowIfCancellationRequested();
             find.ClearFormatting();
+            token.ThrowIfCancellationRequested();
             switch (type)
             {
                 case FormattingType.Italic:
@@ -492,6 +546,7 @@ namespace Manuscript_guide.Services
                     break;
             }
 
+            token.ThrowIfCancellationRequested();
             find.Text = string.Empty;
             find.Forward = true;
             find.Format = true;
@@ -500,11 +555,13 @@ namespace Manuscript_guide.Services
             return find;
         }
 
-        private static async Task YieldToWordAsync(CancellationToken cancellationToken)
+        private static async Task YieldToWordAsync(CancellationToken cancellationToken, WordScanTimings timing = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            timing?.Mark(Step.Dispatcher);
             await System.Windows.Threading.Dispatcher.Yield(
                 System.Windows.Threading.DispatcherPriority.Background);
+            timing?.Mark(Step.Other);
             cancellationToken.ThrowIfCancellationRequested();
         }
     }

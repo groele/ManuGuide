@@ -105,6 +105,58 @@ namespace ManuscriptGuide.RegressionTests
                 finally { pane.Shutdown(); }
                 return Task.CompletedTask;
             });
+            RunBackupTest("Submission severity shortcuts narrow by group, skip hidden or read rows and preserve the search", root =>
+            {
+                var pane = new TaskPaneWPFControl(null, _ => { });
+                try
+                {
+                    T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
+                    void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var checks = new List<SubmissionCheck>
+                    {
+                        new SubmissionCheck(SubmissionLevel.Attention, "作者信息", "请复核作者与单位信息。"),
+                        new SubmissionCheck(SubmissionLevel.Review, "文档批注", "请确认保留批注。"),
+                        new SubmissionCheck(SubmissionLevel.Attention, "文档属性", "作者姓名仍出现在文档属性中。"),
+                        new SubmissionCheck(SubmissionLevel.Unknown, "图片信息", "无法自动核验图片分辨率。")
+                    };
+                    var report = SubmissionReport.Build(DateTime.Now, checks, SubmissionSample, CancellationToken.None);
+                    Click("btnSubmission");
+                    pane.DisplaySubmission(report, "shortcuts");
+                    var group = Find<ComboBox>("submissionGroup");
+                    group.SelectedIndex = 1;
+                    Click("btnPriorityItems");
+                    var state = Find<ComboBox>("submissionState");
+                    var find = Find<TextBox>("submissionFind");
+                    var rows = Find<StackPanel>("submissionRows").Children.OfType<Border>().ToList();
+                    int Visible() => rows.Count(r => r.Visibility == Visibility.Visible);
+                    var bar = Find<ProgressBar>("reviewedProgress");
+                    CheckBackup(state.SelectedIndex == 2 && group.SelectedIndex == 1 && Visible() == 2 &&
+                        Find<TextBlock>("priorityTotal").Text == "2" && Find<TextBlock>("reviewTotal").Text == "1" &&
+                        Find<TextBlock>("incompleteTotal").Text == "1", "incorrect scoped totals or severity");
+                    var mark = QueueMark(rows[0]);
+                    mark.IsChecked = true;
+                    mark.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                    RenderProfilePage(pane, "queue-priority", "btnPriorityItems", "btnReviewItems", "btnIncompleteItems", "btnQueueNext", "reviewedProgress");
+                    Click("btnQueueNext");
+                    var cursor = typeof(TaskPaneWPFControl).GetField("queueCursor",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    CheckBackup((int)cursor.GetValue(pane) == rows.FindIndex(r => r.Visibility == Visibility.Visible && QueueMark(r).IsChecked == false) && bar.Value == 1 && bar.Maximum == report.Pending,
+                        "focus selected hidden/read row or replaced full progress");
+                    find.Text = "单位";
+                    CheckBackup(Visible() == 1 && !Find<Button>("btnQueueNext").IsEnabled, "all visible items read");
+                    Click("btnPriorityItems");
+                    CheckBackup(state.SelectedIndex == 0 && find.Text == "单位" && group.SelectedIndex == 1, "reset scope unexpectedly");
+                    find.Text = "";
+                    Click("btnIncompleteItems");
+                    CheckBackup(state.SelectedIndex == 4 && Visible() == 1 && Find<Button>("btnQueueNext").IsEnabled, "unknown shortcut");
+                    Click("btnReviewItems");
+                    Click("btnQueueNext");
+                    CheckBackup(state.SelectedIndex == 3 && Visible() == 1 && bar.Value == 1 &&
+                        (int)cursor.GetValue(pane) == rows.FindIndex(r => r.Visibility == Visibility.Visible), "hidden row selected");
+                }
+                finally { pane.Shutdown(); }
+                return Task.CompletedTask;
+            });
             Run("Submission export offers script-free status filters and recovers every item for print", () =>
             {
                 var report = SubmissionReport.Build(DateTime.Now, new List<SubmissionCheck>(), SubmissionSample, CancellationToken.None);

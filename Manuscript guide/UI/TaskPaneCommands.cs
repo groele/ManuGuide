@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Collections.Generic;
 using System.Windows.Media.Imaging;
+using Media = System.Windows.Media;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,8 +45,7 @@ namespace Manuscript_guide.UI
 
         internal async Task RunReviewCommandAsync(ReviewCommand command)
         {
-            // A group launcher restores visibility even during scans. Do not
-            // navigate, reset a draft or enqueue work on a second click.
+            if (OpenGroup(command)) return;
             if (command == ReviewCommand.RevealPane) { Visibility = Visibility.Visible; return; }
             if (command == ReviewCommand.Cancel) { CancelCurrentOperation_Click(null, null); return; }
             if (!IsIdle) return;
@@ -294,9 +294,11 @@ namespace Manuscript_guide.UI
             RefreshReview();
         }
 
-        private void AddHomeTile(string module, string title, string command, string hint)
+        // A frozen image can be safely shared across pane instances and Word windows.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, BitmapImage> HomeIcons =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, BitmapImage>(StringComparer.Ordinal);
+        private static BitmapImage LoadHomeIcon(string command)
         {
-            bool featured = module == "format" || module == "cleanup" || module == "consistency";
             var bitmap = new BitmapImage();
             using (var image = RibbonIcons.Create(command, 32))
             using (var buffer = new MemoryStream())
@@ -309,51 +311,123 @@ namespace Manuscript_guide.UI
                 bitmap.EndInit();
                 bitmap.Freeze();
             }
-            var line = new DockPanel { VerticalAlignment = VerticalAlignment.Center, LastChildFill = true };
-            line.Children.Add(new Image { Source = bitmap, Width = featured ? 23 : 18, Height = featured ? 23 : 18,
-                Margin = new Thickness(0, 0, 8, 0), Stretch = System.Windows.Media.Stretch.Uniform });
-            var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            caption.Children.Add(new TextBlock { Text = title, FontSize = featured ? 13 : 12,
-                FontWeight = featured ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis });
-            if (featured)
+            return bitmap;
+        }
+
+        // Reuse the alpha silhouette of the native artwork against dark or high-contrast surfaces.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Tuple<string, Media.Color>, Media.ImageSource>
+            TintedIcons = new System.Collections.Concurrent.ConcurrentDictionary<Tuple<string, Media.Color>, Media.ImageSource>();
+        private readonly List<Image> tileIcons = new List<Image>();
+
+        private Media.ImageSource TileSource(string command)
+        {
+            var original = HomeIcons.GetOrAdd(command, LoadHomeIcon);
+            if (!FluentPalette.Dark && !FluentPalette.HighContrast) return original;
+            var tint = (Media.SolidColorBrush)FindResource(FluentPalette.HighContrast ? "PaneText" : "PaneAccent");
+            return TintedIcons.GetOrAdd(Tuple.Create(command, tint.Color), key =>
             {
-                var arrow = new TextBlock { FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
-                    Text = "\uE76C", FontSize = 11, Margin = new Thickness(5, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
-                DockPanel.SetDock(arrow, Dock.Right);
-                line.Children.Add(arrow);
-                var description = new TextBlock { Text = hint, FontSize = 11.5, TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 3, 0, 0) };
-                description.SetResourceReference(TextBlock.ForegroundProperty, "PaneSecondary");
-                caption.Children.Add(description);
-            }
+                var drawing = new Media.DrawingGroup { OpacityMask = new Media.ImageBrush(original) };
+                using (var context = drawing.Open())
+                    context.DrawRectangle(new Media.SolidColorBrush(key.Item2), null, new Rect(0, 0, 32, 32));
+                var source = new Media.DrawingImage(drawing);
+                source.Freeze();
+                return source;
+            });
+        }
+
+        private void AddHomeTile(StackPanel target, string module, string title, string command, string hint)
+        {
+            var line = new DockPanel { VerticalAlignment = VerticalAlignment.Center, LastChildFill = true };
+            var icon = new Image { Source = TileSource(command), Tag = command, Width = 23, Height = 23,
+                Margin = new Thickness(0, 0, 8, 0), Stretch = Media.Stretch.Uniform };
+            tileIcons.Add(icon);
+            line.Children.Add(icon);
+            var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            caption.Children.Add(new TextBlock { Text = title, FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            var arrow = new TextBlock { FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+                Text = "\uE76C", FontSize = 11, Margin = new Thickness(5, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(arrow, Dock.Right);
+            line.Children.Add(arrow);
+            var description = new TextBlock { Text = hint, FontSize = 12, LineHeight = 19, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 5, 0, 0) };
+            description.SetResourceReference(TextBlock.ForegroundProperty, "PaneSecondary");
+            caption.Children.Add(description);
             line.Children.Add(caption);
             var button = new Button { Tag = module, ToolTip = hint, Content = line,
                 Style = (Style)FindResource("HomeTile") };
             button.Click += StartOverviewScan_Click;
             button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             System.Windows.Automation.AutomationProperties.SetName(button, title);
-            if (featured)
-            {
-                button.Padding = new Thickness(4, 6, 4, 6);
-                toolList.Children.Add(button);
-            }
-            else moduleGrid.Children.Add(button);
+            button.Padding = new Thickness(5, 11, 5, 11);
+            target.Children.Add(button);
         }
 
         private void BuildHomePanel()
         {
             txtScanScope.Text = $"全文或所选正文 · {DiagnosticModuleRegistry.FullScanModuleCount} 项检查";
-            AddHomeTile("format", "选区排版", "btnFormatting", "字体、行距、段间距、缩进与分页");
-            AddHomeTile("cleanup", "空格清理", "btnCleanup", "重复空格、标点前空格与防断行");
-            AddHomeTile("consistency", "图表与交稿", "btnConsistency", "题注、引用错误、符号配对与占位符");
-            AddHomeTile("data", "数值单位", "btnData", "单位空格、数字范围、科学计数法");
-            AddHomeTile("sub", "角标改写", "btnSub", "元素化学式、变量下标、单位幂次");
-            AddHomeTile("ital", "变量斜体", "btnItal", "区分变量、函数和正体短语");
-            AddHomeTile("cap", "大小写", "btnCap", "缩写、大小写一致性与交叉引用");
-            AddHomeTile("punc", "标点空格", "btnPunc", "中英文标点、特殊符号和空格");
-            AddHomeTile("dash", "横线混排", "btnDash", "检查连字符、短横线和混排间距");
-            AddHomeTile("word", "语病措辞", "btnWord", "核对常见英文措辞和冗余表达");
-            AddHomeTile("keyword", "关键词标记", "btnKeyword", "按词查找、统计和标记正文");
+            AddHomeTile(toolList, "language", "文字规范", "btnPunc", "标点、大小写、横线和措辞");
+            AddHomeTile(toolList, "science", "科学排版", "btnData", "数值、单位、上下标和变量斜体");
+            AddHomeTile(toolList, "keyword", "检索与定位", "btnKeyword", "统计术语，按词查找和标记");
+            AddHomeTile(formatTools, "cleanup", "空格清理", "btnCleanup", "全文核对空格、标点与防断行");
+            AddHomeTile(formatTools, "consistency", "图表与交稿", "btnConsistency", "题注、引用错误与占位符");
+            AddHomeTile(scienceList, "data", "数值与单位", "btnData", "单位空格、数字范围、科学计数法");
+            AddHomeTile(scienceList, "sub", "上下标", "btnSub", "化学式、变量下标、单位幂次");
+            AddHomeTile(scienceList, "ital", "变量斜体", "btnItal", "区分变量、函数和正体短语");
+            AddHomeTile(languageList, "punc", "标点与空格", "btnPunc", "中英文标点、特殊符号和空格");
+            AddHomeTile(languageList, "cap", "大小写与缩写", "btnCap", "一致性、缩写首现与交叉引用");
+            AddHomeTile(languageList, "dash", "横线混排", "btnDash", "连字符、短横线和混排间距");
+            AddHomeTile(languageList, "word", "语病与措辞", "btnWord", "常见英文措辞和冗余表达");
+        }
+
+        private bool OpenGroup(ReviewCommand command)
+        {
+            if (operations.IsClosed) return true;
+            string target;
+            switch (command)
+            {
+                case ReviewCommand.OpenReview: target = "overview"; break;
+                case ReviewCommand.OpenManuscript: target = "format"; break;
+                case ReviewCommand.OpenLanguage: target = "language"; break;
+                case ReviewCommand.OpenScience: target = "science"; break;
+                case ReviewCommand.OpenSearch: target = "keyword"; break;
+                case ReviewCommand.OpenRepairs: target = "repairs"; break;
+                case ReviewCommand.OpenTools: target = "rules"; break;
+                default: return false;
+            }
+            Visibility = Visibility.Visible;
+            if (!IsIdle) return true;
+            if (target == "rules" && panelRules.Visibility == Visibility.Visible) return true;
+            ShowPanel(target);
+            return true;
+        }
+
+        private void RefreshRepairPage()
+        {
+            bool ready = displayedReview != null;
+            repairSummary.Text = ready ? txtReviewSummary.Text : "还没有校对结果。先检测，再逐条确认或批量修复。";
+            btnInspectReview.Content = ready ? "继续核对建议" : "开始全文检测";
+            repairFilters.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+            btnShowFixable.IsEnabled = ready;
+            btnRestoreReview.IsEnabled = ready && btnRestoreIgnored.Visibility == Visibility.Visible;
+        }
+
+        private void ClearOwnedMarks_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsIdle) OnClearHighlightsRequested("all");
+        }
+
+        private void RepairPage_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            if (sender == btnRestoreReview) { OnReviewRequested(ReviewCommand.RestoreIgnored); return; }
+            if (displayedReview == null)
+            {
+                if (sender == btnInspectReview) OnFullScanRequested();
+                return;
+            }
+            ShowReviewPanel();
+            if (sender == btnShowFixable) cmbIssueState.SelectedIndex = (int)ReviewFilter.Automatic;
         }
 
         private void StartOverviewScan_Click(object sender, RoutedEventArgs e)
@@ -361,11 +435,13 @@ namespace Manuscript_guide.UI
             if (!IsIdle) return;
             string module = (sender as Button)?.Tag as string;
             if (module == "all") OnFullScanRequested();
+            else if (module == "language" || module == "science" || module == "repairs" || module == "keyword")
+                ShowPanel(module);
             else if (module == "format") ShowPanel("format");
             else if (module == "backup") OnReviewRequested(ReviewCommand.Backup);
             else if (module == "backups") OnReviewRequested(ReviewCommand.Backups);
             else if (module == "settings") OnOpenSettingsRequested();
-            else if (module == "keyword" || DiagnosticModuleRegistry.Find(module) != null) OnScanTriggered(module);
+            else if (DiagnosticModuleRegistry.Find(module) != null) OnScanTriggered(module);
         }
     }
 }

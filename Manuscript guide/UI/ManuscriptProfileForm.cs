@@ -21,6 +21,7 @@ namespace Manuscript_guide.UI
 
         internal ManuscriptProfileForm(string source)
         {
+            VersionAppearance.Apply(this);
             original = source;
             JournalScriptCompiler.CompilePlan(source, false, out policy);
             Margin = new Thickness(18, 10, 18, 12);
@@ -64,7 +65,7 @@ namespace Manuscript_guide.UI
             Configured = Option("仅对已设置要求的缺失项提醒", policy.ConfiguredOnly);
             Label("已有内容仍会检查。限额和必需声明在“投稿要求”中设置。");
             warning = Label("");
-            warning.Foreground = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Brushes.DarkRed;
+            warning.SetResourceReference(TextBlock.ForegroundProperty, "PanePriority");
             warning.Visibility = Visibility.Collapsed;
             AutomationProperties.SetLiveSetting(warning, AutomationLiveSetting.Polite);
         }

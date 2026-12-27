@@ -63,6 +63,10 @@
     <Compile Include="SubmissionLengthTests.cs" />
     <Compile Include="JournalRevisionTests.cs" />
     <Compile Include="ManuscriptVersionTests.cs" />
+    <Compile Include="ManuscriptGitTransportTests.cs" />
+    <Compile Include="ManuscriptHistoryIntegrityTests.cs" />
+    <Compile Include="ManuscriptComparisonTests.cs" />
+    <Compile Include="VersionPackageTests.cs" />
     <Compile Include="ManuscriptVersionHostTests.cs" />
     <Compile Include="ManuscriptVersionDiffTests.cs" />
     <Compile Include="PackageAuditTests.cs" />
@@ -79,6 +83,7 @@
     <Compile Include="DeterministicScanTests.cs" />
     <Compile Include="ArchitectureTests.cs" />
     <Compile Include="KeywordSearchTests.cs" />
+    <Compile Include="SelectionTextCleanupTests.cs" />
     <Compile Include="WordWriteGuardTests.cs" />
     <Compile Include="JournalPaneTests.cs" />
     <Compile Include="JournalSettingsTests.cs" />

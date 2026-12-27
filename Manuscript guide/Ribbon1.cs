@@ -14,20 +14,19 @@ namespace Manuscript_guide
 
         // Office renders the standard corner glyph and owns its focus,
         // hit area, theme and scaling. A launcher belongs to exactly one group.
-        private void ConfigurePaneLauncher(RibbonGroup group, string keyTip)
+        private void ConfigurePaneLauncher(RibbonGroup group, string keyTip, ReviewCommand destination)
         {
             var launcher = Factory.CreateRibbonDialogLauncher();
             launcher.KeyTip = keyTip;
-            launcher.ScreenTip = "展开校对侧栏";
-            launcher.SuperTip = "显示 ManuCheck 侧栏，保留当前页面、筛选和未保存的编辑。";
+            launcher.ScreenTip = "展开“" + group.Label + "”侧栏";
+            launcher.SuperTip = "打开此组的工具，不会自动扫描或修复。任务运行时显示当前进度。";
             launcher.Visible = true;
             launcher.Enabled = true;
             group.DialogLauncher = launcher;
-            group.DialogLauncherClick += RevealPane_Click;
+            group.DialogLauncherClick += (sender, args) => RevealPane_Click(destination);
         }
 
-        private void RevealPane_Click(object sender, RibbonControlEventArgs e) =>
-            EventBus.TriggerReview(ReviewCommand.RevealPane);
+        private static void RevealPane_Click(ReviewCommand destination) => EventBus.TriggerReview(destination);
 
         private void Ribbon1_Load(object sender, RibbonUIEventArgs e)
         {

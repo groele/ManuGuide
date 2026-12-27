@@ -19,6 +19,100 @@ namespace ManuscriptGuide.RegressionTests
         private static void RunManuscriptPaneTests()
         {
             Run("Manuscript page render fixtures", RenderManuscriptPages);
+            RunBackupTest("Native launchers reach seven independent pages, preserve drafts and never enqueue work while busy", async root =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var pane = new TaskPaneWPFControl(null, _ => { });
+                    try
+                    {
+                        T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
+                        string[] names = { "Overview", "Format", "Language", "Science", "Keyword", "Repairs", "Rules" };
+                        ReviewCommand[] commands = { ReviewCommand.OpenReview, ReviewCommand.OpenManuscript,
+                            ReviewCommand.OpenLanguage, ReviewCommand.OpenScience, ReviewCommand.OpenSearch,
+                            ReviewCommand.OpenRepairs, ReviewCommand.OpenTools };
+                        var gate = (OperationCoordinator)pane.GetType().GetField("operations", BindingFlags.Instance |
+                            BindingFlags.NonPublic).GetValue(pane);
+                        for (int i = 0; i < commands.Length; ++i)
+                        {
+                            pane.Visibility = Visibility.Collapsed;
+                            EventBus.TriggerReview(commands[i]);
+                            EventBus.TriggerReview(commands[i]);
+                            CheckBackup(pane.Visibility == Visibility.Visible && !gate.Busy &&
+                                names.Where(n => Find<Grid>("panel" + n).Visibility == Visibility.Visible).Single() == names[i],
+                                "incorrect destination " + commands[i]);
+                            if (i == 2 || i == 3)
+                            {
+                                var list = Find<StackPanel>(i == 2 ? "languageList" : "scienceList");
+                                var modules = list.Children.OfType<Button>().Select(b => b.Tag as string);
+                                CheckBackup(modules.SequenceEqual(i == 2 ? new[] { "punc","cap","dash","word" } :
+                                    new[] { "data","sub","ital" }), "misrouted diagnostic");
+                                RenderProfilePage(pane, names[i].ToLowerInvariant(), list.Name);
+                            }
+                            if (i == 4)
+                            {
+                                Find<TextBox>("txtKeywordInput").Text = "MoS₂";
+                                Find<RadioButton>("radColorGreen").IsChecked = true;
+                            }
+                            if (i == 5)
+                            {
+                                RenderProfilePage(pane, "repairs", "btnTextCleanup", "btnInspectReview", "btnClearReviewMarks");
+                                CheckBackup(Find<Button>("btnInspectReview").Content.ToString() == "开始全文检测" &&
+                                    !Find<Button>("btnShowFixable").IsEnabled &&
+                                    !Find<Button>("btnRestoreReview").IsEnabled, "empty review arms corrections");
+                            }
+                        }
+                        Find<TextBox>("txtWhitelistCasing").Text = "Moire";
+                        EventBus.TriggerReview(ReviewCommand.OpenSearch);
+                        CheckBackup(Find<TextBox>("txtKeywordInput").Text == "MoS₂" && Find<RadioButton>("radColorGreen").IsChecked == true,
+                            "search draft reset");
+                        using (var active = await gate.StartAsync("synthetic", OperationKind.Repair))
+                        {
+                            foreach (var cmd in commands)
+                            {
+                                pane.Visibility = Visibility.Collapsed;
+                                EventBus.TriggerReview(cmd);
+                                CheckBackup(Find<Grid>("panelKeyword").Visibility == Visibility.Visible &&
+                                    pane.Visibility == Visibility.Visible && !active.Token.IsCancellationRequested && gate.Active == active, "interrupted active task");
+                            }
+                        }
+                        EventBus.TriggerReview(ReviewCommand.OpenTools);
+                        CheckBackup(!gate.Busy && Find<TextBox>("txtWhitelistCasing").Text == "Moire", "lost unsaved preferences");
+                    }
+                    finally { pane.Shutdown(); }
+                }
+            });
+            RunBackupTest("Home compares two local files without a Word document, preserves bytes and recovers from identical paths", async root =>
+            {
+                string a = VersionDoc(Directory.CreateDirectory(Path.Combine(root, "a")).FullName, "正文", "Original.");
+                string b = VersionDoc(Directory.CreateDirectory(Path.Combine(root, "b")).FullName, "正文", "Revision.");
+                var old = File.ReadAllBytes(a);
+                var current = File.ReadAllBytes(b);
+                var pane = new TaskPaneWPFControl(null, _ => { });
+                var other = new TaskPaneWPFControl(null, _ => { });
+                try
+                {
+                    ImageSource Icon(TaskPaneWPFControl target) => ((DockPanel)((Button)((StackPanel)target.FindName("toolList"))
+                        .Children[0]).Content).Children.OfType<Image>().First().Source;
+                    CheckBackup(Icon(pane).IsFrozen && ReferenceEquals(Icon(pane), Icon(other)), "duplicate or mutable ribbon bitmap");
+                    var button = (Button)pane.FindName("btnCompareFiles");
+                    var status = (TextBlock)pane.FindName("txtFooterStatus");
+                    var original = status.Text;
+                    TaskPaneWPFControl.ComparisonCaptions(a, b, out string left, out string right);
+                    CheckBackup(left != right, "same-name files have ambiguous labels");
+                    bool blocked = false;
+                    try { await pane.ComparePairAsync(a, a); }
+                    catch (InvalidOperationException error) { blocked = error.Message.Contains("不同"); }
+                    CheckBackup(blocked && button.IsEnabled && original == status.Text, "failure left busy controls");
+                    var result = await pane.ComparePairAsync(a, b);
+                    CheckBackup(result != null && result.Complete && result.Rows.Any(r => r.Left == "Original.") &&
+                        result.Rows.Any(r => r.Right == "Revision.") && button.IsEnabled && original == status.Text,
+                        "incorrect direction or footer");
+                    CheckBackup(old.SequenceEqual(File.ReadAllBytes(a)) && current.SequenceEqual(File.ReadAllBytes(b)) &&
+                        !Directory.EnumerateDirectories(root, ".git", SearchOption.AllDirectories).Any(), "modified the source directory");
+                }
+                finally { pane.Shutdown(); other.Shutdown(); }
+            });
             Run("Navigation, format presets and independently switchable manuscript rules", () =>
             {
                 using (SettingsManager.UseReadSnapshot(new PluginSettings()))

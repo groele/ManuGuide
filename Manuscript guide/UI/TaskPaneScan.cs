@@ -32,6 +32,11 @@ namespace Manuscript_guide.UI
             OperationCoordinator.Lease operation = null;
             bool published = false;
             if (!operations.CanStartScan) return false;
+            if (moduleType == SelectionCleanupModule && requested == null)
+            {
+                ShowToast("请重新选中正文，再整理选区空格。");
+                return false;
+            }
             Word.Document doc = null;
             try
             {
@@ -116,8 +121,10 @@ namespace Manuscript_guide.UI
                     }
                 });
                 var issueProgress = CreateIssueProgressReporter(progressGeneration);
-                ScanResult result = await ScannerOrchestrator.ScanScopedAsync(
-                    doc, moduleType, progress, issueProgress, cancellationToken, requested?.Bounds);
+                ScanResult result = moduleType == SelectionCleanupModule
+                    ? await ScanTextCleanupAsync(doc, requested.Bounds, progress, cancellationToken)
+                    : await ScannerOrchestrator.ScanScopedAsync(
+                        doc, moduleType, progress, issueProgress, cancellationToken, requested?.Bounds);
                 EnsureOperationDocumentIsActive(doc, cancellationToken);
                 // A limited review must not refresh marks elsewhere in the manuscript.
                 string markerStatus = requested != null || !refreshMarkers ? "" : await RefreshProtectedMarkersForScanAsync(
@@ -197,7 +204,9 @@ namespace Manuscript_guide.UI
         private void PopulateModuleConfigPanel(string moduleType)
         {
             var settings = SettingsManager.Current;
-            txtModuleHint.Text = moduleType == "sub"
+            txtModuleHint.Text = moduleType == SelectionCleanupModule
+                ? "仅整理原选区。· 表示普通空格，建议保留有意留白的标题和姓名。"
+                : moduleType == "sub"
                 ? (settings.UseNativeSubscript ? "将 Unicode 角标转为 Word 原生上下标，外观可能相同。" : "使用 Unicode 角标，跳过已符合要求的字符。")
                 : moduleType == "custom" ? "期刊规范 · " + (JournalStandards.Active(settings)?.Name ?? "未启用")
                 : moduleType == "consistency" ? "只提示可能的问题。请结合分图、补充材料和期刊要求核对。"

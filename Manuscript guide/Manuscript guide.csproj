@@ -237,6 +237,9 @@
     <Compile Include="UI\TaskPaneBatch.cs" />
     <Compile Include="UI\TaskPaneResults.cs" />
     <Compile Include="UI\TaskPaneKeywords.cs" />
+    <Compile Include="UI\TaskPaneTextCleanup.cs" />
+    <Compile Include="Services\TermStatistics.cs" />
+    <Compile Include="Services\SelectionTextCleanup.cs" />
     <Compile Include="UI\TaskPaneOperations.cs" />
     <Compile Include="UI\TaskPaneCommands.cs" />
     <Compile Include="Services\OperationCoordinator.cs" />
@@ -262,6 +265,9 @@
     <Compile Include="Services\ManuscriptVersionSync.cs" />
     <Compile Include="Services\VersionChannels.cs" />
     <Compile Include="Services\ManuscriptVersionDiff.cs" />
+    <Compile Include="Services\ManuscriptComparison.cs" />
+    <Compile Include="Services\ManuscriptContinuation.cs" />
+    <Compile Include="UI\ManuscriptComparisonDialog.cs" />
     <Compile Include="UI\ManuscriptVersionDialog.cs" />
     <Compile Include="UI\ManuscriptCloudDialog.cs" />
     <Compile Include="UI\TaskPaneVersions.cs" />
@@ -336,6 +342,11 @@
     <Compile Include="UI\TaskPaneWPFControl.xaml.cs">
       <DependentUpon>TaskPaneWPFControl.xaml</DependentUpon>
     </Compile>
+    <Compile Include="UI\FluentFields.cs" />
+    <Page Include="UI\FluentFields.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="UI\TaskPaneWPFControl.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -353,7 +364,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>3.2.0.0</ApplicationVersion>
+    <ApplicationVersion>3.3.2.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

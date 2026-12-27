@@ -59,6 +59,7 @@ namespace Manuscript_guide.UI
         internal JournalRevisionDialog(PluginSettings settings, JournalStandard current, JournalStandard external,
             string historyRoot = null)
         {
+            VersionAppearance.Apply(this, accept);
             this.settings = settings;
             this.current = current;
             Margin = new Thickness(16, 10, 16, 14);
@@ -164,6 +165,7 @@ namespace Manuscript_guide.UI
                 Background = SystemColors.WindowBrush, Foreground = SystemColors.WindowTextBrush,
                 ShowInTaskbar = false, UseLayoutRounding = true
             };
+            VersionAppearance.Surface(dialog);
             if (PresentationSource.FromDependencyObject(owner) is HwndSource host)
                 new WindowInteropHelper(dialog).Owner = host.Handle;
             form.accept.Click += (sender, args) =>

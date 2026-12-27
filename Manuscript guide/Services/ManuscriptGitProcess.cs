@@ -111,6 +111,13 @@ namespace Manuscript_guide.Services
         internal byte[] Run(string arguments, byte[] input, int maxOutput, CancellationToken token) =>
             Execute(arguments, input, maxOutput, token, null);
 
+        // A batch reader consumes framed blobs directly from stdout. Never buffer the whole history.
+        internal byte[] ReadBatch(byte[] input, Func<Stream, CancellationToken, byte[]> read, CancellationToken token) =>
+            Execute("cat-file --batch", input, 0, token, null, read ?? throw new ArgumentNullException(nameof(read)));
+
+        internal bool HasCredentialManager =>
+            File.Exists(Path.Combine(Path.GetDirectoryName(executable), "git-credential-manager.exe"));
+
         internal byte[] RunRemote(string arguments, string remoteUrl, int maxOutput, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -120,7 +127,7 @@ namespace Manuscript_guide.Services
                 !(arguments.StartsWith("ls-remote ", StringComparison.Ordinal) || arguments.StartsWith("fetch ", StringComparison.Ordinal) ||
                 arguments.StartsWith("push ", StringComparison.Ordinal)) || !arguments.Contains(" manuguide "))
                 throw new InvalidOperationException("仅支持指定的 HTTPS 版本库。");
-            if (!File.Exists(Path.Combine(Path.GetDirectoryName(executable), "git-credential-manager.exe")))
+            if (!HasCredentialManager)
                 throw new InvalidOperationException("未找到 Git Credential Manager。请安装含凭据管理器的 Git for Windows 并先完成登录。");
             try
             {
@@ -169,14 +176,16 @@ namespace Manuscript_guide.Services
         [DllImport("kernel32.dll")]
         private static extern bool TerminateJobObject(SafeFileHandle job, uint code);
 
-        private byte[] Execute(string arguments, byte[] input, int maxOutput, CancellationToken token, string remoteUrl)
+        private byte[] Execute(string arguments, byte[] input, int maxOutput, CancellationToken token, string remoteUrl,
+            Func<Stream, CancellationToken, byte[]> batch = null)
         {
-            int timeout = remoteUrl == null ? LocalTimeoutMs : RemoteTimeoutMs;
+            int timeout = remoteUrl != null || batch != null ? RemoteTimeoutMs : LocalTimeoutMs;
             token.ThrowIfCancellationRequested();
             if (maxOutput < 0) throw new ArgumentOutOfRangeException(nameof(maxOutput));
             try
             {
                 using (var job = CreateJobObject(IntPtr.Zero, null))
+                using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token))
                 using (var process = new Process { StartInfo = StartInfo(arguments, remoteUrl) })
                 {
                     if (job.IsInvalid || !process.Start()) throw new InvalidOperationException(Failure);
@@ -190,13 +199,15 @@ namespace Manuscript_guide.Services
                         var errors = process.StandardError.BaseStream;
                         var sink = process.StandardInput.BaseStream;
                         // Never let a blocked writer prevent the two readers from draining their pipes.
-                        var output = Task.Run(() => Read(source, maxOutput));
-                        var error = Task.Run(() => Read(errors, 65536));
-                        var writer = Task.Run(() =>
+                        var output = Task.Run(() =>
                         {
-                            using (sink)
-                                if (input != null) sink.Write(input, 0, input.Length);
+                            if (batch == null) return Read(source, maxOutput);
+                            using (source) return batch(source, lifetime.Token);
                         });
+                        var error = Task.Run(() => Read(errors, 65536));
+                        if (input == null) sink.Close();
+                        var writer = input == null ? Task.CompletedTask : Task.Run(() =>
+                        { using (sink) sink.Write(input, 0, input.Length); });
                         pipes = new Task[] { output, error, writer };
                         while (!process.WaitForExit(40))
                         {
@@ -212,6 +223,7 @@ namespace Manuscript_guide.Services
                     }
                     finally
                     {
+                        lifetime.Cancel();
                         TerminateJobObject(job, 1);
                         if (!process.HasExited)
                         {
@@ -237,6 +249,8 @@ namespace Manuscript_guide.Services
                 e is SecurityException || e is InvalidOperationException || e is AggregateException)
             {
                 token.ThrowIfCancellationRequested();
+                if (batch != null)
+                    throw new InvalidOperationException("版本文件不完整、超出大小限制或不是有效的 DOCX。请检查版本库。");
                 throw new InvalidOperationException(remoteUrl == null ? Failure :
                     "无法完成 Git 同步。请检查远端地址、网络、访问权限和 Git Credential Manager 的登录状态。");
             }

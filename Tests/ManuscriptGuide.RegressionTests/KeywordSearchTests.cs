@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Windows.Controls;
+using Manuscript_guide.UI;
+using Word = Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 using Manuscript_guide.Services;
 
@@ -14,8 +17,111 @@ namespace ManuscriptGuide.RegressionTests
                 CreateSnapshot(text, new SnapshotTextSpan { End = text.Length }),
                 terms, false, sensitive, whole, CancellationToken.None);
 
+        private static void RunWordTermStatisticsTests()
+        {
+            RunBackupTest("Word term statistics preserve selections, reject stale text and append without marks", async root =>
+            {
+                var word = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                Word.Document doc = null;
+                TaskPaneWPFControl pane = null;
+                try
+                {
+                    doc = word.Documents.Add();
+                    doc.Content.Text = "AFM afm Raman graphene";
+                    var inputRange = doc.Range(0, 7);
+                    inputRange.Select();
+                    var before = doc.Content.Text;
+                    var color = inputRange.Shading.BackgroundPatternColor;
+                    int marks = doc.Bookmarks.Count;
+                    pane = new TaskPaneWPFControl(word, s => { });
+                    var input = (TextBox)pane.FindName("txtKeywordInput");
+                    input.Text = "existing";
+                    TermStatistics.Result selection = null, body = null;
+                    await pane.ShowTermStatsAsync(list => { selection = list; return "AFM"; });
+                    CheckBackup(selection?.Selection == true && selection.Rows.Single().Count == 2 &&
+                        input.Text == "existing" + Environment.NewLine + "AFM" && word.Selection.Start == 0 &&
+                        word.Selection.End == 7 && doc.Content.Text == before && inputRange.Shading.BackgroundPatternColor == color &&
+                        doc.Bookmarks.Count == marks, "selection or manuscript changed");
+                    string draft = input.Text;
+                    doc.Range(0, 0).Select();
+                    await pane.ShowTermStatsAsync(list => { body = list; return null; });
+                    CheckBackup(body?.Selection == false && body.Rows.Length == 3 && input.Text == draft, "body or dismissal");
+                    bool edit = false;
+                    await pane.ShowTermStatsAsync(list =>
+                    {
+                        edit = true;
+                        doc.Range(8, 13).Text = "Words";
+                        return "Raman";
+                    });
+                    CheckBackup(edit && input.Text == draft && doc.Bookmarks.Count == marks, "stale term was appended");
+                }
+                finally
+                {
+                    pane?.Shutdown();
+                    try { doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    finally { word.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                }
+            });
+        }
+
+        private static void RunTermStatisticsTests()
+        {
+            TermStatistics.Result Count(string text, ReviewScope selection = null) =>
+                TermStatistics.Measure(CreateSnapshot(text, new SnapshotTextSpan { End = text.Length }),
+                    selection, CancellationToken.None);
+
+            Run("Term candidates rank frequency, retain spelling and reject numeric and common words", () =>
+            {
+                var result = Count("The 300K 123 2D MoS₂ AFM afm AFM 拉曼光谱和激子。拉曼光谱 in the Raman.");
+                AssertTrue(!result.Limited && result.Rows.Length == 6 && result.Total == 9 &&
+                    result.Rows[0].Word == "AFM" && result.Rows[0].Count == 3 &&
+                    result.Rows[0].Forms["afm"] == 1 && result.Rows[1].Word == "拉曼光谱" &&
+                    result.Rows.Any(r => r.Word == "MoS₂"), "unexpected term ranks");
+                AssertTrue(Count("graphene Raman", new ReviewScope(3, 14)).Rows.Single().Word == "Raman",
+                    "included partial word");
+                var many = Count(string.Join(" ", Enumerable.Range(0, 8300).Select(i => "sample" + i)));
+                AssertTrue(many.Limited && many.Rows.Length == 8192, "unbounded vocabulary");
+            });
+
+            Run("Term statistics honor protected intervals, cancellation and incomplete snapshots", () =>
+            {
+                var snapshot = CreateSnapshot("alphaSECRETomega", new SnapshotTextSpan { End = 5 },
+                    new SnapshotTextSpan { Start = 11, End = 16 });
+                snapshot.ProtectedRanges = new ProtectedRangeIndex(new List<ProtectedTextRange> {
+                    new ProtectedTextRange { Start = 5, End = 11 } });
+                var rows = TermStatistics.Measure(snapshot, null, CancellationToken.None).Rows;
+                AssertTrue(rows.Length == 2 && rows.All(row => row.Word == "alpha" || row.Word == "omega"), "protected text leaked");
+                snapshot.IsComplete = false;
+                try { TermStatistics.Measure(snapshot, null, CancellationToken.None); }
+                catch (InvalidOperationException)
+                {
+                    snapshot.IsComplete = true;
+                    try { TermStatistics.Measure(snapshot, null, new CancellationToken(true)); }
+                    catch (OperationCanceledException) { return; }
+                }
+                throw new InvalidOperationException("accepted partial or cancelled input");
+            });
+
+            Run("Term statistics narrow view filters spelling variants and clears stale choices", () =>
+            {
+                var result = Count("AFM afm AFM AFM AFM 拉曼光谱和激子。拉曼光谱 Raman Raman Raman Raman " +
+                    "MoS₂ MoS₂ MoS₂ graphene graphene SHG shg 柔性器件 valley polarization");
+                var view = new TermStatisticsView(result);
+                var host = new Border { Background = System.Windows.SystemColors.WindowBrush, Child = view };
+                RenderProfileElement(host, 340, 540, "term-stats");
+                AssertTrue(view.Terms.ActualHeight >= 90 && view.Selected == "AFM", "narrow results clipped");
+                view.Variants.IsChecked = true;
+                AssertTrue(view.Terms.Items.Count == 2, "variant filter");
+                view.Filter.Text = "shG";
+                AssertTrue(view.Terms.Items.Count == 1 && view.Selected == "SHG", "case-insensitive search");
+                view.Filter.Text = "missing";
+                AssertTrue(view.Terms.Items.Count == 0 && view.Selected == null, "stale selection");
+            });
+        }
+
         private static void RunKeywordSearchTests()
         {
+            RunTermStatisticsTests();
             Run("Matcher agrees with a literal oracle on randomized suffixes, ranges and output order", () =>
             {
                 var random = new Random(632);

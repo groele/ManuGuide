@@ -21,7 +21,7 @@ namespace Manuscript_guide.Services
             Mode = mode;
             Target = (target ?? "").Trim();
             Project = (project ?? "").Trim();
-            if (mode == VersionMode.Local) { Project = "paper"; Target = ""; return; }
+            if (mode == VersionMode.Local) { Project = ""; Target = ""; return; }
             if (!Regex.IsMatch(Project, @"\A[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}\z"))
                 throw new InvalidOperationException("稿件标识应为 1 至 48 个英文字母、数字、短横线或下划线，以字母或数字开头。");
             if (mode == VersionMode.PrivateGit)
@@ -140,66 +140,120 @@ namespace Manuscript_guide.Services
         {
             EnsureRepository(token);
             string local = Head(token), remote = channel.Inspect(token);
-            if (remote != null)
-            {
-                Id(remote);
-                ValidateIncoming(remote, local, token);
-            }
-            int ahead = Count(local, remote, token), behind = Count(remote, local, token);
+            var history = CheckChains(local, remote, token, out int ahead, out int behind);
             string Caption(string id)
             {
                 if (id == null) return "无节点";
-                var item = Describe(id, token);
+                var item = history[id].Version;
                 return id.Substring(0, 8) + "   " + item.Created.LocalDateTime.ToString("yyyy-MM-dd HH:mm") + "   " + item.Message;
             }
+            string localCaption = Caption(local);
             return new VersionSyncPlan(this, channel, local, remote, ahead, behind,
-                "本机    " + Caption(local) + "\r\n云端    " + Caption(remote));
+                "本机    " + localCaption + "\r\n云端    " + (local == remote ? localCaption : Caption(remote)));
         }
 
-        private int Count(string tip, string except, CancellationToken token)
+        private sealed class HistoryNode
         {
-            if (tip == null || tip == except) return 0;
-            string n = Run("rev-list --count " + Id(tip) + (except == null ? "" : " ^" + Id(except)), token);
-            if (!int.TryParse(n, out int result) || result < 0) throw Changed();
-            return result;
+            internal ManuscriptVersion Version;
+            internal string Parent, PreviousBlob, Blob;
         }
 
-        // Only a single-parent series of complete, regular manuscript.docx files may enter main.
-        // Validate the full incoming range in one process, including file modes and other paths.
-        private void ValidateIncoming(string tip, string local, CancellationToken token)
+        private static InvalidOperationException IncompatibleHistory() =>
+            new InvalidOperationException("版本历史不完整或包含非稿件文件、合并节点或不兼容的提交。请检查版本库和稿件标识。");
+
+        internal void ValidateHistory(string tip, CancellationToken token)
         {
-            if (tip == local) return;
-            string range = Id(tip) + (local == null ? "" : " ^" + Id(local));
-            string log = Run("log --root --raw --no-ext-diff --no-textconv --no-renames --no-abbrev --format=@%H%x09%ct%x09%s%x09%P " +
-                range, token, limit: 8 * 1024 * 1024);
-            bool pending = false;
-            foreach (string line in log.Split(new[] { '\r','\n' }, StringSplitOptions.RemoveEmptyEntries))
+            token.ThrowIfCancellationRequested();
+            Id(tip);
+            EnsureRepository(token);
+            CheckChains(tip, null, token, out _, out _);
+        }
+
+        // Every commit is a complete, single-file tree. Check its actual tree ID as well
+        // as the diff so that even entries absent from a recursive raw diff are rejected.
+        private static string ManuscriptTreeId(string blob)
+        {
+            byte[] file = Encoding.ASCII.GetBytes("100644 " + FileName + "\0");
+            byte[] header = Encoding.ASCII.GetBytes("tree " + (file.Length + 20).ToString(
+                System.Globalization.CultureInfo.InvariantCulture) + "\0");
+            var data = new byte[header.Length + file.Length + 20];
+            header.CopyTo(data, 0);
+            file.CopyTo(data, header.Length);
+            for (int i = 0; i < 20; i++) data[header.Length + file.Length + i] = Convert.ToByte(blob.Substring(i * 2, 2), 16);
+            using (var sha = System.Security.Cryptography.SHA1.Create()) return Hex(sha.ComputeHash(data));
+        }
+
+        // One walk of the union, including shared ancestors. NUL delimiters keep commit
+        // messages distinct from raw changes. The same DOCX is streamed only once per walk.
+        private Dictionary<string, HistoryNode> CheckChains(string local, string remote, CancellationToken token,
+            out int ahead, out int behind)
+        {
+            token.ThrowIfCancellationRequested();
+            var nodes = new Dictionary<string, HistoryNode>(StringComparer.Ordinal);
+            ahead = behind = 0;
+            if (local == null && remote == null) return nodes;
+            if (File.Exists(Path.Combine(Repository, "shallow")) || File.Exists(Path.Combine(Repository, "info", "grafts")))
+                throw IncompatibleHistory();
+
+            string tips = Id(local ?? remote);
+            if (remote != null && remote != tips) tips += " " + Id(remote);
+            var fields = Run("log --root --raw --no-ext-diff --no-textconv --no-renames --no-abbrev --no-notes " +
+                "--no-decorate --format=%x00%H%x09%ct%x09%P%x09%T%x00%B%x00 " + tips, token,
+                limit: 8 * 1024 * 1024).Split('\0');
+            if (fields.Length % 3 != 1 || fields[0].Length != 0) throw IncompatibleHistory();
+            var trees = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 1; i < fields.Length; i += 3)
             {
                 token.ThrowIfCancellationRequested();
-                if (line[0] == '@' && !pending)
-                {
-                    int i = line.LastIndexOf('\t');
-                    if (i > 0)
-                    {
-                        Parse(line.Substring(1, i - 1));
-                        if (i + 1 < line.Length) Id(line.Substring(i + 1));
-                        pending = true;
-                        continue;
-                    }
-                }
-                else if (pending && Regex.IsMatch(line,
-                    @"\A:(?:000000|100644) 100644 [0-9a-f]{40} [0-9a-f]{40} [AM]\tmanuscript\.docx\z"))
-                { pending = false; continue; }
-                throw new InvalidOperationException("云端分支包含非稿件文件或不兼容的提交，请使用独立的稿件标识。");
+                string[] meta = fields[i].Split('\t');
+                if (meta.Length != 4 || nodes.ContainsKey(meta[0]) || meta[2].Contains(" ")) throw IncompatibleHistory();
+                string parent = meta[2].Length == 0 ? null : Id(meta[2]);
+                string note = fields[i + 1].TrimEnd('\r', '\n');
+                var item = Parse(meta[0] + "\t" + meta[1] + "\t" + note);
+                var row = Regex.Match(fields[i + 2].Trim('\r', '\n'),
+                    @"\A:(000000|100644) 100644 ([0-9a-f]{40}) ([0-9a-f]{40}) ([AM])\tmanuscript\.docx\z");
+                if (!row.Success || (parent == null) != (row.Groups[1].Value == "000000") ||
+                    (parent == null) != (row.Groups[4].Value == "A")) throw IncompatibleHistory();
+                string previous = row.Groups[2].Value, blob = Id(row.Groups[3].Value);
+                if (parent == null && previous != new string('0', 40)) throw IncompatibleHistory();
+                if (!trees.TryGetValue(blob, out string tree)) trees.Add(blob, tree = ManuscriptTreeId(blob));
+                if (tree != meta[3]) throw IncompatibleHistory();
+                nodes.Add(item.Id, new HistoryNode { Version = item, Parent = parent, PreviousBlob = previous, Blob = blob });
             }
-            if (pending) throw new InvalidOperationException("云端提交缺少稿件。");
-            PackageReader.VersionText(ReadCommit(tip, token, false), token, true);
+
+            int Length(string id)
+            {
+                int count = 0;
+                HistoryNode child = null;
+                while (id != null)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (++count > nodes.Count || !nodes.TryGetValue(id, out var node) ||
+                        child != null && child.PreviousBlob != node.Blob) throw IncompatibleHistory();
+                    child = node;
+                    id = node.Parent;
+                }
+                return count;
+            }
+            // For two linear histories |A \ B| = |A union B| - |B|.
+            int localLength = Length(local);
+            int remoteLength = remote == local ? localLength : Length(remote);
+            ahead = nodes.Count - remoteLength;
+            behind = nodes.Count - localLength;
+            ValidateBlobs(trees.Keys, token);
+            return nodes;
         }
 
         private void VerifyPlan(VersionSyncPlan plan, CancellationToken token)
         {
             if (!ReferenceEquals(this, plan.Store) || Head(token) != plan.Local) throw Changed();
             plan.Channel.Verify(plan.Remote, token);
+            // An unchanged ref cannot guarantee that the stored objects are still readable.
+            // Recheck the complete chain being sent or adopted immediately before writing.
+            string tip = plan.CanUpload ? plan.Local : plan.Remote;
+            string ancestor = plan.CanUpload ? plan.Remote : plan.Local;
+            var history = CheckChains(tip, null, token, out _, out _);
+            if (ancestor != null && !history.ContainsKey(ancestor)) throw Changed();
             token.ThrowIfCancellationRequested();
         }
 

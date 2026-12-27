@@ -119,10 +119,47 @@ namespace Manuscript_guide.Services
             EnsureRepository(token);
             string tip = Head(token);
             if (tip == null) return Array.Empty<ManuscriptVersion>();
+            return ReadHistory(tip, skip, token);
+        }
+
+        private ManuscriptVersion[] ReadHistory(string tip, int skip, CancellationToken token)
+        {
             var records = Run("log --first-parent --no-decorate --max-count=200 --skip=" +
-                skip.ToString(CultureInfo.InvariantCulture) + " --format=%H%x09%ct%x09%s " + tip, token, limit: 128 * 1024);
-            return records.Length == 0 ? Array.Empty<ManuscriptVersion>() :
-                records.Split('\n').Select(row => Parse(row.TrimEnd('\r'))).ToArray();
+                skip.ToString(CultureInfo.InvariantCulture) + " --format=%H%x09%ct%x09%s " + Id(tip), token, limit: 128 * 1024);
+            if (records.Length == 0) return Array.Empty<ManuscriptVersion>();
+            return records.Split('\n').Select(row =>
+            {
+                token.ThrowIfCancellationRequested();
+                return Parse(row.TrimEnd('\r'));
+            }).ToArray();
+        }
+
+        // Search metadata at one immutable tip. Resume from the last returned commit
+        // instead of repeatedly walking an ever longer prefix of the current branch.
+        internal IReadOnlyList<ManuscriptVersion> SearchHistory(string query, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            string[] words = (query ?? "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 0 || !Directory.Exists(Repository)) return Array.Empty<ManuscriptVersion>();
+            EnsureRepository(token);
+            string tip = Head(token), cursor = tip;
+            var matches = new List<ManuscriptVersion>();
+            for (int skip = 0; cursor != null; skip = 1)
+            {
+                var batch = ReadHistory(cursor, skip, token);
+                foreach (var item in batch)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string date = item.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                    if (words.All(word => item.Message.IndexOf(word, IgnoreCase) >= 0 ||
+                        item.Id.StartsWith(word, IgnoreCase) || date.IndexOf(word, IgnoreCase) >= 0))
+                        matches.Add(item);
+                }
+                cursor = batch.Length == 200 ? batch[batch.Length - 1].Id : null;
+            }
+            token.ThrowIfCancellationRequested();
+            if (Head(token) != tip) throw Changed();
+            return matches;
         }
 
         private static ManuscriptVersion Parse(string row)
@@ -223,26 +260,121 @@ namespace Manuscript_guide.Services
             EnsureRepository(token);
             if (local) Run("merge-base --is-ancestor " + commit + " " + Main, token);
             string blob = Blob(commit, token);
-            byte[] bytes = Git.Run("cat-file blob " + blob, null, MaxDocument, token);
-            // Verify Git's blob framing as well as the payload before exposing any copy.
-            using (var hash = SHA1.Create())
-            {
-                byte[] header = Encoding.ASCII.GetBytes("blob " + bytes.Length.ToString(CultureInfo.InvariantCulture) + "\0");
-                hash.TransformBlock(header, 0, header.Length, header, 0);
-                hash.TransformBlock(bytes, 0, bytes.Length, bytes, 0);
-                hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                if (Hex(hash.Hash) != blob) throw new InvalidOperationException("版本文件校验失败，请从可靠的备份恢复。");
-            }
-            return bytes;
+            return ReadBlobs(new[] { blob }, false, token);
         }
 
-        internal string Compare(string beforeId, string afterId, CancellationToken token)
+        internal bool HasCommit(string id, CancellationToken token)
+        {
+            string result = Run("cat-file --batch-check=%(objecttype)", token, Utf8.GetBytes(Id(id) + "\n"));
+            if (result == "commit") return true;
+            if (result == id + " missing") return false;
+            throw new InvalidOperationException("云端分支未指向稿件提交。");
+        }
+
+        internal void ValidateBlobs(IEnumerable<string> blobIds, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var unique = new HashSet<string>(StringComparer.Ordinal);
+            var ids = new List<string>();
+            foreach (string id in blobIds)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!unique.Add(Id(id))) continue;
+                // More than the number of entries that fit the incoming 8 MiB raw log.
+                if (ids.Count >= 65536) throw new InvalidOperationException("版本过多，请分段同步。");
+                ids.Add(id);
+            }
+            if (ids.Count != 0) ReadBlobs(ids, true, token);
+        }
+
+        private byte[] ReadBlobs(IReadOnlyList<string> ids, bool validateOnly, CancellationToken token)
+        {
+            byte[] input = Encoding.ASCII.GetBytes(string.Join("\n", ids) + "\n");
+            return Git.ReadBatch(input, (stream, ct) => ReadBlobFrames(stream, ids, validateOnly, ct), token);
+        }
+
+        internal static byte[] ReadBlobFrames(Stream stream, IReadOnlyList<string> ids, bool validateOnly,
+            CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!validateOnly && ids.Count != 1) throw new InvalidOperationException("请选择一个版本。");
+            byte[] result = null;
+            foreach (string id in ids)
+                result = ReadBlobFrame(stream, id, validateOnly, token);
+            token.ThrowIfCancellationRequested();
+            if (stream.ReadByte() != -1) throw InvalidBlob();
+            return result;
+        }
+
+        private static InvalidOperationException InvalidBlob() =>
+            new InvalidOperationException("版本文件校验失败，请从可靠的备份恢复。");
+
+        // cat-file --batch emits "<id> <type> <size>\n<payload>\n". Verify the header before allocation.
+        // Keep the previous payload out of scope when reading the next document on 32-bit Office.
+        private static byte[] ReadBlobFrame(Stream stream, string blob, bool validateOnly, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var line = new byte[64];
+            int length = 0, b;
+            while ((b = stream.ReadByte()) != '\n')
+            {
+                if (length == line.Length || b < 32 || b > 126) throw InvalidBlob();
+                line[length++] = (byte)b;
+            }
+            string frame = Encoding.ASCII.GetString(line, 0, length);
+            const int prefixLength = 40 + 6;
+            if (!frame.StartsWith(blob + " blob ", StringComparison.Ordinal) || frame.Length <= prefixLength ||
+                frame[prefixLength] == '0' || !int.TryParse(frame.Substring(prefixLength), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int size) || size <= 0 || size > MaxDocument) throw InvalidBlob();
+            var bytes = new byte[size];
+            using (var hash = SHA1.Create())
+            {
+                byte[] header = Encoding.ASCII.GetBytes("blob " + size.ToString(CultureInfo.InvariantCulture) + "\0");
+                hash.TransformBlock(header, 0, header.Length, header, 0);
+                int read;
+                for (int offset = 0; offset < size; offset += read)
+                {
+                    token.ThrowIfCancellationRequested();
+                    read = stream.Read(bytes, offset, Math.Min(size - offset, 65536));
+                    if (read == 0) throw InvalidBlob();
+                    hash.TransformBlock(bytes, offset, read, bytes, offset);
+                }
+                hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                if (Hex(hash.Hash) != blob || stream.ReadByte() != '\n') throw InvalidBlob();
+            }
+            if (!validateOnly) return bytes;
+            PackageReader.VersionText(bytes, token, true);
+            return null;
+        }
+
+        internal string Compare(string beforeId, string afterId, CancellationToken token) =>
+            CompareDetailed(beforeId, afterId, token).Summary;
+
+        internal ManuscriptComparison CompareDetailed(string beforeId, string afterId, CancellationToken token)
         {
             byte[] old = ReadCommit(beforeId, token);
             byte[] current = afterId == null ? ReadSource(token) : ReadCommit(afterId, token);
-            if (Equal(old, current)) return "两个版本的完整 DOCX 文件相同。";
-            string a = PackageReader.VersionText(old, token), b = PackageReader.VersionText(current, token);
-            return ManuscriptVersionDiff.Compare(a, b, token) + "\r\n按接受修订后的文字预览，未改动 Word 中的修订。";
+            return CompareBytes(old, current, token);
+        }
+
+        internal static ManuscriptComparison CompareFiles(string before, string after, CancellationToken token)
+        {
+            var a = new ManuscriptVersionStore(before);
+            var b = new ManuscriptVersionStore(after);
+            if (a.source.Equals(b.source, IgnoreCase))
+                throw new InvalidOperationException("请选择两份不同的稿件文件。");
+            return CompareBytes(a.ReadSource(token), b.ReadSource(token), token);
+        }
+
+        private static ManuscriptComparison CompareBytes(byte[] old, byte[] current, CancellationToken token)
+        {
+            bool identical = Equal(old, current);
+            string a = PackageReader.VersionText(old, token);
+            string b = identical ? a : PackageReader.VersionText(current, token);
+            var result = ManuscriptVersionDiff.Detailed(a, b, token);
+            if (identical && result.Complete) result.Summary = "两个版本的完整 DOCX 文件相同。";
+            else result.Summary += "\r\n按接受修订后的文字预览，未改动 Word 中的修订。";
+            return result;
         }
 
         internal void Restore(string id, string destination, CancellationToken token) =>

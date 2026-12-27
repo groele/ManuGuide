@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Manuscript_guide.Services
 {
-    internal enum OperationKind { Scan, FormatPreview, FormatApply, Backup, Repair, Keywords, Cleanup, Submission }
+    internal enum OperationKind { Scan, FormatPreview, FormatApply, Backup, Repair, Keywords, Cleanup, Submission, CompareFiles, TermStats }
 
     // All state transitions run on the pane's owning STA. Worker threads receive
     // only a CancellationToken. No queued operation retains a Word COM object.
@@ -19,7 +19,7 @@ namespace Manuscript_guide.Services
             internal CancellationToken Token { get; }
             internal bool IsCancellationRequested => Token.IsCancellationRequested;
             internal bool CanReport { get; private set; } = true;
-            internal bool Interruptible => Kind == OperationKind.Scan || Kind == OperationKind.FormatPreview;
+            internal bool Interruptible => Kind == OperationKind.Scan || Kind == OperationKind.FormatPreview || Kind == OperationKind.TermStats;
 
             internal Lease(OperationCoordinator owner, string id, OperationKind kind)
             {
