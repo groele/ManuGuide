@@ -2,9 +2,33 @@
 
 Manuscript Guide 是一款专为 Microsoft Word 打造的论文写作与排版辅助 VSTO 插件。
 
-## 3.3.2 · Fluent 2 面板与主题
+## 3.4.0 · 期刊口径和跨文件核验
 
-[3.3.2 发行页](https://github.com/groele/ManuGuide/releases/tag/v3.3.2) · [Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuscriptGuide_Setup_v3.3.2.exe) · [稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Templates-v3.3.2.zip) · [SHA-256 校验值](https://github.com/groele/ManuGuide/releases/download/v3.3.2/SHA256SUMS.txt)
+[3.4.0 发行页](https://github.com/groele/ManuGuide/releases/tag/v3.4.0) · [Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuscriptGuide_Setup_v3.4.0.exe) · [稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Templates-v3.4.0.zip) · [期刊与缩写自测](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Journal-Examples-v3.4.0.zip) · [SHA-256 校验值](https://github.com/groele/ManuGuide/releases/download/v3.4.0/SHA256SUMS.txt)
+
+- **保存期刊资料**　在期刊规范中选择“资料”，展开“来源与版本”。规范来源最多 512 个字符，规范版本最多 60 个字符，日期为 YYYY-MM-DD。资料供记录及导入时比较，不会联网更新。导出的规范 JSON 会保留这些字段，不要填写私密链接或个人信息。盲审清单不会展示这些资料。
+- **选择正文篇幅口径**　在“投稿要求…”中勾选排除方法或计入独立图表注。未勾选时沿用原来的统计范围。勾选后不填上限也能查看估算。报告标出正文区间、排除量和额外计入量。
+- **检查跨文件缩写**　选择主稿与独立图注或补充材料。若两个文件为同一缩写给出不同的明确英文释义，清单会提示复核。在搜索框中输入缩写，按 Ctrl+H 展开与序号对应的本机提示。普通结果复制和清单导出均不附加本机提示。
+
+### 自定义脚本
+
+~~~text
+limit body_words 4500
+scope exclude_methods
+scope include_captions
+~~~
+
+正文从独立引言标题后开始，至首个文后标题前截止。方法从方法标题开始，到下一处可识别的主体或文后标题前为止。独立图表注从总标题后延伸到下一处可识别的标题前或文末，图题里的 Figure 等文字计入，独立总标题不计。补充材料和附录不并入主稿。英文词内连字符和撇号不拆分，不计纯数字。内嵌表格文字和行内图注随所在章节统计。没有样式信息时不能判断所有自拟标题，请使用章节别名并核对报告中的段落范围。
+
+两条 scope 可单独使用。找不到指定的独立标题、出现多个方法章节，或区间内遇到无法归类的已配置章节时，报告会要求人工核对。统计不会修改原文。请按期刊的实际要求选择口径。
+
+缩写限于英文全称后用括号注明的 3 至 8 个大写英文字母，按组成词的首字母核对。支持连字符和全角括号。回复信与识别出的参考文献不参与。程序不判断科学含义，不自动修改。词中含数字、内部连接词、非标准缩写及跨段释义可能无法识别。每组最多检查 5 万处候选、4096 种缩写，最多显示 50 个冲突。超限时会说明覆盖不完整。
+
+### 升级与回退
+
+带来源资料的单个期刊方案使用 v3 格式。未填写资料时仍以 v1 或 v2 保存。新 scope 指令需要 3.4 或更新版本解析。整体导入会预告已有资料的变化，取消后保留当前设置。升级前请导出原有配置，回退时恢复对应版本的副本。不要仅改 JSON 里的版本号。单个期刊方案导入后须重新确认自动修复权限。
+
+## 面板与主题
 
 ### 切换面板外观
 
@@ -319,14 +343,14 @@ VSTO 清单和安装器使用同一个加载名 Manuscript guide。安装时会�
 ```
 
 ### 打包产物 (Packaging Output)
-使用本机 3.3.2 源码成功打包后，安装程序的相对路径为 `dist/ManuscriptGuide_Setup_v3.3.2.exe`。此路径仅供本地构建使用。
+使用本机 3.4.0 源码成功打包后，安装程序的相对路径为 `dist/ManuscriptGuide_Setup_v3.4.0.exe`。此路径仅供本地构建使用。
 
 ---
 
 ## 🚀 插件安装与卸载 (Installation & Uninstallation)
 
 ### 插件安装
-1. 从 [3.3.2 发行页](https://github.com/groele/ManuGuide/releases/tag/v3.3.2) 下载公开安装包并核对校验值。自行构建的用户可选择上一步生成的本地安装包。
+1. 从 [3.4.0 发行页](https://github.com/groele/ManuGuide/releases/tag/v3.4.0) 下载公开安装包并核对校验值。自行构建的用户可选择上一步生成的本地安装包。
 2. 关闭 Word 后双击安装包并确认安装。发布包使用自签名证书，其他设备可能不信任该证书。自解压安装版会保留一份安装器供卸载使用，可移动下载的 EXE。
 3. 打开 Microsoft Word，在顶部功能区中即可看到 **ManuCheck** 选项卡。
 

@@ -17,11 +17,15 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.3.2 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.3.2) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.4.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.4.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-## 3.3.2 · Fluent 2 面板与主题
+## 3.4.0 · 期刊规范和跨文件核对
 
-[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuscriptGuide_Setup_v3.3.2.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Offline-v3.3.2.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Templates-v3.3.2.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.3.2/SHA256SUMS.txt)
+[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuscriptGuide_Setup_v3.4.0.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Offline-v3.4.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Templates-v3.4.0.zip) · [期刊与缩写自测](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Journal-Examples-v3.4.0.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.4.0/SHA256SUMS.txt)
+
+可以按期刊要求排除方法章节、计入独立图表注，可保存规范来源、版本与维护日期，并在主稿、图注及补充材料之间核对缩写释义差异。见 [Word 操作说明与统计范围](Manuscript%20guide/README.md) 和 [离线工具兼容约定](Core/README.md)。使用新脚本或 v3 期刊文件前请先备份配置。
+
+## 面板与主题
 
 在 Word 中打开 **ManuCheck → 备份与设置组右下角 → 面板外观**，也可以从侧栏顶部进入「设置」。默认跟随 Word 的 Office 主题，支持白色、彩色、深灰色和黑色。选择「使用系统设置」或无法读取 Office 主题时回退到 Windows 应用颜色模式。窗格可见时约每两秒检查一次，文档页面颜色独立。手动选择「浅色」或「深色」会立即同步到本次 Word 会话的其他插件窗格，完全退出 Word 后恢复默认。Windows 高对比度优先。选择外观不会修改 Word 主题、系统设置或文稿标记色。
 
@@ -47,13 +51,13 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 默认离线。可手动选择自己有权限的私有 HTTPS Git 仓库，或 OneDrive 等网盘的本地目录。先预览双方历史，再确认上传或接收。**完整历史包含原文、修订和批注，请勿将稿件同步到这个公开源码仓库。**
 
-[版本说明与安装](RELEASE_NOTES_v3.3.2.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.3.2/SHA256SUMS.txt)
+[版本说明与安装](RELEASE_NOTES_v3.4.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.4.0/SHA256SUMS.txt)
 
 ## 投稿核验改进
 
 新增“交稿残留”分组，检查交叉引用错误、草稿标记与未填模板。正文统计给出起止分段。多文件核对可以使用当前期刊或临时选择的 JSON，核对手稿、图注、补充材料和回复信的术语、大小写和表述。导出时隐藏规则写法。
 
-[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.2.0.md)
+[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.3.2.md)
 
 ## 本机稿件核验
 
@@ -64,7 +68,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuscriptGuide_Setup_v3.3.2.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.3.2/ManuGuide-Offline-v3.3.2.zip) · [升级与验证](RELEASE_NOTES_v3.3.2.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuscriptGuide_Setup_v3.4.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Offline-v3.4.0.zip) · [升级与验证](RELEASE_NOTES_v3.4.0.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 

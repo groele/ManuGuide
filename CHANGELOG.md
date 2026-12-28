@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.4.0 - 2026-12-28
+
+### Added
+
+- Configure separate Methods and figure or table legend counting options in journal profiles, with a breakdown of the included and excluded sections.
+- Save source, revision and review date with a journal standard and compare them before import.
+- Flag conflicting English abbreviation definitions across manuscripts, captions and supplements. Use Ctrl+H to inspect local hints.
+
+### Changed
+
+- Recompute the length module when counting options change. Preserve unrelated checks and existing script comments.
+- Separate local hints from copyable results and exported reports. Warn before a settings import changes or removes journal provenance.
+
+### Fixed
+
+- Protect active settings, locks and recovery copies from accidental export overwrites.
+- Recognize terminal punctuation in bibliography headings during cross-file checks.
+
+### Compatibility
+
+- Existing journal profiles remain readable. Profiles with source metadata use v3. New scope directives require 3.4.0 or later. Back up settings before upgrading.
+
 ## v3.3.2 - 2026-12-27
 
 ### Added
