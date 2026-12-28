@@ -74,7 +74,7 @@ namespace ManuscriptGuide.RegressionTests
                 var search = local.Children.OfType<DockPanel>().SelectMany(c => c.Children.OfType<TextBox>()).Single();
                 var details = local.Children.OfType<TextBox>().Single();
                 CheckBackup(profile.Rules.Single().AllowFix && result.ReviewCount == 4 &&
-                    details.Text.Contains("SECRET target") && System.Net.WebUtility.HtmlDecode(result.ToHtml()).Contains("独立图注 #2 · 交叉引用报错") &&
+                    !details.Text.Contains("SECRET target") && System.Net.WebUtility.HtmlDecode(result.ToHtml()).Contains("独立图注 #2 · 交叉引用报错") &&
                     result.ToText().Contains("补充材料 #3 · 草稿标记") && !result.ToHtml().Contains("SECRET") &&
                     !result.ToText().Contains("[REF]") && !result.ToHtml().Contains(root), "lost local hints, unsafe export or wrong scope");
                 search.Text = "secret TERM";

@@ -468,6 +468,28 @@ namespace Manuscript_guide.UI
             }
         }
 
+        internal bool TryImportSettings(string path)
+        {
+            if (!IsIdle) return false;
+            var previous = SettingsManager.Current;
+            var settings = SettingsManager.ReadImport(path, previous);
+            int changed = SettingsManager.ChangedJournalSources(previous, settings);
+            var warnings = new List<string>();
+            if (HasSettingsDraft) warnings.Add("导入将替换尚未保存的高级设置。");
+            if (changed > 0)
+                warnings.Add($"整体导入会更改或移除 {changed} 个期刊已有的来源、版本或维护日期。建议先导出当前设置留存。");
+            if (warnings.Count > 0 &&
+                !ConfirmDiscard(string.Join(Environment.NewLine, warnings) + Environment.NewLine + "是否继续导入？", "导入设置"))
+                return false;
+            // Commit the same snapshot that was reviewed. Revision checks reject edits
+            // from another pane or process made while the confirmation was open.
+            if (!SettingsManager.TrySave(settings, out string saveError))
+                throw new IOException("导入后的配置无法保存：" + saveError);
+            settingsDraft = null;
+            LoadSettingsToUI();
+            return true;
+        }
+
         private void ImportSettings_Click(object sender, RoutedEventArgs e)
         {
             OpenFileDialog ofd = new OpenFileDialog
@@ -480,13 +502,7 @@ namespace Manuscript_guide.UI
             {
                 try
                 {
-                    var settings = SettingsManager.ReadImport(ofd.FileName, SettingsManager.Current);
-                    if (HasSettingsDraft && !ConfirmDiscard("导入将替换尚未保存的高级设置，是否继续？", "导入设置")) return;
-                    if (!SettingsManager.TrySave(settings, out string saveError))
-                        throw new IOException("导入后的配置无法保存：" + saveError);
-                    settingsDraft = null;
-                    LoadSettingsToUI();
-                    ShowToast("配置已导入并应用。");
+                    if (TryImportSettings(ofd.FileName)) ShowToast("配置已导入并应用。");
                 }
                 catch (Exception ex)
                 {

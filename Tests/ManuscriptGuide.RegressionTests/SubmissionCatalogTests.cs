@@ -70,7 +70,7 @@ namespace ManuscriptGuide.RegressionTests
                 string html = report.ToHtml();
                 AssertTrue(report.Groups.Single(g => g.Provider.Id == "length.body").Rows.Any(r => r.Level == SubmissionLevel.Attention) &&
                     report.CoverageDetail.Contains("人工核对") && !html.Contains("PRIVATE") &&
-                    html.Contains("必需章节 1") && html.Contains("data-check=\"length.body\" data-revision=\"2\""),
+                    html.Contains("必需章节 1") && html.Contains("data-check=\"length.body\" data-revision=\"3\""),
                     "missing length violation, manual mode or blind disclosure");
                 var missing = SubmissionReport.Create(DateTime.UtcNow, new List<SubmissionCheck>(), "Introduction\rNo end",
                     CancellationToken.None, journal, false);

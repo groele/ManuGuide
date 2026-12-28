@@ -35,6 +35,78 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunJournalSettingsTests()
         {
+            RunBackupTest("Journal details validate before save, fit narrow panes and protect concurrent edits", root =>
+            {
+                string path = Path.Combine(root, "journal-details.json");
+                using (SettingsManager.UseIsolatedFile(path))
+                {
+                    var notices = new List<string>();
+                    var pane = new TaskPaneWPFControl(null, notices.Add);
+                    try
+                    {
+                        T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
+                        void Click(string name) => Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        JournalStandard Active() => JournalStandards.Active(SettingsManager.Current);
+                        Click("btnJournal");
+                        Find<TextBox>("journalName").Text = "Manuscript A";
+                        var source = Find<TextBox>("journalGuidelineSource");
+                        var revision = Find<TextBox>("journalGuidelineRevision");
+                        var reviewedOn = Find<TextBox>("journalReviewedOn");
+                        var section = Find<Expander>("journalProvenance");
+                        CheckBackup(!section.IsExpanded, "optional notes must start collapsed");
+                        section.IsExpanded = true;
+                        source.Text = "  Editors' guide  ";
+                        revision.Text = "v3";
+                        reviewedOn.Text = "2026-02-29";
+                        Click("btnSaveJournalName");
+                        CheckBackup(Active() == null && notices.Any(n => n.Contains("维护日期")) &&
+                            source.Text.Contains("guide") && section.IsExpanded, "invalid date committed or erased draft");
+                        reviewedOn.Text = "2026-02-28";
+                        foreach (int width in new[] { 280, 320, 376, 460 })
+                        {
+                            pane.Measure(new Size(width, 780));
+                            pane.Arrange(new Rect(0, 0, width, 780));
+                            pane.UpdateLayout();
+                            foreach (var field in new[] { source, revision, reviewedOn })
+                            {
+                                double x = field.TranslatePoint(new Point(), pane).X;
+                                CheckBackup(x >= 0 && field.ActualWidth > 100 && x + field.ActualWidth <= width + 1,
+                                    "clipped journal details at " + width);
+                            }
+                        }
+                        Click("btnSaveJournalName");
+                        CheckBackup(Active()?.GuidelineSource == "Editors' guide" && Active().ReviewedOn == "2026-02-28",
+                            "creating a standard lost its provenance");
+                        Click("btnJournalDetails");
+                        CheckBackup(section.IsExpanded && revision.Text == "v3", "existing notes were not shown");
+                        revision.Text = "local draft";
+                        Click("btnHome");
+                        CheckBackup(SettingsManager.TrySaveReviewPreferences(true, true, out _), "save preferences");
+                        Click("btnJournal");
+                        CheckBackup(revision.Text == "local draft" && Active().GuidelineRevision == "v3",
+                            "preference change discarded or committed a metadata-only draft");
+                        var concurrent = SettingsManager.CreateReadSnapshot();
+                        JournalStandards.Active(concurrent).GuidelineSource = "Other editor";
+                        CheckBackup(SettingsManager.TrySave(concurrent, out _), "concurrent edit");
+                        Click("btnSaveJournalName");
+                        CheckBackup(Find<Button>("btnDiscardJournalDraft").Visibility == Visibility.Visible &&
+                            revision.Text == "local draft" && Active().GuidelineSource == "Other editor" &&
+                            Active().GuidelineRevision == "v3", "stale editor overwrote saved source");
+                        Click("btnDiscardJournalDraft");
+                        Click("btnJournalDetails");
+                        CheckBackup(source.Text == "Other editor", "conflict refresh lost the new source");
+                        source.Clear();
+                        revision.Clear();
+                        reviewedOn.Clear();
+                        Click("btnSaveJournalName");
+                        CheckBackup(!Active().HasProvenance && !File.ReadAllText(path).Contains("Provenance"),
+                            "cleared notes persisted to the settings file");
+                    }
+                    finally { pane.Shutdown(); }
+                }
+                return Task.CompletedTask;
+            });
+
             RunBackupTest("Journal settings preserve explicit flags, legacy imports and independent snapshots", root =>
             {
                 var candidate = JournalSettingsFixture();

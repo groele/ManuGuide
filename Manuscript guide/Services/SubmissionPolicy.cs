@@ -14,6 +14,10 @@ namespace Manuscript_guide.Services
         internal int AbstractHan { get; set; }
         internal int BodyWords { get; set; }
         internal int BodyHan { get; set; }
+        internal bool ExcludeMethods { get; private set; }
+        internal bool IncludeCaptions { get; private set; }
+        internal bool HasBodyScope => ExcludeMethods || IncludeCaptions;
+        internal bool MeasureBody => BodyWords > 0 || BodyHan > 0 || HasBodyScope;
         internal int KeywordsMin { get; set; }
         internal int KeywordsMax { get; set; }
         internal bool RequireData { get; set; }
@@ -33,7 +37,8 @@ namespace Manuscript_guide.Services
             .Where(e => e.Key.StartsWith("section-", StringComparison.Ordinal)).Select(e => e.Statement));
         internal string SectionInputs => (OrderedSections ? "1:" : "0:") + SectionDefinitions;
         internal string LengthInputs => BodyWords.ToString(CultureInfo.InvariantCulture) + ":" +
-            BodyHan.ToString(CultureInfo.InvariantCulture) + ":" + SectionDefinitions;
+            BodyHan.ToString(CultureInfo.InvariantCulture) + ":" +
+            (ExcludeMethods ? "1:" : "0:") + (IncludeCaptions ? "1:" : "0:") + SectionDefinitions;
 
         internal sealed class Entry
         {
@@ -70,6 +75,15 @@ namespace Manuscript_guide.Services
                 }
                 if (KeywordsMax > 0 && KeywordsMin > KeywordsMax)
                     throw new InvalidDataException("关键词最少数量不能大于最多数量。");
+            }
+            else if (directive == "scope")
+            {
+                switch (key)
+                {
+                    case "exclude_methods": ExcludeMethods = true; label = "正文不计独立方法章节"; break;
+                    case "include_captions": IncludeCaptions = true; label = "正文计入独立图注和表注"; break;
+                    default: throw new InvalidDataException("篇幅口径支持 exclude_methods、include_captions。");
+                }
             }
             else
             {

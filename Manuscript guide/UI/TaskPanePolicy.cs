@@ -16,6 +16,7 @@ namespace Manuscript_guide.UI
     {
         private readonly Dictionary<string, TextBox> limits = new Dictionary<string, TextBox>();
         private readonly Dictionary<string, CheckBox> required = new Dictionary<string, CheckBox>();
+        private readonly CheckBox excludeMethods, includeCaptions;
         private readonly string original;
         private readonly SubmissionPolicy policy;
         private readonly TextBlock warning;
@@ -55,9 +56,21 @@ namespace Manuscript_guide.UI
             Limit("keywords_min", "关键词最少（个）", policy.KeywordsMin);
             Limit("keywords_max", "关键词最多（个）", policy.KeywordsMax);
             Label("正文篇幅", true);
-            Label("按引言后至首个文后标题前的可见文字估算，包含区间内的小标题、图注和表格。");
+            Label("默认从引言后计至文后标题前。行内图注、表格文字和小标题随所在章节统计。");
             Limit("body_words", "英文正文最多（词）", policy.BodyWords);
             Limit("body_han", "中文正文最多（汉字）", policy.BodyHan);
+            CheckBox Scope(string caption, bool enabled)
+            {
+                var option = new CheckBox { IsChecked = enabled, Margin = new Thickness(0, 6, 0, 3),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    Content = new TextBlock { Text = caption, TextWrapping = TextWrapping.Wrap } };
+                AutomationProperties.SetName(option, caption);
+                Children.Add(option);
+                return option;
+            }
+            excludeMethods = Scope("排除独立方法章节（含标题）", policy.ExcludeMethods);
+            includeCaptions = Scope("计入独立图注和表注（不含总标题）", policy.IncludeCaptions);
+            Label("勾选后即使没有上限也会统计。无法确认独立章节时会提示复核。");
             Label("需要在稿件中核对的声明", true);
             var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 };
             void Require(string key, string name, bool value)
@@ -94,13 +107,15 @@ namespace Manuscript_guide.UI
                     throw new InvalidDataException(AutomationProperties.GetName(pair.Value) + " · " + ex.Message);
                 }
             }
+            if (excludeMethods.IsChecked == true) next.Add("scope", "exclude_methods", null, 0);
+            if (includeCaptions.IsChecked == true) next.Add("scope", "include_captions", null, 0);
             foreach (var pair in required)
                 if (pair.Value.IsChecked == true) next.Add("require", pair.Key, null, 0);
             return policy.Rewrite(original, next);
         }
 
         internal string ShowEditor(DependencyObject owner) =>
-            JournalEditorWindow.Show(owner, "期刊投稿要求", 392, 598, this, limits["abstract_words"], warning, EditedSource);
+            JournalEditorWindow.Show(owner, "期刊投稿要求", 410, 690, this, limits["abstract_words"], warning, EditedSource);
     }
 
     internal static class JournalEditorWindow

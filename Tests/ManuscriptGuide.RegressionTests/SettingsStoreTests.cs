@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Manuscript_guide.Services;
+using Manuscript_guide.UI;
 
 namespace ManuscriptGuide.RegressionTests
 {
@@ -12,6 +13,65 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunSettingsStoreTests()
         {
+            RunBackupTest("All export paths protect live settings, lock and recovery originals", root =>
+            {
+                string path = Path.Combine(root, "settings.json");
+                string recovery = Path.Combine(root, "settings-recovery-" + Guid.NewGuid().ToString("N") + ".json");
+                using (SettingsManager.UseIsolatedFile(path))
+                {
+                    CheckBackup(SettingsManager.TrySaveReviewPreferences(true, true, out _), "seed settings");
+                    byte[] original = File.ReadAllBytes(path);
+                    File.WriteAllBytes(recovery, original);
+                    var sample = JournalFileSample();
+                    ExpectJournalFailure(() => JournalFile.Write(Path.Combine(root, "sub", "..", "SETTINGS.JSON"), sample),
+                        "journal overwrote live settings");
+                    ExpectJournalFailure(() => SettingsManager.WriteSettings(path, new PluginSettings()), "settings self-export");
+                    ExpectJournalFailure(() => JournalFile.Write(recovery, sample), "overwrote original recovery file");
+                    ExpectJournalFailure(() => SettingsStore.WriteExport(path + ".lock", original), "reserved lock name");
+                    CheckBackup(!File.Exists(path + ".lock") && original.SequenceEqual(File.ReadAllBytes(path)) &&
+                        original.SequenceEqual(File.ReadAllBytes(recovery)), "export touched protected files");
+                    string other = Path.Combine(root, "copy", "settings.json");
+                    JournalFile.Write(other, sample);
+                    CheckBackup(JournalFile.Read(other).Id == sample.Id, "same name in another folder rejected");
+                }
+                return Task.CompletedTask;
+            });
+
+            RunBackupTest("Whole settings import previews replaced journal sources, leaves declined data intact and preserves partial settings", root =>
+            {
+                string path = Path.Combine(root, "current.json");
+                string other = Path.Combine(root, "old.json");
+                using (SettingsManager.UseIsolatedFile(path))
+                {
+                    var seed = SettingsManager.CreateReadSnapshot();
+                    var journal = new JournalStandard { Name = "Editorial", GuidelineSource = "Private source" };
+                    seed.JournalStandards.Add(journal);
+                    seed.ActiveJournalId = journal.Id;
+                    CheckBackup(SettingsManager.TrySave(seed, out _), "seed journal sources");
+                    var old = SettingsManager.CreateReadSnapshot();
+                    JournalStandards.Active(old).GuidelineSource = "";
+                    SettingsManager.WriteSettings(other, old);
+                    byte[] original = File.ReadAllBytes(path);
+                    var notices = new System.Collections.Generic.List<string>();
+                    var pane = new TaskPaneWPFControl(null, notices.Add);
+                    try
+                    {
+                        CheckBackup(!pane.TryImportSettings(other) && notices.Count == 1 &&
+                            notices[0].Contains("1 个期刊") && !notices[0].Contains("Private source") &&
+                            original.SequenceEqual(File.ReadAllBytes(path)), "unconfirmed import modified sources");
+                        var replaced = new PluginSettings();
+                        replaced.JournalStandards.Add(new JournalStandard { Name = journal.Name, GuidelineSource = "Private source" });
+                        CheckBackup(SettingsManager.ChangedJournalSources(SettingsManager.Current, replaced) == 1,
+                            "same name concealed a missing journal");
+                        File.WriteAllText(other, "{\"CompactReview\":true}", new UTF8Encoding(false));
+                        CheckBackup(pane.TryImportSettings(other) && notices.Count == 1 && SettingsManager.Current.CompactReview &&
+                            JournalStandards.Active(SettingsManager.Current).SameProvenance(journal), "partial settings replaced journal data");
+                    }
+                    finally { pane.Shutdown(); }
+                }
+                return Task.CompletedTask;
+            });
+
             RunBackupTest("Settings use one typed, bounded UTF-8 codec and normalize legacy rules without a pane", root =>
             {
                 string path = Path.Combine(root, "import.json");

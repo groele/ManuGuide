@@ -12,6 +12,133 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunPackageTerminologyTests()
         {
+            RunBackupTest("Package acronym conflicts survive split DOCX runs, preserve privacy and honor explicit exceptions", root =>
+            {
+                var main = PackageDoc(root, "<w:p><w:r><w:t>See Fig. 1.</w:t></w:r></w:p>" +
+                    "<w:p><w:r><w:t>Scanning electron micro</w:t></w:r><w:r><w:t>scopy (SEM).</w:t></w:r></w:p>");
+                var caption = PackageText(root, PackageRole.Captions, "Figure 1. Image\r\n\r\nSurface enhanced microscopy（SEM）.");
+                var supplement = PackageText(root, PackageRole.Supplement, "Sensor evaluation method (SEM).");
+                var files = new[] { main, caption, supplement };
+                var before = files.Select(item => File.ReadAllBytes(item.Path)).ToArray();
+                var audit = PackageAudit.Run(files, CancellationToken.None);
+                var row = audit.Findings.Single(r => r.Level == "Review");
+                AssertTrue(audit.Complete && row.Title == "跨文件缩写释义 · #1" && row.LocalHint.Contains("SEM") &&
+                    row.Detail.Contains("主稿 #1 第 2 段") && row.Detail.Contains("独立图注 #2 第 3 段") &&
+                    !row.Detail.Contains("补充材料"), "cross-file acronym location, split runs or deduplication");
+                foreach (string result in new[] { audit.ToHtml(), audit.ToText() })
+                    foreach (string term in new[] { root, "SECRET", "SEM", "Scanning", "microscopy", "Surface", "Sensor" })
+                        AssertTrue(!result.Contains(term), "private acronym or definition in shared report");
+                var excluded = PackageAudit.Run(files, null, "XRD；aFm，sEm\tTDX", CancellationToken.None);
+                AssertTrue(excluded.Complete && excluded.ReviewCount == 0 &&
+                    audit.ToHtml() == PackageAudit.Run(files, null, CancellationToken.None).ToHtml() &&
+                    files.Select((file, i) => File.ReadAllBytes(file.Path).SequenceEqual(before[i])).All(same => same),
+                    "exceptions leaked between checks, modified reports or files");
+                return Task.CompletedTask;
+            });
+
+            RunBackupTest("Package acronym comparisons skip response letters, citation lists and uncertain matches", root =>
+            {
+                var main = PackageText(root, PackageRole.Main, "See Fig. 1.\nFigure 1. Result.\n" +
+                    "Second-harmonic generation (SHG). Carbon nanotube devices (CND).\n" +
+                    "Scanning electron microscopy (SEM). Surface enhanced microscopy (SEM).\n" +
+                    "Independent isotope imaging (III).\n6. References\n[1] Stable helium gas (SHG).");
+                var supplement = PackageText(root, PackageRole.Supplement,
+                    "SECOND\u2011HARMONIC   generation（SHG）. Carbon nanotube device (CND).\n" +
+                    "External surface model (SEM). Short harmonic\nsignal (SHG). Some helium gas (ShG).\n" +
+                    "In situ microscopy (ISM). Internal ion intensity (III).\nReferences\n[1] Stable helium gas (SHG).");
+                var response = PackageText(root, PackageRole.Response, "Super heavy gas (SHG).");
+                var result = PackageAudit.Run(new[] { main, supplement, response }, CancellationToken.None);
+                AssertTrue(result.Complete && result.ReviewCount == 0 &&
+                    result.ToText().Contains("在 2 个可读文件中识别到 3 种符合条件的缩写"),
+                    "casing, hyphens, plurals, Roman numerals, non-consecutive words, bibliography or role");
+                File.AppendAllText(supplement.Path, "\nFigure legends\nFigure S1. Stable helium gas (SHG).");
+                var updated = PackageAudit.Run(new[] { main, supplement, response }, CancellationToken.None);
+                AssertTrue(updated.Findings.Any(r => r.LocalHint?.Contains("SHG") == true &&
+                    r.Detail.Contains("补充材料 #2 第 8 段")), "caption after references was hidden");
+                var missing = new PackageInput(PackageRole.Supplement, Path.Combine(root, "SECRET-missing.txt"));
+                var partial = PackageAudit.Run(new[] { main, supplement, missing }, CancellationToken.None);
+                AssertTrue(!partial.Complete && partial.Findings.Any(r => r.LocalHint?.Contains("SHG") == true) &&
+                    !partial.ToText().Contains("SECRET"), "missing input generated clean verdict or lost confirmed evidence");
+                return Task.CompletedTask;
+            });
+
+            Run("Package acronyms recognize mixed Chinese boundaries and padded codes without crossing sentence breaks", () =>
+            {
+                var token = CancellationToken.None;
+                var rows = new List<PackageFinding>();
+                var audit = new PackageAcronyms(null, token);
+                audit.Inspect("用Second\u2013harmonic generation（\u3000SHG\u00a0）检测。\n" +
+                    "6. References. \n[1] Stable helium gas (SHG).", "主稿 #1", token);
+                audit.Inspect("Second harmonic generation (SHG).\n参考文献。\n[2] Simple harmonic generator (SHG).\n" +
+                    "图注。\n图 1：观察Solid helium gas ( \tSHG  )。", "补充材料 #2", token);
+                audit.AppendTo(rows, token);
+                var row = rows.Single(r => r.Level == "Review");
+                AssertTrue(row.Detail.Contains("主稿 #1 第 1 段") && row.Detail.Contains("补充材料 #2 第 5 段"),
+                    "punctuated reference headings, mixed text boundary or acronym padding");
+                rows.Clear();
+                var rejected = new PackageAcronyms(null, token);
+                rejected.Inspect("Second harmonic generation (SHG).", "主稿 #1", token);
+                rejected.Inspect("Solid helium. Gas (SHG).\nSolid helium，gas (SHG).\nSolid helium\ngas (SHG).\n" +
+                    "αSolid helium gas (SHG).\n_Solid helium gas (SHG).\n2Solid helium gas (SHG).\n" +
+                    "Solid helium gas (     SHG).\nSolid helium gas （SHG ).\nSolid helium gas (S HG).",
+                    "补充材料 #2", token);
+                rejected.AppendTo(rows, token);
+                AssertTrue(rows.All(r => r.Level == "Info"), "punctuation, identifier or malformed brackets accepted");
+            });
+
+            Run("Package acronym evidence distinguishes same-file repeats from conflicts and refuses partial coverage", () =>
+            {
+                var token = CancellationToken.None;
+                var rows = new List<PackageFinding>();
+                var audit = new PackageAcronyms(null, token);
+                audit.Inspect("Atomic force microscopy (AFM).\r\nAtomic force measurement (AFM).", "主稿 #1", token);
+                audit.Inspect("Atomic force microscopy (AFM).", "补充材料 #2", token);
+                audit.AppendTo(rows, token);
+                AssertTrue(rows.Single(r => r.Level == "Review").Detail.Contains("主稿 #1 第 2 段"),
+                    "same-file alternate definition masked cross-file evidence");
+                rows.Clear();
+                var cap = new PackageAcronyms(null, token);
+                cap.Inspect("Atomic force microscopy (AFM).", "主稿 #1", token);
+                cap.Inspect("Atomic force measurement (AFM).\n" + string.Concat(Enumerable.Repeat("(AAA)", 50000)),
+                    "补充材料 #2", token);
+                cap.AppendTo(rows, token);
+                AssertTrue(rows.Count == 1 && rows[0].Level == "Unknown" && rows[0].Detail.Contains("5 万"),
+                    "candidate limit retained incomplete findings");
+                rows.Clear();
+                new PackageAcronyms(new string('X', 65537), token).AppendTo(rows, token);
+                AssertTrue(rows.Single().Level == "Unknown", "large exclusion list ignored");
+                var stop = new CancellationToken(true);
+                try { new PackageAcronyms(null, stop); throw new Exception("construction ignored cancellation"); }
+                catch (OperationCanceledException) { }
+                try { cap.Inspect("abc", "主稿 #1", stop); throw new Exception("inspection ignored cancellation"); }
+                catch (OperationCanceledException) { }
+                try { cap.AppendTo(rows, stop); throw new Exception("report ignored cancellation"); }
+                catch (OperationCanceledException) { }
+            });
+
+            Run("Package acronym limits are per submission and never silently truncate results", () =>
+            {
+                var token = CancellationToken.None;
+                var rows = new List<PackageFinding>();
+                var codes = Enumerable.Range(0, 4097).Select(i => "Q" + (char)('A' + i / 676) +
+                    (char)('A' + (i / 26) % 26) + (char)('A' + i % 26)).ToArray();
+                Func<string, string> make = prefix => string.Join("\n", codes.Take(51).Select(code =>
+                    prefix + " " + code[1] + "able " + code[2] + "bone " + code[3] + "cell (" + code + ")."));
+                var conflicts = new PackageAcronyms(null, token);
+                conflicts.Inspect(make("Quiet"), "主稿 #1", token);
+                conflicts.Inspect(make("Quality"), "补充材料 #2", token);
+                conflicts.AppendTo(rows, token);
+                AssertTrue(rows.Count(r => r.Level == "Review") == 50 &&
+                    rows.Single(r => r.Level == "Unknown").Detail.Contains("51 种"), "conflict list silently clipped");
+                rows.Clear();
+                var cap = new PackageAcronyms(null, token);
+                cap.Inspect(string.Join("\n", codes.Select(code =>
+                    "Quiet " + code[1] + "able " + code[2] + "bone " + code[3] + "cell (" + code + ").")), "主稿 #1", token);
+                cap.AppendTo(rows, token);
+                AssertTrue(rows.Single().Level == "Unknown" && rows.Single().Detail.Contains("4,096"),
+                    "unbounded acronym dictionary");
+            });
+
             RunBackupTest("Package journal terms reconcile files and script entries without exporting words or paths", root =>
             {
                 var journal = new JournalStandard

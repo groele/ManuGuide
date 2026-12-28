@@ -151,7 +151,7 @@ namespace Manuscript_guide.Services
                     else throw new InvalidDataException("请使用 sections ordered 或 checks configured。");
                     return;
                 }
-                if (directive == "limit" || directive == "require")
+                if (directive == "limit" || directive == "require" || directive == "scope")
                 {
                     string key = Identifier();
                     string argument = null;
@@ -179,7 +179,7 @@ namespace Manuscript_guide.Services
                     lists.Add(name, values);
                     return;
                 }
-                if (directive != "rule") throw new InvalidDataException("支持 set、rule、limit、require、section、sections、citations 和 checks。");
+                if (directive != "rule") throw new InvalidDataException("支持 set、rule、limit、require、scope、section、sections、citations 和 checks。");
                 string category = Quoted();
                 List<string> terms;
                 if (Take('$'))

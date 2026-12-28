@@ -131,6 +131,47 @@ namespace ManuscriptGuide.RegressionTests
                         rows[0].Detail.Contains("2 个英文词"), "supplemental methods changed main counts");
                 }
             });
+            Run("Body scope counts disjoint ranges once, with bilingual headings, CRLF and aliases", () =>
+            {
+                const string input = "Introduction\r\nA study. 研究\r\n2. PRIVATE_LAB\r\nIgnore this. 方法\r\n" +
+                    "3. Results\r\nFilm. 膜\r\nFunding\r\nExcluded\r\nReferences\r\n[1] Citation\r\n" +
+                    "Figure legends（图注）\r\nFigure 1. Red. 图\r\nTable Captions\r\nTable 1. Blue. 表\r\n" +
+                    "Supplementary Information\r\nFigure legends\r\nNot part of main paper.";
+                const string policy = "limit body_words 8\nlimit body_han 4\nsection \"Methods\" [\"PRIVATE_LAB\"]\n";
+                const string scopes = "scope exclude_methods\nscope include_captions";
+                JournalScriptCompiler.CompilePlan(policy + scopes, false, out var plan);
+                var rows = SubmissionLength.Inspect(input, plan, CancellationToken.None);
+                AssertTrue(rows.Count == 3 && rows[0].Level == SubmissionLevel.Info && rows[0].Detail.Contains("8 个英文词") &&
+                    rows[1].Level == SubmissionLevel.Attention && rows[1].Detail.Contains("5 个汉字") &&
+                    rows[2].Detail.Contains("第 3 至 4 段") && rows[2].Detail.Contains("2 组独立图表注") &&
+                    rows.All(r => !r.Detail.Contains("PRIVATE") && r.Target == null), "incorrect scope totals or boundaries");
+                var report = SubmissionReport.Create(DateTime.UtcNow, new System.Collections.Generic.List<SubmissionCheck>(),
+                    input, CancellationToken.None, new JournalStandard { Name = "PRIVATE", ScriptEnabled = true,
+                        RuleScript = policy + scopes }, true);
+                AssertTrue(!report.ToHtml().Contains("PRIVATE") && !report.ToHtml().Contains("Ignore this") &&
+                    report.ToHtml().Contains("2 组独立图表注"), "source text leaked or blind scope suppressed");
+            });
+            Run("Optional scopes require explicit evidence and never subtract supplementary methods", () =>
+            {
+                JournalScriptCompiler.CompilePlan("scope exclude_methods", false, out var skip);
+                JournalScriptCompiler.CompilePlan("scope include_captions", false, out var add);
+                void UnknownScope(string text, SubmissionPolicy policy)
+                {
+                    var row = SubmissionLength.Inspect(text, policy, CancellationToken.None).Single();
+                    AssertTrue(row.Level == SubmissionLevel.Unknown && row.RuleId == "length.scope", "unsafe estimate");
+                }
+                UnknownScope("Introduction\rTwo words\rReferences\rAppendix A\rMethods\rIgnored.", skip);
+                UnknownScope("Introduction\rTwo words\rMethods\rOne\rMethods\rTwo\rReferences", skip);
+                UnknownScope("Introduction\rTwo words\rFigure 1. Caption\rReferences", add);
+                UnknownScope("Introduction\rTwo words\rReferences\rFigure Legends\r\rTable legends\rTwo words", add);
+                UnknownScope("Introduction\rTwo words\rReferences\rAppendix A\rFigure Legends\rExcluded", add);
+                skip.AddSection("PrivateTopic", new string[0], 2);
+                UnknownScope("Introduction\rTwo words\rMethods\rOne\rPrivateTopic\rTwo\rReferences", skip);
+                var only = SubmissionLength.Inspect("Introduction\rTwo words\rMethods\rExcluded\rReferences", skip, CancellationToken.None);
+                var last = SubmissionLength.Inspect("Introduction\rTwo words\rFigure legends\rFig. 2. Blue.", add, CancellationToken.None);
+                AssertTrue(only[0].RuleId == "length.estimate" && only[0].Detail.Contains("2 个英文词") &&
+                    last[0].Detail.Contains("4 个英文词") && last[0].Detail.Contains("未设置上限"), "estimate-only or final captions");
+            });
             Run("Body length remains opt-in, language aware and cancellable", () =>
             {
                 const string sample = "引言\r汉字\r参考文献";

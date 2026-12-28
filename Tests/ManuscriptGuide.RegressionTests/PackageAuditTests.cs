@@ -5,7 +5,10 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 using Manuscript_guide.Services;
+using Manuscript_guide.UI;
 
 namespace ManuscriptGuide.RegressionTests
 {
@@ -13,6 +16,54 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunPackageAuditTests()
         {
+            RunBackupTest("Package selections exclude local hints even while expanded, filtered or refreshed", root =>
+            {
+                var local = new PackageAuditDialog();
+                var report = new PackageResult(2, 2, new System.Collections.Generic.List<PackageFinding>
+                {
+                    new PackageFinding("Review", "跨文件缩写释义 · #1", "主稿 #1 第 2 段", "PRIVATE-ABC"),
+                    new PackageFinding("Unknown", "图注", "请复核编号"),
+                    new PackageFinding("Review", "手工 #1", "主稿 #1 第 5 段", "PRIVATE-term → " + new string('x', 256))
+                });
+                local.ShowResult(report);
+                var details = local.Children.OfType<TextBox>().Single();
+                var query = local.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<TextBox>()).Single();
+                var section = local.Children.OfType<Expander>().Single();
+                var viewer = (ScrollViewer)section.Content;
+                var hints = (TextBlock)viewer.Content;
+                string Selected() { details.SelectAll(); return details.SelectedText; }
+                CheckBackup(!section.IsExpanded && section.Visibility == Visibility.Visible && viewer.Focusable &&
+                    !Selected().Contains("PRIVATE") && hints.Text.Contains("PRIVATE-ABC") &&
+                    hints.Text.Contains("PRIVATE-term") && !report.ToHtml().Contains("PRIVATE"),
+                    "private terms entered document selection or shared output");
+                section.IsExpanded = true;
+                local.Measure(new Size(514, 500));
+                local.Arrange(new Rect(0, 0, 514, 500));
+                local.UpdateLayout();
+                CheckBackup(local.DesiredSize.Width <= 514 && details.ActualHeight > 30 &&
+                    viewer.ActualHeight > 0 && viewer.ActualHeight <= 83 && !Selected().Contains("PRIVATE"),
+                    "expanded hints obscure the narrow report or become selectable");
+                query.Text = "private-TERM";
+                CheckBackup(Selected().StartsWith("3  ") && Selected().Contains("手工 #1") &&
+                    !Selected().Contains("PRIVATE") && !Selected().Contains("缩写释义") &&
+                    hints.Text.StartsWith("3  ") && hints.Text.Contains("PRIVATE-term") &&
+                    !hints.Text.Contains("PRIVATE-ABC"), "search lost the stable row number or copied a private hint");
+                query.Text = "no match";
+                CheckBackup(hints.Text.Length == 0 && section.Visibility == Visibility.Collapsed && !section.IsExpanded,
+                    "old local labels survived empty results");
+                query.Clear();
+                section.IsExpanded = true;
+                var main = PackageText(root, PackageRole.Main, "New manuscript");
+                CheckBackup(local.Add(main.Role, new[] { main.Path }) && hints.Text.Length == 0 &&
+                    section.Visibility == Visibility.Collapsed && !section.IsExpanded &&
+                    !Selected().Contains("手工 #1"), "new files retained the previous local hints");
+                local.ShowResult(report);
+                local.ShowResult(new PackageResult(0, 0, new System.Collections.Generic.List<PackageFinding>()));
+                CheckBackup(section.Visibility == Visibility.Collapsed && hints.Text.Length == 0,
+                    "a fresh report retained stale private output");
+                return Task.CompletedTask;
+            });
+
             RunBackupTest("Package matches captions across roles, ranges, panels and separate main and supplementary spaces", root =>
             {
                 var main = PackageText(root, PackageRole.Main, "Title: Secret clinical title\n" +

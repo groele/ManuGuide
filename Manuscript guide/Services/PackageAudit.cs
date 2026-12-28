@@ -27,7 +27,7 @@ namespace Manuscript_guide.Services
             LocalHint = localHint;
         }
 
-        // Only the local WPF view may show the journal's own rule text.
+        // Only the local WPF view may show journal terms or recognized short forms.
         // Never include hints in the public API, clipboard text or shared HTML.
         internal string LocalHint { get; }
         public string Level { get; }
@@ -101,7 +101,12 @@ namespace Manuscript_guide.Services
         public static PackageResult Run(IReadOnlyList<PackageInput> inputs, CancellationToken token) =>
             Run(inputs, null, token);
 
-        public static PackageResult Run(IReadOnlyList<PackageInput> inputs, JournalStandard journal, CancellationToken token)
+        public static PackageResult Run(IReadOnlyList<PackageInput> inputs, JournalStandard journal, CancellationToken token) =>
+            Run(inputs, journal, null, token);
+
+        // The caller supplies a snapshot of exceptions. Offline checks never read Word settings.
+        public static PackageResult Run(IReadOnlyList<PackageInput> inputs, JournalStandard journal, string acronymExceptions,
+            CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var rows = new List<PackageFinding>();
@@ -154,6 +159,8 @@ namespace Manuscript_guide.Services
                 catch (InvalidDataException error) { source.Error = error.Message; }
             }
 
+            var acronyms = inputs.Count(i => i.Role != PackageRole.Response) >= 2
+                ? new PackageAcronyms(acronymExceptions, token) : null;
             var documents = new List<PackageReferences.Document>();
             foreach (var source in sources)
             {
@@ -169,6 +176,7 @@ namespace Manuscript_guide.Services
                 documents.Add(document);
                 var visible = source.Snapshot.Text;
                 terminology?.Inspect(visible, source.Name, token);
+                if (document.Role != PackageRole.Response) acronyms?.Inspect(visible, source.Name, token);
                 foreach (var check in SubmissionReadiness.Inspect(visible, token))
                 {
                     if (check.Level == SubmissionLevel.Info) continue;
@@ -185,6 +193,7 @@ namespace Manuscript_guide.Services
             bool compareAbsences = documents.Count == count && !documents.Any(d => d.Ambiguous);
             PackageReferences.Compare(documents, compareAbsences, rows, token);
             terminology?.AppendTo(rows, token);
+            acronyms?.AppendTo(rows, token);
             if (!compareAbsences)
                 rows.Add(new PackageFinding("Info", "比对范围受限", "部分输入未能完整核对，已跳过缺失、未引用和编号断档推断。"));
             rows.Add(new PackageFinding("Info", "核对范围",

@@ -40,6 +40,7 @@ namespace Manuscript_guide.Services
             var blocked = JournalScanner.PreviewConflicts(hypothetical);
             var conflicts = hypothetical.Where(r => blocked(r.Id)).ToList();
             Conflicts = conflicts.Count;
+            CompareProvenance(before, Candidate);
             if (Conflicts > 0)
             {
                 lines.Add("可能冲突的规则 · 请核对同一原词的目标、正斜体或循环替换");
@@ -55,11 +56,30 @@ namespace Manuscript_guide.Services
                 AddChange("脚本", ScriptState(before), ScriptState(Candidate));
                 if (before.RuleScript != Candidate.RuleScript) lines.Add("脚本源文有变化，可在脚本页逐行核对。");
             }
-            if (lines.Count == 0) lines.Add("规则、版式、脚本与投稿要求均无差异。");
+            if (Added + Changed + Removed + Conflicts == 0) lines.Add("规则、版式、脚本与投稿要求均无差异。");
             Details = string.Join(Environment.NewLine, lines);
             Summary = $"手工 {Candidate.Rules.Count} 条 · 脚本生成 {next.Count - Candidate.Rules.Count} 条 · " +
                 $"版式 {Candidate.Formats.Count} 套 · 投稿要求 {policy.Count} 项\n" +
                 $"新增 {Added} · 修改 {Changed} · 仅原方案有 {Removed} · 可能冲突 {Conflicts} 条";
+        }
+
+        private void CompareProvenance(JournalStandard before, JournalStandard next)
+        {
+            if (!before.HasProvenance && !next.HasProvenance) return;
+            lines.Add("来源与版本 · 由维护者填写，未联网核实");
+            if (before.ReviewedOn.Length > 0 && next.ReviewedOn.Length > 0 &&
+                string.CompareOrdinal(next.ReviewedOn, before.ReviewedOn) < 0)
+                lines.Add("副本的维护日期早于原方案，请确认适用的投稿要求。");
+            void CompareField(string label, string oldValue, string newValue)
+            {
+                if (oldValue != newValue)
+                    AddChange(label, oldValue.Length == 0 ? null : oldValue, newValue.Length == 0 ? null : newValue);
+                else if (newValue.Length != 0) lines.Add(label + "　" + newValue);
+            }
+            CompareField("规范来源", before.GuidelineSource, next.GuidelineSource);
+            CompareField("规范版本", before.GuidelineRevision, next.GuidelineRevision);
+            CompareField("维护日期", before.ReviewedOn, next.ReviewedOn);
+            lines.Add("");
         }
 
         private static string ScriptState(JournalStandard value) => value.RuleScript.Length == 0 ? null :

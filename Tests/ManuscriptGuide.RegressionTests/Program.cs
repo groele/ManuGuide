@@ -66,6 +66,25 @@ namespace ManuscriptGuide.RegressionTests
                 RunWordReviewTests();
                 return failures == 0 ? 0 : 1;
             }
+            // Exercise the complete profile workflow independently of version transport and Word.
+            if (args.Length > 0 && args[0] == "--journal-workflow")
+            {
+                RunJournalFileTests();
+                RunJournalRevisionTests();
+                RunJournalSettingsTests();
+                RunJournalScriptCompilerTests();
+                RunJournalScriptStorageTests();
+                RunJournalScriptIntegrationTests();
+                RunJournalScriptPaneTests();
+                RunSettingsStoreTests();
+                RunSettingsRoundTripTests();
+                RunPackageAuditTests();
+                RunPackageTerminologyTests();
+                RunSubmissionReadinessTests();
+                RunSubmissionIdentityTests();
+                RunSubmissionTests();
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--submission")
             {
                 RunSubmissionTests();

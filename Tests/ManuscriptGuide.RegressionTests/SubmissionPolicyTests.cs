@@ -42,6 +42,25 @@ namespace ManuscriptGuide.RegressionTests
                 }
             });
 
+            Run("Scope options round trip without touching custom lines, limits or consent", () =>
+            {
+                const string original = "scope  exclude_methods # note\r\nlimit body_words 6000\nrequire data";
+                var form = new SubmissionPolicyForm(original);
+                AssertEqual(original, form.EditedSource(), "changed original spelling");
+                var scopes = form.Children.OfType<CheckBox>().ToList();
+                AssertTrue(scopes.Count == 2 && scopes[0].IsChecked == true && scopes[1].IsChecked == false, "scope initial values");
+                scopes[0].IsChecked = false;
+                scopes[1].IsChecked = true;
+                var submitted = form.EditedSource();
+                var rules = JournalScriptCompiler.CompilePlan(submitted, true, out var policy);
+                AssertTrue(submitted.StartsWith("# note\r\nlimit body_words 6000\nrequire data") && rules.Count == 0 &&
+                    policy.IncludeCaptions && !policy.ExcludeMethods && policy.BodyWords == 6000 && policy.RequireData, "scope rewrite");
+                foreach (string invalid in new[] { "scope include_captions", "scope unknown", "scope exclude_methods fix", "scope table" })
+                {
+                    try { JournalScriptCompiler.Compile("scope include_captions\n" + invalid, false); throw new Exception("invalid scope accepted"); }
+                    catch (InvalidDataException e) { AssertEqual(2, (int)e.Data["ScriptLine"], "scope line diagnostic"); }
+                }
+            });
             Run("Submission form updates only the intended directives and keeps mixed newlines and comments", () =>
             {
                 const string source = "# unchanged\r\nrule \"ab\" \"afm\" -> upper fix\n" +

@@ -45,6 +45,72 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunJournalFileTests()
         {
+            RunBackupTest("Journal source, revision and maintenance date survive scripts, settings and legacy export", root =>
+            {
+                string path = Path.Combine(root, "provenance.json");
+                foreach (bool scripted in new[] { false, true })
+                {
+                    var journal = JournalFileSample();
+                    journal.RuleScript = scripted ? "limit body_words 3200" : "";
+                    journal.ScriptEnabled = scripted;
+                    var settings = RevisionSettings(journal);
+                    var hash = DocumentStateManager.ComputeSettingsHash(settings);
+                    JournalFile.Write(path, journal);
+                    string legacy = File.ReadAllText(path);
+                    CheckBackup(legacy.Contains(scripted ? "\"Version\":2" : "\"Version\":1") &&
+                        !legacy.Contains("Provenance") && !JournalFile.Read(path).HasProvenance, "legacy journal changed");
+                    journal.GuidelineSource = "Authors’ notes · https://example.invalid/guide?lang=en";
+                    journal.GuidelineRevision = "spring 2.0";
+                    journal.ReviewedOn = "2024-02-29";
+                    CheckBackup(DocumentStateManager.ComputeSettingsHash(settings) == hash, "notes invalidated scan results");
+                    JournalFile.Write(path, journal);
+                    var imported = JournalFile.Read(path);
+                    CheckBackup(File.ReadAllText(path).Contains("\"Version\":3") && imported.SameProvenance(journal) &&
+                        imported.RuleScript == journal.RuleScript && imported.ScriptEnabled == scripted &&
+                        !imported.ScriptAllowFix, "v3 portable round trip");
+                    SettingsManager.WriteSettings(path, settings);
+                    var saved = SettingsManager.ParseSettings(File.ReadAllText(path), new PluginSettings(), false);
+                    CheckBackup(JournalStandards.Active(saved).SameProvenance(journal) &&
+                        JournalStandards.Active(SettingsManager.ReadImport(path, new PluginSettings())).SameProvenance(journal) &&
+                        JournalStandards.ImportCopy(settings, journal).SameProvenance(journal), "source lost on import");
+                    journal.GuidelineSource = journal.GuidelineRevision = journal.ReviewedOn = "";
+                    JournalFile.Write(path, journal);
+                    CheckBackup(File.ReadAllText(path) == legacy, "clearing provenance did not restore legacy representation");
+                }
+                return Task.CompletedTask;
+            });
+
+            RunBackupTest("Journal provenance rejects malformed fields, date errors and mismatched exchange versions", root =>
+            {
+                string path = Path.Combine(root, "strict.json");
+                var journal = JournalFileSample();
+                journal.ReviewedOn = "2024-02-29";
+                JournalFile.Write(path, journal);
+                string valid = File.ReadAllText(path);
+                CheckBackup(JournalFile.Read(path).ReviewedOn == journal.ReviewedOn, "date-only journal");
+                foreach (string invalid in new[]
+                {
+                    valid.Replace("\"Version\":3", "\"Version\":1"), valid.Replace("\"Version\":3", "\"Version\":4"),
+                    valid.Replace("2024-02-29", "2023-02-29"), valid.Replace("2024-02-29", "2024-2-29"),
+                    valid.Replace("2024-02-29", ""), valid.Replace("\"2024-02-29\"", "null"),
+                    valid.Replace("\"Revision\":\"\"", "\"Revision\":0"),
+                    valid.Replace("\"Revision\":\"\"", "\"Revision\":\" \",\"Other\":1"),
+                    valid.Replace("\"Revision\":\"\"", "\"Revision\":\"v1\",\"revision\":\"v2\""),
+                    valid.Replace("\"Source\":\"\"", "\"Source\":\"x\\u202ey\""),
+                    valid.Replace("\"Source\":\"\"", "\"Source\":\"" + new string('a', 513) + "\"")
+                })
+                {
+                    CheckBackup(invalid != valid, "unchanged provenance fixture");
+                    File.WriteAllText(path, invalid, new UTF8Encoding(false));
+                    ExpectJournalFailure(() => JournalFile.Read(path), "malformed provenance");
+                }
+                File.WriteAllText(path, valid, new UTF8Encoding(false));
+                journal.GuidelineRevision = new string('a', 61);
+                ExpectJournalFailure(() => JournalFile.Write(path, journal), "overlong revision");
+                CheckBackup(File.ReadAllText(path) == valid, "invalid notes replaced last valid export");
+                return Task.CompletedTask;
+            });
+
             RunBackupTest("Portable journal JSON preserves IDs, rule flags, literal strings and format types", root =>
             {
                 string path = Path.Combine(root, "学术期刊.json");

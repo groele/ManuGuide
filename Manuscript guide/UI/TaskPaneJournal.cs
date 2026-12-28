@@ -43,8 +43,18 @@ namespace Manuscript_guide.UI
 
         private bool NamingJournal => journalNaming.Visibility == Visibility.Visible;
         private bool HasManualDraft => initialRule != null && !SameRule(ReadJournalRule(), initialRule);
+        private bool HasProvenanceDraft
+        {
+            get
+            {
+                var original = renamingJournal ? displayedJournal : null;
+                return journalGuidelineSource.Text != (original?.GuidelineSource ?? "") ||
+                    journalGuidelineRevision.Text != (original?.GuidelineRevision ?? "") ||
+                    journalReviewedOn.Text != (original?.ReviewedOn ?? "");
+            }
+        }
         private bool HasJournalDraft => NamingJournal
-            ? initialJournalName != null && (journalName.Text != initialJournalName ||
+            ? initialJournalName != null && (journalName.Text != initialJournalName || HasProvenanceDraft ||
                 (!renamingJournal && journalTemplate.SelectedIndex > 0))
             : HasManualDraft || HasScriptDraft;
 
@@ -53,7 +63,7 @@ namespace Manuscript_guide.UI
             if (displayedJournal == null || (NamingJournal && !renamingJournal)) return false;
             var latest = current.JournalStandards.FirstOrDefault(j => j.Id == displayedJournal.Id);
             if (latest == null || latest.Name != displayedJournal.Name) return true;
-            if (NamingJournal) return false;
+            if (NamingJournal) return !latest.SameProvenance(displayedJournal);
             if ((checkScript || HasScriptDraft) && (latest.RuleScript != displayedJournal.RuleScript ||
                 latest.ScriptEnabled != displayedJournal.ScriptEnabled || latest.ScriptAllowFix != displayedJournal.ScriptAllowFix))
                 return true;
@@ -100,7 +110,7 @@ namespace Manuscript_guide.UI
             {
                 journalPicker.IsEnabled = selected != null;
                 btnCancelJournalName.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
-                journalStatus.Text = "已保留尚未保存的期刊名称。";
+                journalStatus.Text = "已保留尚未保存的期刊资料。";
                 return;
             }
             bool sameJournal = selected != null && selected.Id == displayedJournal?.Id;
@@ -194,7 +204,7 @@ namespace Manuscript_guide.UI
         private bool ConfirmJournal(string prompt) => ConfirmDiscard(prompt, "期刊规范");
 
         private bool CanLeaveRule() => !HasJournalDraft || ConfirmJournal(NamingJournal
-            ? "放弃尚未保存的期刊名称？" : HasScriptDraft ? "放弃尚未保存的脚本及规则改动？" : "放弃尚未保存的规则改动？");
+            ? "放弃尚未保存的期刊资料？" : HasScriptDraft ? "放弃尚未保存的脚本及规则改动？" : "放弃尚未保存的规则改动？");
 
         private bool CanChangeManualRule() => btnDiscardJournalDraft.Visibility != Visibility.Visible &&
             (!HasManualDraft || ConfirmJournal("放弃尚未保存的表述规则改动？"));
@@ -209,7 +219,12 @@ namespace Manuscript_guide.UI
             journalTemplate.ItemsSource = ManuscriptProfile.Choices;
             journalTemplate.SelectedIndex = 0;
             journalName.Text = initialJournalName = rename ? PickedJournal.Name : "";
-            btnSaveJournalName.Content = rename ? "保存名称" : "保存并启用";
+            var original = rename ? PickedJournal : null;
+            journalGuidelineSource.Text = original?.GuidelineSource ?? "";
+            journalGuidelineRevision.Text = original?.GuidelineRevision ?? "";
+            journalReviewedOn.Text = original?.ReviewedOn ?? "";
+            journalProvenance.IsExpanded = original?.HasProvenance == true;
+            btnSaveJournalName.Content = rename ? "保存资料" : "保存并启用";
             btnCancelJournalName.Visibility = PickedJournal == null ? Visibility.Collapsed : Visibility.Visible;
             journalTools.Visibility = Visibility.Collapsed;
             journalNaming.Visibility = Visibility.Visible;
@@ -235,7 +250,7 @@ namespace Manuscript_guide.UI
 
         private void RenameJournal_Click(object sender, RoutedEventArgs e)
         {
-            if (CanLeaveRule()) BeginNaming(true);
+            if (PickedJournal != null && CanLeaveRule()) BeginNaming(true);
         }
 
         private void CancelJournalName_Click(object sender, RoutedEventArgs e) => RefreshJournalPage(discard: true);
@@ -247,6 +262,16 @@ namespace Manuscript_guide.UI
             var item = renamingJournal ? FindSelected(settings) : new JournalStandard();
             if (item == null) return;
             item.Name = journalName.Text.Trim();
+            item.GuidelineSource = journalGuidelineSource.Text.Trim();
+            item.GuidelineRevision = journalGuidelineRevision.Text.Trim();
+            item.ReviewedOn = journalReviewedOn.Text.Trim();
+            try { JournalStandards.ValidateProvenance(item); }
+            catch (System.IO.InvalidDataException ex)
+            {
+                journalProvenance.IsExpanded = true;
+                JournalError(ex.Message);
+                return;
+            }
             if (!renamingJournal)
             {
                 var template = journalTemplate.SelectedItem as ManuscriptProfile;
@@ -257,7 +282,7 @@ namespace Manuscript_guide.UI
                 settings.ActiveJournalId = item.Id;
                 journalTabs.SelectedIndex = item.ScriptEnabled ? 2 : 0;
             }
-            if (CommitJournal(settings, item.Id)) ShowToast(renamingJournal ? "期刊名称已更新。" : "已创建并启用期刊规范。");
+            if (CommitJournal(settings, item.Id)) ShowToast(renamingJournal ? "期刊资料已更新。" : "已创建并启用期刊规范。");
         }
 
         private JournalStandard FindSelected(PluginSettings settings) =>
@@ -349,7 +374,11 @@ namespace Manuscript_guide.UI
             var picker = new SaveFileDialog { Filter = JournalFilter, Title = "导出已保存的期刊规范",
                 FileName = "ManuGuide-" + string.Concat(PickedJournal.Name.Split(System.IO.Path.GetInvalidFileNameChars())) + ".json" };
             if (picker.ShowDialog() != true) return;
-            try { JournalFile.Write(picker.FileName, PickedJournal); ShowToast("已导出期刊规则和版式。"); }
+            try
+            {
+                JournalFile.Write(picker.FileName, PickedJournal);
+                ShowToast(PickedJournal.HasProvenance ? "已导出期刊规范及来源资料。" : "已导出期刊规则和版式。");
+            }
             catch (Exception ex) { JournalError(ex.Message); }
         }
 

@@ -1,6 +1,6 @@
 ﻿; Optional wizard. Use the already signed installer for all file, upgrade,
 ; rollback and registration operations. Never create a second add-in identity.
-#define Payload "ManuscriptGuide_Setup_v3.3.2.exe"
+#define Payload "ManuscriptGuide_Setup_v3.4.0.exe"
 #define ProductVersion GetVersionNumbersString("dist\" + Payload)
 [Setup]
 AppName=ManuCheck

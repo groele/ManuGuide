@@ -17,7 +17,13 @@ namespace Manuscript_guide.Services
         private static readonly string[] RuleFields = LegacyRuleFields.Concat(new[] { "Italic" }).ToArray();
 
         // Use the same representation for a journal inside settings and in
-        // a standalone file. Empty scripts keep the original four-field shape.
+        // a standalone file. Plain journals and scripts retain their v1 / v2 forms.
+        private static readonly string[] JournalFields = { "Id", "Name", "Rules", "Formats" };
+        private static readonly string[] ScriptFields = { "RuleScript", "ScriptEnabled", "ScriptAllowFix" };
+
+        internal static int PortableVersion(bool hasScript, bool hasProvenance) =>
+            hasProvenance ? 3 : hasScript ? 2 : 1;
+
         internal static Dictionary<string, object> Definition(JournalStandard value)
         {
             var data = new Dictionary<string, object>
@@ -30,6 +36,12 @@ namespace Manuscript_guide.Services
                 data["ScriptEnabled"] = value.ScriptEnabled;
                 data["ScriptAllowFix"] = value.ScriptAllowFix;
             }
+            if (value.HasProvenance)
+                data["Provenance"] = new Dictionary<string, object>
+                {
+                    ["Source"] = value.GuidelineSource, ["Revision"] = value.GuidelineRevision,
+                    ["ReviewedOn"] = value.ReviewedOn
+                };
             return data;
         }
 
@@ -53,10 +65,11 @@ namespace Manuscript_guide.Services
         {
             var root = Map(new StrictJsonReader(json, "期刊规范文件").Read(), "Schema", "Version", "Journal");
             if (!(root["Schema"] is string schema) || schema != Schema) throw Invalid();
-            if (!(root["Version"] is int version) || (version != 1 && version != 2))
+            if (!(root["Version"] is int version) || (version < 1 || version > 3))
                 throw new InvalidDataException("不支持此期刊规范文件的版本。");
             var definition = Map(root["Journal"]);
-            if ((version == 2) != definition.ContainsKey("RuleScript")) throw Invalid();
+            if (version != PortableVersion(definition.ContainsKey("RuleScript"), definition.ContainsKey("Provenance")))
+                throw Invalid();
             var journal = ReadDefinition(definition, checkFonts);
             journal.ScriptAllowFix = false;
             return journal;
@@ -66,8 +79,11 @@ namespace Manuscript_guide.Services
         {
             var definition = Map(data);
             bool hasScript = definition.ContainsKey("RuleScript");
-            if (hasScript) Map(data, "Id", "Name", "Rules", "Formats", "RuleScript", "ScriptEnabled", "ScriptAllowFix");
-            else Map(data, "Id", "Name", "Rules", "Formats");
+            bool hasProvenance = definition.TryGetValue("Provenance", out var provenance);
+            var required = new List<string>(JournalFields);
+            if (hasScript) required.AddRange(ScriptFields);
+            if (hasProvenance) required.Add("Provenance");
+            Map(data, required.ToArray());
             if (!(definition["Rules"] is IList<object> rules) || rules.Count > JournalStandards.RuleLimit) throw Invalid();
             var result = new JournalStandard
             {
@@ -78,6 +94,14 @@ namespace Manuscript_guide.Services
                 Rules = new List<JournalRule>(),
                 Formats = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase)
             };
+            if (hasProvenance)
+            {
+                var info = Map(provenance, "Source", "Revision", "ReviewedOn");
+                result.GuidelineSource = Text(info["Source"]);
+                result.GuidelineRevision = Text(info["Revision"]);
+                result.ReviewedOn = Text(info["ReviewedOn"]);
+                if (!result.HasProvenance) throw Invalid();
+            }
             foreach (var row in rules)
             {
                 // Version 1 predates the optional italic override. Missing and null both preserve the font.

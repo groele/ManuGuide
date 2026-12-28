@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -33,6 +34,17 @@ namespace Manuscript_guide.Services
         public bool ScriptEnabled { get; set; }
         public bool ScriptAllowFix { get; set; }
 
+        // User-maintained notes travel with a standard, never with manuscript findings.
+        // All values are inert, including URLs. Scan identity depends on the rules alone.
+        internal string GuidelineSource { get; set; } = "";
+        internal string GuidelineRevision { get; set; } = "";
+        internal string ReviewedOn { get; set; } = "";
+        internal bool HasProvenance => GuidelineSource != "" || GuidelineRevision != "" || ReviewedOn != "";
+
+        internal bool SameProvenance(JournalStandard other) => other != null &&
+            GuidelineSource == other.GuidelineSource && GuidelineRevision == other.GuidelineRevision &&
+            ReviewedOn == other.ReviewedOn;
+
         // The source is the only authoritative representation. Generated rows
         // never become editable records or leak into the exchange format.
         private sealed class Program
@@ -59,6 +71,7 @@ namespace Manuscript_guide.Services
             Id = Id, Name = Name, Rules = Rules?.Select(x => x?.Copy()).ToList(),
             Formats = Formats == null ? null : FormattingProfiles.Copy(Formats),
             RuleScript = RuleScript, ScriptEnabled = ScriptEnabled, ScriptAllowFix = ScriptAllowFix,
+            GuidelineSource = GuidelineSource, GuidelineRevision = GuidelineRevision, ReviewedOn = ReviewedOn,
             program = this.program
         };
 
@@ -126,6 +139,23 @@ namespace Manuscript_guide.Services
             catch (EncoderFallbackException) { throw new InvalidDataException(label + "包含无效字符。"); }
         }
 
+        private static void ProvenanceText(string value, int length, string label)
+        {
+            Text(value, length, label, false);
+            if (value != value.Trim() || value.Any(c => char.GetUnicodeCategory(c) == UnicodeCategory.Format))
+                throw new InvalidDataException(label + "不能含首尾空格或不可见格式字符。");
+        }
+
+        internal static void ValidateProvenance(JournalStandard value)
+        {
+            ProvenanceText(value.GuidelineSource, 512, "规范来源");
+            ProvenanceText(value.GuidelineRevision, 60, "规范版本");
+            if (value.ReviewedOn != "" && (value.ReviewedOn?.Length != 10 ||
+                !DateTime.TryParseExact(value.ReviewedOn, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out _)))
+                throw new InvalidDataException("请输入有效的维护日期，如 2026-03-15，或留空。");
+        }
+
         private static void VerifyId(string id)
         {
             if (!Guid.TryParseExact(id, "N", out var value) || value == Guid.Empty || id.Length != 32)
@@ -153,6 +183,7 @@ namespace Manuscript_guide.Services
             if (value?.Rules == null || value.Formats == null)
                 throw new InvalidDataException("期刊缺少规则或排版方案列表。");
             VerifyId(value.Id);
+            ValidateProvenance(value);
             Text(value.Name, 60, "期刊名");
             if (value.Name != value.Name.Trim()) throw new InvalidDataException("期刊名两端不能有空格。");
             if (value.Rules.Count > RuleLimit || value.Formats.Count > 50)

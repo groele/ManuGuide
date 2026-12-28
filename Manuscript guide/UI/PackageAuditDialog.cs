@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Manuscript_guide.Services;
@@ -20,7 +21,7 @@ namespace Manuscript_guide.UI
         private void PackageAudit_Click(object sender, RoutedEventArgs args)
         {
             if (!IsIdle) return;
-            try { new PackageAuditDialog(JournalStandards.Active(SettingsManager.Current)).ShowFor(this); }
+            try { new PackageAuditDialog(JournalStandards.Active(SettingsManager.Current), SettingsManager.Current.WhitelistAcronyms).ShowFor(this); }
             catch (Exception) { ShowToast("无法打开多文件核对，请稍后重试。"); }
         }
     }
@@ -35,6 +36,20 @@ namespace Manuscript_guide.UI
         private readonly TextBlock summary = Text("先添加一份主稿，再选择需要对照的文件。");
         private readonly TextBox findings = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(10), IsReadOnlyCaretVisible = true };
+        // A read-only TextBox still supports selection, clipboard copy and drag.
+        // Private hints must never enter its document, even while filtering.
+        private readonly TextBlock localText = Text("");
+        private readonly ScrollViewer localScroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Focusable = true, MaxHeight = 82, Padding = new Thickness(8, 4, 8, 4)
+        };
+        private readonly Expander localHints = new Expander
+        {
+            Visibility = Visibility.Collapsed, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
         private readonly Button remove = Action("移除");
         private readonly Button run = Action("开始核对");
         private readonly Button export = Action("导出清单…");
@@ -46,21 +61,25 @@ namespace Manuscript_guide.UI
             Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         private readonly Button choose = Action("选择方案…");
         private readonly TextBox filter = new TextBox { MinWidth = 110, Padding = new Thickness(4, 2, 4, 2),
-            VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 128 };
+            VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 128, IsUndoEnabled = false };
         private readonly Button clearFilter = Action("清除");
         private JournalStandard journal;
+        private readonly string acronymExceptions;
         private Window window;
         private CancellationTokenSource active;
         private PackageResult report;
 
         internal PackageAuditDialog() : this(null) { }
 
-        internal PackageAuditDialog(JournalStandard saved)
+        internal PackageAuditDialog(JournalStandard saved) : this(saved, null) { }
+
+        internal PackageAuditDialog(JournalStandard saved, string exceptions)
         {
+            acronymExceptions = exceptions;
             Margin = new Thickness(18, 14, 18, 14);
             VersionAppearance.Apply(this, run);
             LastChildFill = true;
-            var intro = Text("核对图表编号、标题与交稿残留。只读本机 DOCX 和 UTF-8 文本，请先保存改动。");
+            var intro = Text("核对图表编号、标题、缩写释义和交稿残留。只读本机 DOCX 和 UTF-8 文本，请先保存改动。");
             AddDocked(intro, System.Windows.Controls.Dock.Top);
             for (int i = 0; i < Roles.Length; ++i)
             {
@@ -118,8 +137,8 @@ namespace Manuscript_guide.UI
             AddDocked(row, System.Windows.Controls.Dock.Top);
             var search = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
             var label = new Label { Content = "筛选(_F)", Target = filter, Padding = new Thickness(0, 3, 9, 3) };
-            AutomationProperties.SetName(filter, "筛选文件角色、编号或期刊用词");
-            filter.ToolTip = "例如：补充材料、图 S1、手工 #1。仅影响显示，导出仍含全部项目。";
+            AutomationProperties.SetName(filter, "筛选文件角色、编号、缩写或期刊用词");
+            filter.ToolTip = "可按角色、编号、缩写和原词筛选。Ctrl+H 展开本机提示。筛选不影响导出。";
             filter.TextChanged += (s, e) => { clearFilter.IsEnabled = filter.Text.Length > 0; Display(); };
             clearFilter.MinWidth = 52;
             clearFilter.Margin = new Thickness(6, 0, 0, 0);
@@ -129,7 +148,18 @@ namespace Manuscript_guide.UI
             search.Children.Add(label);
             search.Children.Add(filter);
             AddDocked(search, System.Windows.Controls.Dock.Top);
+            localScroll.Content = localText;
+            localHints.Content = localScroll;
+            // Share the vertical budget with the file list when using a small window.
+            localHints.Expanded += (s, e) => listing.MaxHeight = listing.MinHeight;
+            localHints.Collapsed += (s, e) => listing.MaxHeight = 138;
+            localHints.SetResourceReference(Control.ForegroundProperty, "PaneText");
+            localHints.ToolTip = "Ctrl+H 展开或收起。按项目编号对应上方结果，可用方向键滚动。";
+            AutomationProperties.SetName(localScroll, "仅本机显示的缩写和期刊用词");
+            AutomationProperties.SetAcceleratorKey(localHints, "Ctrl+H");
+            AddDocked(localHints, System.Windows.Controls.Dock.Bottom);
             AutomationProperties.SetName(findings, "核对结果");
+            findings.IsUndoEnabled = false;
             Children.Add(findings);
             Changed(-1);
         }
@@ -163,9 +193,7 @@ namespace Manuscript_guide.UI
 
         private void ResetChecks()
         {
-            report = null;
-            pending.IsChecked = false;
-            filter.Clear();
+            ClearResults();
             summary.Text = "核对设置已变化，请重新核对。";
             findings.Text = useTerms.IsChecked == true ?
                 "检查本次方案中已启用的手工和脚本用词。规则写法仅在本窗口显示，清单只列规则编号、文件角色、次数和段号。字体与正斜体请在 Word 中检查。" :
@@ -191,7 +219,15 @@ namespace Manuscript_guide.UI
             window.Closing += (s, e) => { if (active != null) { e.Cancel = true; active.Cancel(); } };
             window.PreviewKeyDown += (s, e) =>
             {
-                if (e.Key != System.Windows.Input.Key.Escape) return;
+                if (e.Key == Key.H && Keyboard.Modifiers == ModifierKeys.Control &&
+                    localHints.Visibility == Visibility.Visible)
+                {
+                    e.Handled = true;
+                    localHints.IsExpanded = !localHints.IsExpanded;
+                    if (localHints.IsExpanded) localScroll.Focus(); else findings.Focus();
+                    return;
+                }
+                if (e.Key != Key.Escape) return;
                 e.Handled = true;
                 if (active == null) window.Close(); else active.Cancel();
             };
@@ -224,9 +260,7 @@ namespace Manuscript_guide.UI
 
         private void Changed(int index)
         {
-            report = null;
-            pending.IsChecked = false;
-            filter.Clear();
+            ClearResults();
             listing.Items.Clear();
             for (int n = 0; n < files.Count; ++n)
             {
@@ -260,21 +294,54 @@ namespace Manuscript_guide.UI
         internal void ShowResult(PackageResult value)
         {
             report = value;
+            localHints.IsExpanded = false;
             summary.Text = report.Summary;
             Display();
             UpdateActions();
+        }
+
+        private void ClearResults(bool keepFilters = false)
+        {
+            report = null;
+            findings.Clear();
+            ShowLocalHints("", 0);
+            if (keepFilters) return;
+            pending.IsChecked = false;
+            filter.Clear();
+        }
+
+        private void ShowLocalHints(string text, int count)
+        {
+            localText.Text = text;
+            localScroll.ScrollToHome();
+            localHints.Header = count == 0 ? "" : $"本机提示 · {count} 项（不随结果复制或导出）";
+            if (count == 0) localHints.IsExpanded = false;
+            localHints.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void Display()
         {
             if (report == null) return;
             string query = filter.Text.Trim();
-            var items = report.Findings.Where(row => pending.IsChecked != true || row.Level != "Info")
-                .Where(row => query.Length == 0 || (row.Title + " " + row.Detail + " " + row.LocalHint)
-                    .IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-                .OrderBy(row => row.Level == "Unknown" ? 0 : row.Level == "Review" ? 1 : 2);
-            var text = string.Join("\r\n\r\n", items.Select(row => $"【{row.Label}】{row.Title}\r\n" +
-                (string.IsNullOrEmpty(row.LocalHint) ? "" : row.LocalHint + "（仅本机显示）\r\n") + row.Detail));
+            var items = report.Findings.OrderBy(row => row.Level == "Unknown" ? 0 : row.Level == "Review" ? 1 : 2);
+            var shared = new StringBuilder();
+            var hints = new StringBuilder();
+            int number = 0, count = 0;
+            foreach (var row in items)
+            {
+                // Assign before filtering so the same row keeps its reference in both views.
+                ++number;
+                if (pending.IsChecked == true && row.Level == "Info") continue;
+                if (query.Length > 0 && (row.Title + " " + row.Detail + " " + row.LocalHint)
+                    .IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (shared.Length != 0) shared.AppendLine().AppendLine();
+                shared.Append(number).Append("  【").Append(row.Label).Append("】").AppendLine(row.Title).Append(row.Detail);
+                if (string.IsNullOrEmpty(row.LocalHint)) continue;
+                if (count++ > 0) hints.AppendLine();
+                hints.Append(number).Append("  ").Append(row.Title).Append("　").Append(row.LocalHint);
+            }
+            ShowLocalHints(hints.ToString(), count);
+            string text = shared.ToString();
             findings.Text = text.Length != 0 ? text : query.Length == 0 ?
                 "本次核对范围内没有待办项。" : "没有符合筛选条件的项目。请清除筛选或取消“只看待办”。";
             findings.ScrollToHome();
@@ -289,17 +356,17 @@ namespace Manuscript_guide.UI
             using (var pendingRun = new CancellationTokenSource())
             {
                 active = pendingRun;
-                report = null;
-                findings.Clear();
+                ClearResults(keepFilters: destination != null);
                 summary.Text = "正在读取已保存的文件并核对各项要求…";
                 UpdateActions();
                 try
                 {
-                    var current = await Task.Run(() => PackageAudit.Run(snapshot, profile, pendingRun.Token), pendingRun.Token);
+                    var current = await Task.Run(() => PackageAudit.Run(snapshot, profile, acronymExceptions, pendingRun.Token), pendingRun.Token);
                     pendingRun.Token.ThrowIfCancellationRequested();
                     ShowResult(current);
                     if (destination == null) return;
-                    if (previous == null || previous.ToText() != current.ToText())
+                    if (previous == null || previous.ToText() != current.ToText() ||
+                        !previous.Findings.Select(r => r.LocalHint).SequenceEqual(current.Findings.Select(r => r.LocalHint)))
                     {
                         summary.Text = "结果已变化，请复核最新清单后再导出。";
                         return;
@@ -312,7 +379,7 @@ namespace Manuscript_guide.UI
                 }
                 catch (OperationCanceledException) { summary.Text = "核对已取消。"; }
                 catch (Exception) { summary.Text = "读取或导出失败，请确认文件可用并重试。"; }
-                finally { active = null; UpdateActions(); }
+                finally { if (report == null) ClearResults(); active = null; UpdateActions(); }
             }
         }
     }

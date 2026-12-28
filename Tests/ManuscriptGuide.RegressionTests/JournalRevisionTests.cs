@@ -20,6 +20,29 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunJournalRevisionTests()
         {
+            RunBackupTest("Journal preview compares provenance, warns on earlier dates and carries metadata through recovery", root =>
+            {
+                var journal = new JournalStandard { Name = "Editorial", GuidelineSource = "Guide A",
+                    ReviewedOn = "2026-03-01", GuidelineRevision = "3.1" };
+                var settings = RevisionSettings(journal);
+                var previous = journal.Copy();
+                previous.GuidelineSource = "Guide B";
+                previous.ReviewedOn = "2025-12-03";
+                previous.GuidelineRevision = "";
+                var history = new JournalRevisionHistory(journal.Id, root);
+                history.Save(previous);
+                var restored = history.Read(history.List().Single());
+                var preview = new JournalRevision(settings, journal, restored);
+                CheckBackup(preview.Added == 0 && preview.Changed == 2 && preview.Removed == 1 &&
+                    new[] { "Guide A", "Guide B", "3.1", "2025-12-03", "早于" }.All(preview.Details.Contains) &&
+                    preview.Candidate.SameProvenance(previous) && JournalStandards.Active(settings) == journal &&
+                    journal.GuidelineSource == "Guide A", "revision preview lost provenance or modified original");
+                var same = new JournalRevision(settings, journal, journal);
+                CheckBackup(same.Details.Contains("Guide A") && !same.Details.Contains("早于") && same.Changed == 0,
+                    "identical source is hidden or marked stale");
+                return Task.CompletedTask;
+            });
+
             Run("Revision preview compares rules, format values, script and submission requirements without granting consent", () =>
             {
                 var original = JournalFileSample();

@@ -108,6 +108,7 @@ namespace Manuscript_guide.Services
         internal static void WriteExport(string path, byte[] bytes)
         {
             path = Path.GetFullPath(path);
+            SettingsManager.CheckExportPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             WriteAtomic(path, bytes, null);
         }

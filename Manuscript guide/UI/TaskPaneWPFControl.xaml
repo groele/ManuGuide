@@ -950,6 +950,23 @@
                             </StackPanel>
                             <TextBlock Text="期刊或课题组名称" Style="{StaticResource FieldLabel}"/>
                             <TextBox x:Name="journalName" MaxLength="60" AutomationProperties.Name="期刊或课题组名称"/>
+                            <Expander x:Name="journalProvenance" Header="来源与版本（可选）" Margin="0,10,0,2"
+                                      HorizontalContentAlignment="Stretch" Foreground="{DynamicResource PaneText}">
+                                <StackPanel Margin="3,0,3,4">
+                                    <TextBlock Text="规范来源" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="journalGuidelineSource" MaxLength="512" AutomationProperties.Name="规范来源"
+                                             ToolTip="填写作者指南名称或网址，仅保存为文字。"/>
+                                    <TextBlock Text="规范版本" Style="{StaticResource FieldLabel}"/>
+                                    <TextBox x:Name="journalGuidelineRevision" MaxLength="60" AutomationProperties.Name="规范版本"
+                                             ToolTip="例如 2026 春季版或 v2.1"/>
+                                    <TextBlock Text="维护日期（年-月-日）" Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
+                                    <TextBox x:Name="journalReviewedOn" MaxLength="10" AutomationProperties.Name="维护日期"
+                                             ToolTip="例如 2026-03-15"/>
+                                    <TextBlock Text="例如 2026-03-15。来源和版本随规范导出，网址仅作记录。请勿填写个人信息或私密链接。"
+                                               FontSize="12" LineHeight="18" Margin="0,6,0,0" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource PaneSecondary}"/>
+                                </StackPanel>
+                            </Expander>
                             <DockPanel Margin="0,8,0,6">
                                 <Button x:Name="btnCancelJournalName" Content="取消" DockPanel.Dock="Right" Margin="6,0,0,0" Click="CancelJournalName_Click"/>
                                 <Button x:Name="btnSaveJournalName" Content="保存并启用" Click="SaveJournalName_Click" Style="{StaticResource PrimaryButton}"/>
@@ -959,7 +976,9 @@
                         </StackPanel>
                         <StackPanel x:Name="journalTools">
                             <UniformGrid Columns="5" Margin="-4,2,-4,8">
-                                <Button Padding="2,4" MinWidth="0" Content="改名" Click="RenameJournal_Click" Style="{StaticResource GhostButton}"/>
+                                <Button Padding="2,4" MinWidth="0" x:Name="btnJournalDetails" Content="资料" Click="RenameJournal_Click"
+                                        ToolTip="改名或编辑规范来源、版本和维护日期" AutomationProperties.Name="期刊资料与改名"
+                                        Style="{StaticResource GhostButton}"/>
                                 <Button Padding="2,4" MinWidth="0" x:Name="btnDuplicateJournal" Content="复制" Click="DuplicateJournal_Click" Style="{StaticResource GhostButton}"/>
                                 <Button Padding="2,4" MinWidth="0" x:Name="btnJournalVersions" Content="版本" Click="JournalVersions_Click"
                                         ToolTip="保留当前方案，比较版本或恢复为新副本" Style="{StaticResource GhostButton}"/>
@@ -1148,7 +1167,7 @@
                                                    Text="set terms = [&quot;AFM&quot;, &quot;SHG&quot;]&#10;rule &quot;缩写&quot; $terms -&gt; canonical upright fix"/>
                                         <TextBlock TextWrapping="Wrap" Text="keep 保留原文，upper 转大写，lower 转小写，canonical 统一成词表写法。也可填写推荐文本或等长列表。"/>
                                         <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="italic 斜体，upright 正体。word 整词，part 部分。case 区分大小写，nocase 忽略大小写。note 后可加带引号的说明。"/>
-                                        <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="点“投稿要求…”设置摘要、关键词、正文篇幅及声明。例如 limit body_words 4500、require data，每行一项。启用并保存后在投稿核验中生效。"/>
+                                        <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="在“投稿要求…”中设置摘要、关键词、正文篇幅和声明。可单独选择是否统计方法与图表注。启用并保存后在投稿核验中生效。"/>
                                         <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="点“章节与引文…”可指定章节、顺序和作者年份制。每行如 section &quot;方法&quot; [&quot;Methods&quot;]，顺序用 sections ordered。"/>
                                         <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="脚本与手工规则合计最多 500 条。停用可保留草稿，清空后保存可移除脚本。"/>
                                         <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Text="默认整词。大小写操作忽略输入的大小写，其他操作默认区分。标有 fix 并在此授权的规则才能用于修复。"/>

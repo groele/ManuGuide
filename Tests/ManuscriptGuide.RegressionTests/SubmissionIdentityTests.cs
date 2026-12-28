@@ -81,6 +81,8 @@ namespace ManuscriptGuide.RegressionTests
                 }
                 Compare(source.Replace("200", "1"), "structure.summary");
                 Compare(source.Replace("4500", "1"), "length.body");
+                Compare(source + "\nscope exclude_methods", "length.body");
+                Compare(source + "\nscope include_captions", "length.body");
                 Compare(source.Replace("Introduction", "Background"), "structure.sections", "length.body");
                 Compare(source.Replace("sections ordered\n", ""), "structure.sections");
                 Compare(source.Replace("checks configured", "require funding"), "structure.summary");

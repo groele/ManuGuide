@@ -151,6 +151,15 @@ namespace Manuscript_guide.Services
         internal static PluginSettings ReadImport(string path, PluginSettings previous) =>
             ParseSettings(SettingsStore.ReadText(path, SettingsStore.Limit, "配置文件"), previous, true, true);
 
+        // Full settings import replaces the journal collection when supplied. Warn about
+        // existing notes that would be changed or lost, without silently merging by name.
+        internal static int ChangedJournalSources(PluginSettings previous, PluginSettings imported)
+        {
+            var next = imported.JournalStandards.ToDictionary(j => j.Id, StringComparer.OrdinalIgnoreCase);
+            return previous.JournalStandards.Count(j => j.HasProvenance &&
+                (!next.TryGetValue(j.Id, out var other) || !j.SameProvenance(other)));
+        }
+
         internal static Dictionary<string, object> ToStorage(PluginSettings settings)
         {
             var values = Fields.Values.ToDictionary(p => p.Name, p => p.GetValue(settings));
@@ -557,10 +566,27 @@ namespace Manuscript_guide.Services
             }
         }
 
+        internal static void CheckExportPath(string fullPath)
+        {
+            // Use the active store, including isolated profiles, and protect the real
+            // profile even during an isolated run. Same file names elsewhere are valid.
+            string path = fullPath.TrimEnd(' ', '.');
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) path = path.Substring(4);
+            foreach (string store in new[] { SettingsFile, DefaultFile })
+            {
+                if (!string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(store),
+                    StringComparison.OrdinalIgnoreCase)) continue;
+                string name = Path.GetFileName(path);
+                if (string.Equals(path, store, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(path, store + ".lock", StringComparison.OrdinalIgnoreCase) ||
+                    (name.StartsWith("settings-recovery-", StringComparison.OrdinalIgnoreCase) &&
+                     name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("请另选导出文件，不能覆盖当前设置或恢复副本。");
+            }
+        }
+
         internal static void WriteSettings(string path, PluginSettings settings)
         {
-            if (string.Equals(Path.GetFullPath(path), SettingsFile, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("请导出到独立文件，避免覆盖正在使用的设置。");
             var copy = Clone(settings);
             Normalize(copy);
             SettingsStore.WriteExport(path, SettingsStore.Encode(copy));
