@@ -1,5 +1,33 @@
 # Changelog
 
+## v3.7.0 - 2026-12-29
+
+### Added
+
+- Configure required, optional and excluded attachment roles in a portable profile. Compare role counts, duplicate contents and possible misclassification before submitting a revision.
+- Use explicit study applicability to check ethics, consent, registration and data statements. Unknown conditions require manual review.
+- Compare profile revisions on the same sample, including changes in scope and unavailable evidence. Share a redacted review summary.
+- Check a saved manuscript and its attachments together with the submit command and CheckSubmission API.
+
+### Compatibility
+
+- Existing profiles remain readable. The article, study and file directives require 3.7 or later. Review study choices before sharing or reusing a profile.
+
+### Included from the 3.6 candidate
+
+- Preview a journal before importing or restoring it. Check portable format, capability requirements, inactive script diagnostics, duplicate matches and conflicting replacements or font styles.
+- Compare two saved standards on the same visible sample. Invalidate stale results on changes and keep repair permissions off. Mark unavailable evidence separately.
+- Add the local profile command and CheckProfile API for bounded TXT and DOCX trials with redacted reports. Refuse existing output paths.
+- Distinguish figure references from nearby experimental values and use a bounded cursor to parse tight panel lists.
+
+### Included from the 3.5 candidate
+
+- Report document structure from the active Word story or saved DOCX file. Missing observations stay unknown. TXT input provides text only.
+- Read supported inline revisions as final text and flag them for review. Skip checks that depend on a complete story when an alternate branch cannot be resolved.
+- Resolve parent figure numbers in panel groups, repeated labels and full-width lists. Flag unsupported numbering schemes and suppress unreliable missing-item inferences.
+- Change package roles without losing the previous manuscript. Invalidate stale findings on changes. Keep stable row numbers across filters, local hints and exported HTML.
+- Add keyboard navigation, print styles and dark-mode support to the offline package report.
+
 ## v3.4.0 - 2026-12-28
 
 ### Added

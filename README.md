@@ -17,11 +17,32 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.4.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.4.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.7.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.7.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-## 3.4.0 · 期刊规范和跨文件核对
+## 3.7.0 · 投稿准备与团队复核
 
-[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuscriptGuide_Setup_v3.4.0.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Offline-v3.4.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Templates-v3.4.0.zip) · [期刊与缩写自测](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Journal-Examples-v3.4.0.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.4.0/SHA256SUMS.txt)
+- 为修回稿设置图注、补充材料和回复信的必需份数，识别缺件、重复和角色冲突。离线工具可用 submit 一次核对主文与附件。
+- 根据作者选择核对人体伦理、参与同意、动物伦理、数据可用性、发表同意和注册线索。未确认的条件单独列出。软件不验证声明的真实性。
+- 在导入或恢复规范之前，用同一段样稿比较新旧规则。复核页区分新增、持续、不再触发、范围变化和证据不足。继续支持 v1 至 v3 的期刊 JSON。
+- 本次发行同时包含 3.5、3.6 的全部本地候选改进。请备份设置并退出 Word 后升级。安装器使用自签名证书。
+
+### 试用期刊规范
+
+- 收到期刊 JSON 后，在导入预览查看格式版本、兼容范围、停用脚本、重复规则与目标冲突。恢复历史版本也能先试跑。
+- 打开「样稿试跑」，粘贴可见正文并按 Ctrl+Enter。对照当前方案和副本的统计，按段号和脚本行号复核。更改文字后需重新运行。导入只创建未启用的副本。
+- 批量核验可用 [离线 profile 命令](Core/README.md)。核对图表时，区分分图编号与相邻实验量值，例如 Fig. 1, 5 to 10 mT。
+
+### 投稿文件核验
+
+- 选错文件角色时直接在列表更正。按 Ctrl+1 将选中文件设为主稿，已有主稿会与它交换角色。Ctrl+F 筛选结果，Ctrl+H 展开仅在本机使用的提示。
+- 同一行混用分图、全角标点和重复图号时，按父图核对。例如 Figs. 1(a–c), 2(b) and 3d 对应图 1、2、3。无法确认的范围明确提示复核。
+- Word 显示主文档段落和表格数。已保存的 DOCX 可查看表内段落、题注样式、直接语种标记与修订痕迹，纯文本不推测结构。导出清单按未核验、待确认和说明排序，匹配筛选前的条目编号。
+
+[Word 工作流](Manuscript%20guide/README.md) · [离线命令及结果说明](Core/README.md)。
+
+## 下载与核对示例
+
+[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.7.0/ManuscriptGuide_Setup_v3.7.0.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.7.0/ManuGuide-Offline-v3.7.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.7.0/ManuGuide-Templates-v3.7.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.7.0/ManuGuide-Submission-Examples-v3.7.0.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.7.0/SHA256SUMS.txt)
 
 可以按期刊要求排除方法章节、计入独立图表注，可保存规范来源、版本与维护日期，并在主稿、图注及补充材料之间核对缩写释义差异。见 [Word 操作说明与统计范围](Manuscript%20guide/README.md) 和 [离线工具兼容约定](Core/README.md)。使用新脚本或 v3 期刊文件前请先备份配置。
 
@@ -51,13 +72,13 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 默认离线。可手动选择自己有权限的私有 HTTPS Git 仓库，或 OneDrive 等网盘的本地目录。先预览双方历史，再确认上传或接收。**完整历史包含原文、修订和批注，请勿将稿件同步到这个公开源码仓库。**
 
-[版本说明与安装](RELEASE_NOTES_v3.4.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.4.0/SHA256SUMS.txt)
+[版本说明与安装](RELEASE_NOTES_v3.7.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.7.0/SHA256SUMS.txt)
 
 ## 投稿核验改进
 
 新增“交稿残留”分组，检查交叉引用错误、草稿标记与未填模板。正文统计给出起止分段。多文件核对可以使用当前期刊或临时选择的 JSON，核对手稿、图注、补充材料和回复信的术语、大小写和表述。导出时隐藏规则写法。
 
-[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.3.2.md)
+[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.4.0.md)
 
 ## 本机稿件核验
 
@@ -68,7 +89,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuscriptGuide_Setup_v3.4.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.4.0/ManuGuide-Offline-v3.4.0.zip) · [升级与验证](RELEASE_NOTES_v3.4.0.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.7.0/ManuscriptGuide_Setup_v3.7.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.7.0/ManuGuide-Offline-v3.7.0.zip) · [升级与验证](RELEASE_NOTES_v3.7.0.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 
