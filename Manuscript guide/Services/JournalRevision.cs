@@ -11,8 +11,10 @@ namespace Manuscript_guide.Services
     internal sealed class JournalRevision
     {
         internal JournalStandard Candidate { get; }
+        internal JournalPreflight Preflight { get; }
         internal string Summary { get; }
         internal string Details { get; }
+        internal string Review { get; }
         internal int Added { get; private set; }
         internal int Changed { get; private set; }
         internal int Removed { get; private set; }
@@ -48,7 +50,9 @@ namespace Manuscript_guide.Services
                 lines.Add("");
             }
             CompareRules(prior, next);
-            CompareNamed("版式", FormatRows(before), FormatRows(Candidate));
+            var oldFormats = FormatRows(before);
+            var newFormats = FormatRows(Candidate);
+            CompareNamed("版式", oldFormats, newFormats);
             CompareNamed("投稿要求", PolicyRows(before), PolicyRows(Candidate));
             if (before.ScriptEnabled != Candidate.ScriptEnabled || before.RuleScript != Candidate.RuleScript ||
                 before.ScriptAllowFix != Candidate.ScriptAllowFix)
@@ -57,10 +61,68 @@ namespace Manuscript_guide.Services
                 if (before.RuleScript != Candidate.RuleScript) lines.Add("脚本源文有变化，可在脚本页逐行核对。");
             }
             if (Added + Changed + Removed + Conflicts == 0) lines.Add("规则、版式、脚本与投稿要求均无差异。");
-            Details = string.Join(Environment.NewLine, lines);
+            Preflight = JournalPreflight.Inspect(Candidate);
+            bool sameVersion = current != null && Candidate.GuidelineSource.Length > 0 &&
+                Candidate.GuidelineRevision.Length > 0 && current.GuidelineSource == Candidate.GuidelineSource &&
+                current.GuidelineRevision == Candidate.GuidelineRevision;
+            bool changedContent = sameVersion && (!SameChecks(prior, next) ||
+                !SameFormats(oldFormats, newFormats) || before.ScriptEnabled != Candidate.ScriptEnabled ||
+                before.RuleScript != Candidate.RuleScript);
+            const string mismatch = "来源和版本相同，但规则、脚本或版式不同。请向维护者核实后再选用。";
+            Details = (changedContent ? mismatch + Environment.NewLine + Environment.NewLine : "") +
+                Preflight.Details + Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, lines);
+            Review = ReviewText(current, changedContent ? mismatch : "");
             Summary = $"手工 {Candidate.Rules.Count} 条 · 脚本生成 {next.Count - Candidate.Rules.Count} 条 · " +
                 $"版式 {Candidate.Formats.Count} 套 · 投稿要求 {policy.Count} 项\n" +
                 $"新增 {Added} · 修改 {Changed} · 仅原方案有 {Removed} · 可能冲突 {Conflicts} 条";
+        }
+
+        // Compare author-controlled content only. Imported IDs and repair grants change
+        // during isolation and must not trigger a same-version warning by themselves.
+        private static bool SameChecks(List<JournalRule> before, List<JournalRule> after) =>
+            before.Count == after.Count && before.Zip(after, (a, b) =>
+                a.Source == b.Source && a.Replacement == b.Replacement && a.Category == b.Category &&
+                a.Note == b.Note && a.WholeWord == b.WholeWord && a.MatchCase == b.MatchCase &&
+                a.Italic == b.Italic && a.Enabled == b.Enabled).All(same => same);
+
+        private static bool SameFormats(Dictionary<string, string> before, Dictionary<string, string> after) =>
+            before.Count == after.Count && before.All(pair =>
+                after.TryGetValue(pair.Key, out var other) && other == pair.Value);
+
+        // Designed for sharing. Never append the local difference text, custom names,
+        // URLs, script source or an arbitrary version string to this summary.
+        private string ReviewText(JournalStandard current, string mismatch)
+        {
+            string State(string old, string incoming)
+            {
+                if (incoming.Length == 0) return "未填写";
+                if (string.IsNullOrEmpty(old)) return "已记录";
+                return old == incoming ? "与当前相同" : "与当前不同";
+            }
+            string Date(string value) => DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var recorded) ? recorded.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "未填写";
+            var rows = new List<string>
+            {
+                "团队复核 · " + (current == null ? "未指定对照方案" : "已与保存的方案对照"),
+                "来源" + State(current?.GuidelineSource, Candidate.GuidelineSource) +
+                    "　版本" + State(current?.GuidelineRevision, Candidate.GuidelineRevision),
+                "维护日期　" + (current == null ? "" : Date(current.ReviewedOn) + " → ") + Date(Candidate.ReviewedOn)
+            };
+            if (mismatch.Length > 0) rows.Add(mismatch);
+            if (Candidate.ReviewedOn.Length > 0 && current != null &&
+                string.CompareOrdinal(Candidate.ReviewedOn, current.ReviewedOn) < 0)
+                rows.Add("副本维护日期早于当前方案，请核对版本。");
+            if (Candidate.GuidelineSource.Length == 0 || Candidate.GuidelineRevision.Length == 0 ||
+                Candidate.ReviewedOn.Length == 0)
+                rows.Add("共享前请在期刊资料补全来源、版本和维护日期。");
+            rows.Add("资料由维护者填写，未联网核实。来源和版本原文请在本机差异页查看。");
+            rows.Add("");
+            rows.Add(Preflight.Summary);
+            rows.Add($"启用规则 {Preflight.ActiveRules} 条 · 投稿要求 {Preflight.Requirements} 项 · 版式 {Candidate.Formats.Count} 套");
+            if (current != null) rows.Add($"新增 {Added} · 修改 {Changed} · 仅当前方案有 {Removed}");
+            rows.Add($"重复建议 {Preflight.DuplicateCount} 条 · 潜在冲突 {Conflicts} 条");
+            rows.Add("导入或恢复只添加未启用的副本，修复权限需要另行授权。");
+            return string.Join(Environment.NewLine, rows);
         }
 
         private void CompareProvenance(JournalStandard before, JournalStandard next)

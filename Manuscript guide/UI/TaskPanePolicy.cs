@@ -16,6 +16,7 @@ namespace Manuscript_guide.UI
     {
         private readonly Dictionary<string, TextBox> limits = new Dictionary<string, TextBox>();
         private readonly Dictionary<string, CheckBox> required = new Dictionary<string, CheckBox>();
+        internal readonly SubmissionPlanEditor Plan;
         private readonly CheckBox excludeMethods, includeCaptions;
         private readonly string original;
         private readonly SubmissionPolicy policy;
@@ -49,6 +50,8 @@ namespace Manuscript_guide.UI
                 limits.Add(key, field);
                 Children.Add(panel);
             }
+            Plan = new SubmissionPlanEditor(policy);
+            Children.Add(Plan);
             Label("摘要与关键词", true);
             Label("留空表示不设限。摘要长度按可识别文字估算。");
             Limit("abstract_words", "英文摘要最多（词）", policy.AbstractWords);
@@ -111,11 +114,12 @@ namespace Manuscript_guide.UI
             if (includeCaptions.IsChecked == true) next.Add("scope", "include_captions", null, 0);
             foreach (var pair in required)
                 if (pair.Value.IsChecked == true) next.Add("require", pair.Key, null, 0);
+            Plan.ApplyTo(next);
             return policy.Rewrite(original, next);
         }
 
         internal string ShowEditor(DependencyObject owner) =>
-            JournalEditorWindow.Show(owner, "期刊投稿要求", 410, 690, this, limits["abstract_words"], warning, EditedSource);
+            JournalEditorWindow.Show(owner, "期刊投稿要求", 440, 710, this, Plan.Study, warning, EditedSource);
     }
 
     internal static class JournalEditorWindow

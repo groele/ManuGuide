@@ -54,7 +54,7 @@ namespace Manuscript_guide.Services
     internal static class SubmissionProviders
     {
         internal static readonly SubmissionProvider Host = new SubmissionProvider(
-            "word.file", 2, "Word 文件", SubmissionSource.Word, SubmissionDisclosure.Summary, null, (p, b) => true, null);
+            "word.file", 3, "Word 文件", SubmissionSource.Word, SubmissionDisclosure.Summary, null, (p, b) => true, null);
 
         internal static readonly IReadOnlyList<SubmissionProvider> Catalog = Validate(new[] {
             Host,
@@ -64,9 +64,12 @@ namespace Manuscript_guide.Services
             new SubmissionProvider("structure.sections", 2, "稿件章节", SubmissionSource.VisibleText,
                 SubmissionDisclosure.SectionLabels, "未设置必需章节", (p, b) => p.Sections.Count > 0,
                 SubmissionSections.Inspect, p => p.SectionInputs),
-            new SubmissionProvider("structure.summary", 1, "摘要与声明", SubmissionSource.VisibleText,
+            new SubmissionProvider("structure.summary", 2, "摘要与声明", SubmissionSource.VisibleText,
                 SubmissionDisclosure.Summary, null, (p, b) => true,
-                (text, p, token) => SubmissionStructure.Inspect(text, p), p => p.SummaryInputs),
+                InspectSummary, p => p.SummaryInputs + ":" + (p.StudyFactors.TryGetValue("data", out var data) ? data : "")),
+            new SubmissionProvider("declarations.conditional", 1, "条件声明", SubmissionSource.VisibleText,
+                SubmissionDisclosure.Summary, null, (p, b) => p.HasStudy,
+                ConditionalDeclarations.Inspect, p => p.StudyInputs + (p.RequireData ? ":1" : ":0")),
             new SubmissionProvider("length.body", 3, "正文篇幅", SubmissionSource.VisibleText,
                 SubmissionDisclosure.Summary, "未设置正文上限", (p, b) => p.MeasureBody,
                 SubmissionLength.Inspect, p => p.LengthInputs),
@@ -87,6 +90,17 @@ namespace Manuscript_guide.Services
                         "本方案指定人工核对。请确认正文引用、文末条目和标识符，当前未执行自动比对。", ruleId: "citations.manual.review")
                 })
         });
+
+        private static List<SubmissionCheck> InspectSummary(string text, SubmissionPolicy policy, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var rows = SubmissionStructure.Inspect(text, policy);
+            // The stricter data check owns an affirmative study factor. Explicitly
+            // required data still needs a check if applicability is disputed.
+            if (policy.StudyFactors.TryGetValue("data", out var value) && (!policy.RequireData || value == "yes"))
+                rows.RemoveAll(row => row.RuleId == "statement.data");
+            return rows;
+        }
 
         internal static IReadOnlyList<SubmissionProvider> Validate(IEnumerable<SubmissionProvider> entries)
         {

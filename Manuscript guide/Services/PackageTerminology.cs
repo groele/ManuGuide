@@ -270,6 +270,7 @@ namespace Manuscript_guide.Services
         private sealed class Entry
         {
             internal string Label, LocalHint;
+            internal int PlanIndex;
         }
 
         // The matcher trims and folds terms. Restore padding, verify the complete
@@ -389,6 +390,7 @@ namespace Manuscript_guide.Services
                 int index = rules.Count;
                 rules.Add(new Entry
                 {
+                    PlanIndex = i,
                     Label = rule.ScriptLine == 0 ? $"手工 #{i + 1}" : $"脚本第 {lastLine} 行 · 第 {item} 项",
                     LocalHint = rule.Replacement.Length == 0 ? $"核对「{rule.Source}」" :
                         $"「{rule.Source}」→「{rule.Replacement}」"
@@ -441,7 +443,13 @@ namespace Manuscript_guide.Services
             else skipped.Add(name);
         }
 
-        internal void AppendTo(List<PackageFinding> rows, CancellationToken token)
+        internal void AppendTo(List<PackageFinding> rows, CancellationToken token) =>
+            AppendWithReviewIndexes(rows, token, null);
+
+        // Trial comparison needs the effective rule, never an ID regenerated on import,
+        // the localized title, or the private hint. Keep both paths on the same scan.
+        internal void AppendWithReviewIndexes(List<PackageFinding> rows, CancellationToken token,
+            Action<int> onReview)
         {
             token.ThrowIfCancellationRequested();
             if (rules.Count == 0)
@@ -470,6 +478,7 @@ namespace Manuscript_guide.Services
                 string detail = string.Join("。", flagged) + "。";
                 if (preferred.Count > 0) detail += "推荐写法见 " + string.Join("、", preferred) + "。";
                 rows.Add(new PackageFinding("Review", "期刊用词 · " + rules[i].Label, detail, rules[i].LocalHint));
+                onReview?.Invoke(rules[i].PlanIndex);
             }
         }
     }

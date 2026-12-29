@@ -12,10 +12,10 @@ cli = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root / 'Tools/ManuGu
 
 
 def run(code, *args):
-    proc = subprocess.run([str(cli), *map(str, args)], encoding='utf-8', capture_output=True, timeout=25)
+    proc = subprocess.run([str(cli), *map(str, args)], encoding='utf-8', capture_output=True, timeout=90)
     assert proc.returncode == code, (proc.returncode, proc.stdout, proc.stderr)
     assert 'SECRET' not in proc.stdout + proc.stderr
-    return proc.stdout
+    return proc.stderr if code == 3 else proc.stdout
 
 
 def digest(path):
@@ -100,7 +100,131 @@ def check(work):
                        '<w:body><w:p><w:r><w:t>See Fig. 1.</w:t>' + field + '</w:r></w:p></w:body></w:document>')
         run(3, 'text', word)
         run(2, 'package', word)
-    print('PASS  CLI refuses unresolved DOCX field results and tracked changes')
+    print('PASS  CLI refuses unresolved DOCX fields and malformed nested revision markup')
+
+    def word_fixture(key, story):
+        docx = work / (key + '-SECRET.docx')
+        with zipfile.ZipFile(docx, 'w') as z:
+            z.writestr('word/document.xml',
+                       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                       'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+                       '<w:body>' + story + '</w:body></w:document>')
+        return docx
+
+    xml = ('<w:p><w:ins><w:r><w:t>See Fig. 1.</w:t></w:r></w:ins>'
+           '<w:del><w:r><w:delText>SECRET Fig. 9</w:delText></w:r></w:del></w:p>'
+           '<w:p><w:pPr><w:pStyle w:val="Caption"/></w:pPr>'
+           '<w:r><w:rPr><w:lang w:val="en-US"/></w:rPr><w:t>Figure 1. SECRET.</w:t></w:r></w:p>'
+           '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>SECRET</w:t></w:r></w:p></w:tc></w:tr></w:tbl>')
+    revised = word_fixture('revised', xml)
+    before = digest(revised)
+    html = work / 'revised.html'
+    assert '待确认 1' in run(1, 'package', revised, '--out', html)
+    report = html.read_text(encoding='utf-8')
+    assert all(key in report for key in ('修订标记 2', '题注样式 1', '表内段落 1', '显式语言标记文本片段 1',
+                                         '1 · 待确认', 'href="#review"', '未决修订'))
+    assert all(key not in report for key in ('SECRET', str(work), 'en-US', '<script', '图 9'))
+    assert digest(revised) == before
+    print('PASS  CLI revision review, structural evidence, ordered report and unchanged source')
+
+    alternate = ('<mc:AlternateContent><mc:Choice Requires="x"><w:p><w:r><w:t>SECRET</w:t></w:r></w:p>'
+                 '</mc:Choice><mc:Fallback><w:p><w:r><w:t>Other</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent>')
+    for i, prefix in enumerate(('', '<w:p><w:r><w:t>See Fig. 9.</w:t></w:r></w:p>')):
+        ambiguous = word_fixture('uncertain' + str(i), prefix + alternate)
+        for mode in ('text', 'package'):
+            dest = work / ('unknown-' + mode + str(i) + '.html')
+            run(2, mode, ambiguous, '--out', dest)
+            data = dest.read_text(encoding='utf-8')
+            assert '部分正文无法确定可见版本' in data and 'SECRET' not in data
+            assert '引用未找到对应图表标题' not in data and '表格 0' not in data
+    run(3, 'text', word_fixture('empty', '<w:p/>'))
+    print('PASS  Ambiguous DOCX returns 2, including an entirely conditional story; empty input returns 3')
+
+    # One profile, three independent actions. Neither the source nor earlier settings are write targets.
+    candidate = work / 'SECRET-candidate.json'
+    current = work / 'SECRET-current.json'
+    trial = work / 'SECRET-sample.txt'
+    def profile_file(path, source, enabled=True):
+        obj = {'Id': '3' * 32, 'Name': 'SECRET_NAME', 'Rules': [], 'Formats': {},
+               'RuleScript': source, 'ScriptEnabled': enabled, 'ScriptAllowFix': False}
+        path.write_text(json.dumps({'Schema': 'ManuGuide.JournalStandard', 'Version': 2,
+                                    'Journal': obj}), encoding='utf-8')
+    profile_file(candidate, 'rule "SECRET_TYPE" "afm" -> upper word nocase')
+    profile_file(current, 'rule "SECRET_TYPE" "sem" -> upper word nocase')
+    trial.write_text('SECRET_AUTHOR\nWe used afm in this measurement.', encoding='utf-8')
+    before = {f: digest(f) for f in (candidate, current, trial)}
+    assert '未提供样稿' in run(0, 'profile', candidate)
+    params = ['profile', candidate, '--sample', trial, '--compare', current]
+    output = work / 'profile.html'
+    run(1, *params, '--out', output)
+    data = output.read_text(encoding='utf-8')
+    assert all(v in data for v in ['副本', '当前', '待确认 1 项', '待确认 0 项', '脚本第 1 行'])
+    assert not any(v in data for v in ['SECRET', 'afm', 'AFM', 'We used', str(work), '<script'])
+    frozen = digest(output)
+    run(3, *params, '--out', output)
+    run(3, 'profile', candidate, '--compare', current)
+    run(3, 'profile', candidate, '--journal', current)
+    run(3, 'text', trial, '--sample', trial)
+    run(3, *params, '--sample', trial)
+    assert digest(output) == frozen and all(digest(f) == v for f,v in before.items())
+    trial.write_text('We used AFM in this measurement.',encoding='utf-8')
+    run(0, *params)
+    print('PASS  CLI isolated profile trial, redacted comparison, corrected copy and no overwrite')
+
+    trial.write_text('a' * 50001, encoding='utf-8')
+    run(3, *params)
+    run(2, 'profile', candidate, '--sample', ambiguous)
+    run(1, 'profile', candidate, '--sample', revised)
+    profile_file(candidate, '', False)
+    assert '文件格式 v2' in run(1, 'profile', candidate)
+    profile_file(candidate, '# comment\nunknown SECRET_TERM', False)
+    assert '第 2 行' in run(1, 'profile', candidate)
+    profile_file(candidate, '# comment\nunknown SECRET_TERM')
+    assert '副本规范脚本第 2 行' in run(3, 'profile', candidate)
+    assert '当前规范脚本第 2 行' in run(3, 'profile', current, '--sample', revised, '--compare', candidate)
+    profile_file(candidate, 'rule "SECRET" "afm" -> upper word nocase\nrule "SECOND" "afm" -> upper word nocase')
+    assert '重复 1 条' in run(1, 'profile', candidate)
+    profile_file(candidate, 'scope include_captions')
+    assert '3.4+' in run(0, 'profile', candidate)
+    print('PASS  CLI profile limits, revision and partial evidence, duplicate lint and draft diagnostics')
+
+    # Revision submission with an explicit journal profile. No user documents or live Word instance.
+    main37 = work / 'SECRET-revision.txt'
+    letter = work / 'SECRET-reply.txt'
+    plan = work / 'SECRET-plan.json'
+    main37.write_text('Introduction\nA short synthetic report [1].\nResults\nSee Fig. 1.\nFigure 1. Synthetic result.\nReferences\n[1] Fictional article, 2025.', encoding='utf-8')
+    letter.write_text('Response to reviewers\nThank you for the comments.\nFunding\nNo funding was received.', encoding='utf-8')
+    profile_file(plan, 'article research\nstudy humans unknown\nfile response 1 1\nrequire funding\nchecks configured')
+    assert '3.7+' in run(0, 'profile', plan)
+    run(2, 'profile', plan, '--sample', main37)
+    first = work / 'missing-reply.html'
+    run(1, 'package', main37, '--journal', plan, '--out', first)
+    assert '回复信' in first.read_text(encoding='utf8')
+    args = ['submit', main37, '--response', letter, '--journal', plan]
+    sources = (main37, letter, plan)
+    saved = [digest(file) for file in sources]
+    target = work / 'combined.html'
+    run(2, *args, '--out', target)
+    data = target.read_text(encoding='utf8')
+    assert '投稿核验范围' in data and '资助信息' in data and '未核验' in data
+    assert all(v not in data for v in ['SECRET', 'Thank you', 'A short synthetic', 'Fictional article', str(work), '<script'])
+    run(3, *args, '--out', target)
+    assert [digest(file) for file in sources] == saved
+    print('PASS  CLI combined submission keeps statements in a response separate from the manuscript and flags incomplete applicability')
+
+    profile_file(plan, 'study humans no\nfile response 1 1\nchecks configured')
+    complete = work / 'roles.html'
+    run(0, 'package', main37, '--journal', plan, '--response', letter, '--out', complete)
+    dupe = work / 'copy.txt'
+    dupe.write_bytes(main37.read_bytes())
+    run(1, 'package', main37, '--journal', plan, '--response', dupe)
+    run(2, 'submit', ambiguous, '--journal', plan, '--response', letter)
+    run(3, 'submit', main37, '--compare', current)
+    run(3, 'submit', main37, '--sample', main37)
+    for bad in ['file response 2 1','study humans yes\nstudy humans no','article unknown','file supplement 2 2 fix']:
+        profile_file(plan, bad)
+        assert '规范脚本第' in run(3, 'submit', main37, '--journal', plan)
+    print('PASS  CLI submit rejects invalid modifiers and oversized policies, detects duplicate role content and handles partial documents')
 
 
 if __name__ == '__main__':

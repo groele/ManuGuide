@@ -49,7 +49,10 @@ namespace Manuscript_guide.Services
             ReadWithFontValidation(path, true);
 
         internal static JournalStandard ReadWithFontValidation(string path, bool checkFonts) =>
-            Parse(PortableInput.ReadText(path, Limit, "期刊规范文件"), checkFonts);
+            ReadWithFontValidation(path, checkFonts, out _);
+
+        internal static JournalStandard ReadWithFontValidation(string path, bool checkFonts, out int fileVersion) =>
+            Parse(PortableInput.ReadText(path, Limit, "期刊规范文件"), checkFonts, out fileVersion);
 
         private static InvalidDataException TooLarge() => new InvalidDataException("期刊规范文件不能超过 2 MiB。");
         private static InvalidDataException Invalid() => new InvalidDataException("期刊规范文件损坏，或包含缺失、重复、未知或格式错误的字段。");
@@ -61,12 +64,15 @@ namespace Manuscript_guide.Services
             return map;
         }
 
-        private static JournalStandard Parse(string json, bool checkFonts)
+        private static JournalStandard Parse(string json, bool checkFonts) => Parse(json, checkFonts, out _);
+
+        private static JournalStandard Parse(string json, bool checkFonts, out int fileVersion)
         {
             var root = Map(new StrictJsonReader(json, "期刊规范文件").Read(), "Schema", "Version", "Journal");
             if (!(root["Schema"] is string schema) || schema != Schema) throw Invalid();
             if (!(root["Version"] is int version) || (version < 1 || version > 3))
                 throw new InvalidDataException("不支持此期刊规范文件的版本。");
+            fileVersion = version;
             var definition = Map(root["Journal"]);
             if (version != PortableVersion(definition.ContainsKey("RuleScript"), definition.ContainsKey("Provenance")))
                 throw Invalid();

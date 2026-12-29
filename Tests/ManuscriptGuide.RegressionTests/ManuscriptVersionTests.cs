@@ -192,7 +192,16 @@ namespace ManuscriptGuide.RegressionTests
             {
                 var output = git.StandardOutput.ReadToEndAsync();
                 var error = git.StandardError.ReadToEndAsync();
-                if (!git.WaitForExit(15000)) { git.Kill(); throw new TimeoutException(); }
+                // A cold Windows runner may need extra time to start the local Git helpers.
+                // Bound the disposable transport separately from product and network timeouts.
+                const int fixtureTimeoutMs = 60000;
+                if (!git.WaitForExit(fixtureTimeoutMs))
+                {
+                    try { git.Kill(); } catch (InvalidOperationException) { }
+                    string operation = new[] { "init", "for-each-ref", "fetch", "push", "ls-remote" }
+                        .FirstOrDefault(verb => arguments.Split(' ').Contains(verb)) ?? "transport";
+                    throw new BackupCheckException("Isolated Git " + operation + " exceeded 60 s");
+                }
                 Task.WaitAll(output,error);
                 if (git.ExitCode != 0) throw new BackupCheckException("Isolated test Git exited " + git.ExitCode);
                 return output.Result.TrimEnd('\r','\n');

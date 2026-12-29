@@ -49,6 +49,13 @@
     <Compile Include="ReviewTests.cs" />
     <Compile Include="JournalScannerTests.cs" />
     <Compile Include="JournalFileTests.cs" />
+    <Compile Include="JournalPreflightTests.cs" />
+    <Compile Include="JournalTrialTests.cs" />
+    <Compile Include="PackageRequirementsTests.cs" />
+    <Compile Include="ConditionalDeclarationTests.cs" />
+    <Compile Include="JournalTrialDeltaTests.cs" />
+    <Compile Include="SubmissionPlanTests.cs" />
+    <Compile Include="JournalTrialDialogTests.cs" />
     <Compile Include="JournalScriptCompilerTests.cs" />
     <Compile Include="JournalScriptIntegrationTests.cs" />
     <Compile Include="JournalScriptStorageTests.cs" />
@@ -70,6 +77,10 @@
     <Compile Include="ManuscriptVersionHostTests.cs" />
     <Compile Include="ManuscriptVersionDiffTests.cs" />
     <Compile Include="PackageAuditTests.cs" />
+    <Compile Include="PackageReaderEvidenceTests.cs" />
+    <Compile Include="PackageDialogUsabilityTests.cs" />
+    <Compile Include="PackageReferenceCoverageTests.cs" />
+    <Compile Include="DocumentEvidenceTests.cs" />
     <Compile Include="PackageTerminologyTests.cs" />
     <Compile Include="SubmissionReadinessTests.cs" />
     <Compile Include="SubmissionIdentityTests.cs" />

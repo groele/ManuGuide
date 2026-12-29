@@ -133,6 +133,26 @@ namespace Manuscript_guide.Services
                     throw new InvalidDataException("脚本含无效分隔符，请使用普通换行。");
                 if (Peek() == '\0') return;
                 string directive = Identifier();
+                if (directive == "file" || directive == "study" || directive == "article")
+                {
+                    string key = Identifier();
+                    if (directive == "file")
+                    {
+                        string Integer()
+                        {
+                            Peek();
+                            int start = cursor;
+                            while (cursor < text.Length && text[cursor] >= '0' && text[cursor] <= '9') ++cursor;
+                            if (start == cursor) throw new InvalidDataException("请填写材料最少和最多份数。");
+                            return text.Substring(start, cursor - start);
+                        }
+                        policy.AddFile(key, Integer(), Integer(), number);
+                    }
+                    else if (directive == "study") policy.AddStudy(key, Identifier(), number);
+                    else policy.AddArticle(key, number);
+                    if (Peek() != '\0') throw new InvalidDataException("交稿材料或研究条件后存在多余内容。");
+                    return;
+                }
                 if (directive == "section")
                 {
                     string name = Quoted();
@@ -179,7 +199,7 @@ namespace Manuscript_guide.Services
                     lists.Add(name, values);
                     return;
                 }
-                if (directive != "rule") throw new InvalidDataException("支持 set、rule、limit、require、scope、section、sections、citations 和 checks。");
+                if (directive != "rule") throw new InvalidDataException("支持 set、rule、limit、require、scope、section、sections、citations、file、article、study 和 checks。");
                 string category = Quoted();
                 List<string> terms;
                 if (Take('$'))

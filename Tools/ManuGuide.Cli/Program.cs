@@ -7,21 +7,27 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Cli")]
-[assembly: AssemblyVersion("3.4.0.0")]
-[assembly: AssemblyFileVersion("3.4.0.0")]
+[assembly: AssemblyVersion("3.7.0.0")]
+[assembly: AssemblyFileVersion("3.7.0.0")]
 
 namespace ManuGuide
 {
     internal static class Program
     {
         private const string Help =
-@"ManuGuide 3.4 · 本地只读核验
+@"ManuGuide 3.7 · 本地只读核验
+  ManuGuide.Cli profile PROFILE.json [--sample FILE [--compare CURRENT.json]] [--out REPORT.html]
   ManuGuide.Cli text MAIN [--journal PROFILE.json] [--out REPORT.html]
+  ManuGuide.Cli submit MAIN [--captions FILE] [--supplement FILE] [--response FILE] [--journal PROFILE.json] [--out REPORT.html]
   ManuGuide.Cli package MAIN [--captions FILE] [--supplement FILE] [--response FILE] [--journal PROFILE.json] [--out REPORT.html]
 
+profile 预检查重、冲突与兼容性，可选最多 50,000 个 UTF-16 单元的纯文字试跑。--compare 需要样稿，指定当前方案。
 输入本机 DOCX 或 UTF-8 TXT，附件参数可多次指定。text 默认双盲，使用期刊方案的投稿要求。
-package 核对图表编号、标题、跨文件缩写释义和交稿残留。指定期刊可附加跨文件术语与大小写核对。只读已保存内容，不启动 Word，不检查实时批注、属性或版式。
+submit 使用同一份主稿快照，一并核对主稿投稿要求和交稿文件。手动核对项或适用性待确认时返回 2。
+package 核对图表编号、标题、跨文件缩写释义和交稿残留。指定期刊可附加跨文件术语与大小写核对。期刊脚本可指定材料份数、文章类型和研究条件。只读已保存内容，不启动 Word，不检查实时批注、属性或版式。
+DOCX 显示主文档结构，未决修订按最终文字读取并提示复核。正文范围不确定时返回 2。
 默认仅输出摘要。--out 只新建本机 HTML 文件，不覆盖已有文件。Ctrl+C 可取消。
+profile 退出码按副本及样稿判定，当前方案仅作对照。
 退出码 0 表示所选文字检查无待办，1 表示有待确认，2 表示覆盖不完整，3 表示输入或执行失败，130 表示取消。";
 
         private static int Main(string[] args)
@@ -29,7 +35,7 @@ package 核对图表编号、标题、跨文件缩写释义和交稿残留。指
             Console.OutputEncoding = new UTF8Encoding(false);
             if (args.Length == 1 && (args[0] == "--help" || args[0] == "-h"))
             { Console.WriteLine(Help); return 0; }
-            if (args.Length < 2 || args.Length % 2 != 0 || (args[0] != "text" && args[0] != "package"))
+            if (args.Length < 2 || args.Length % 2 != 0 || (args[0] != "text" && args[0] != "package" && args[0] != "submit" && args[0] != "profile"))
             { Console.Error.WriteLine(Help); return 3; }
             using (var source = new CancellationTokenSource())
             {
@@ -37,6 +43,16 @@ package 核对图表编号、标题、跨文件缩写释义和交稿残留。指
                 Console.CancelKeyPress += stop;
                 try { return Run(args, source.Token); }
                 catch (OperationCanceledException) { Console.Error.WriteLine("已取消核验。"); return 130; }
+                catch (InvalidDataException error) when ((args[0] == "profile" || args[0] == "submit") && error.Data["ProfileRole"] is string)
+                {
+                    Console.Error.WriteLine(error.Message);
+                    return 3;
+                }
+                catch (ArgumentException error) when (args[0] == "profile" && error.ParamName == "samplePath")
+                {
+                    Console.Error.WriteLine("请提供最多 50,000 个 UTF-16 单元的短样稿。");
+                    return 3;
+                }
                 catch (Exception ex) when (!(ex is OutOfMemoryException))
                 {
                     Console.Error.WriteLine("核验未完成。请检查参数、本地文件、期刊方案及输出文件名。已有报告不能覆盖。");
@@ -48,7 +64,10 @@ package 核对图表编号、标题、跨文件缩写释义和交稿残留。指
 
         private static int Run(string[] args, CancellationToken token)
         {
-            bool package = args[0] == "package";
+            bool submission = args[0] == "submit";
+            bool package = submission || args[0] == "package";
+            bool profile = args[0] == "profile";
+            string sample = null, current = null;
             string journal = null, output = null;
             var inputs = new List<PackageInput> { new PackageInput(PackageRole.Main, args[1]) };
             for (int i = 2; i < args.Length; i += 2)
@@ -59,7 +78,9 @@ package 核对图表编号、标题、跨文件缩写释义和交稿残留。指
                 switch (args[i])
                 {
                     case "--out" when output == null: output = value; break;
-                    case "--journal" when journal == null: journal = value; break;
+                    case "--journal" when !profile && journal == null: journal = value; break;
+                    case "--sample" when profile && sample == null: sample = value; break;
+                    case "--compare" when profile && current == null: current = value; break;
                     case "--captions" when package: inputs.Add(new PackageInput(PackageRole.Captions, value)); break;
                     case "--supplement" when package: inputs.Add(new PackageInput(PackageRole.Supplement, value)); break;
                     case "--response" when package: inputs.Add(new PackageInput(PackageRole.Response, value)); break;
@@ -68,20 +89,32 @@ package 核对图表编号、标题、跨文件缩写释义和交稿残留。指
             }
             string html, summary;
             int status;
-            if (package)
+            if (profile)
+            {
+                var result = ManuscriptAudit.CheckProfile(args[1], sample, current, token);
+                html = result.Html;
+                summary = result.Summary + Environment.NewLine + result.Details;
+                status = result.UnknownCount > 0 ? 2 : result.WarningCount + result.ReviewCount > 0 ? 1 : 0;
+            }
+            else if (package)
             {
                 if (inputs.Count > PackageAudit.MaxFiles) throw new ArgumentException();
-                var result = ManuscriptAudit.CheckPackage(inputs, journal, token);
+                var result = submission ? ManuscriptAudit.CheckSubmission(inputs, journal, token) :
+                    ManuscriptAudit.CheckPackage(inputs, journal, token);
                 html = result.ToHtml();
-                summary = result.Summary;
+                summary = result.Summary + (result.EvidenceSummary.Length == 0 ? "" : Environment.NewLine + result.EvidenceSummary);
                 status = !result.Complete ? 2 : result.ReviewCount > 0 ? 1 : 0;
             }
             else
             {
                 var result = ManuscriptAudit.CheckFile(args[1], journal, true, token);
                 html = result.Html;
-                summary = $"离线文字核验  ·  需核对 {result.TextReviewCount}  ·  未核验 {result.TextUnknownCount}  ·  不含 Word 实时状态";
-                status = result.TextUnknownCount > 0 ? 2 : result.TextReviewCount > 0 ? 1 : 0;
+                int pending = result.TextReviewCount + (result.Evidence.Revisions > 0 ? 1 : 0);
+                summary = $"离线核验  ·  需核对 {pending}  ·  文字未核验 {result.TextUnknownCount}  ·  不含 Word 实时状态";
+                summary += Environment.NewLine + result.Evidence.Summary;
+                if (result.Evidence.Revisions > 0) summary += Environment.NewLine + "有未决修订，请确认投稿版本。";
+                status = result.Evidence.Partial || result.TextUnknownCount > 0 ? 2 :
+                    pending > 0 ? 1 : 0;
             }
             token.ThrowIfCancellationRequested();
             if (output != null) Save(output, html, token);

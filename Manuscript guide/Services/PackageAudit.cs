@@ -40,16 +40,27 @@ namespace Manuscript_guide.Services
     // recognized numeric labels. Never retain the inputs, paths or raw text.
     public sealed class PackageResult
     {
-        internal PackageResult(int files, int read, List<PackageFinding> findings)
+        internal PackageResult(int files, int read, List<PackageFinding> findings,
+            List<PackageEvidence> evidence = null)
         {
             FileCount = files;
             ReadCount = read;
             Findings = findings.AsReadOnly();
+            Evidence = (evidence ?? new List<PackageEvidence>()).AsReadOnly();
+            int docx = Evidence.Count(item => item.Evidence.Source == "DOCX" && !item.Evidence.Partial);
+            int text = Evidence.Count(item => item.Evidence.Source == "TXT");
+            EvidenceSummary = docx + text == 0 ? (Evidence.Count == 0 ? "" : "正文范围未确认") :
+                (docx > 0 ? $"DOCX 结构 {docx} 份" : "") +
+                (docx > 0 && text > 0 ? " · " : "") +
+                (text > 0 ? $"TXT 仅文字 {text} 份" : "") +
+                (files > read ? $" · 未完整读取 {files - read} 份" : "");
             ReviewCount = findings.Count(row => row.Level == "Review");
             UnknownCount = findings.Count(row => row.Level == "Unknown");
         }
 
         public IReadOnlyList<PackageFinding> Findings { get; }
+        public IReadOnlyList<PackageEvidence> Evidence { get; }
+        public string EvidenceSummary { get; }
         public int ReadCount { get; }
         public int FileCount { get; }
         public int ReviewCount { get; }
@@ -65,22 +76,55 @@ namespace Manuscript_guide.Services
             return output.ToString();
         }
 
+        // The pane, local hints and the private-data-free HTML use the same stable row numbers.
+        internal PackageFinding[] OrderedFindings => Findings.OrderBy(row =>
+            row.Level == "Unknown" ? 0 : row.Level == "Review" ? 1 : 2).ToArray();
+
         public string ToHtml()
         {
-            var output = new StringBuilder("<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\">" +
+            var output = new StringBuilder("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
                 "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';style-src 'unsafe-inline'\">" +
                 "<title>ManuGuide 交稿文件核对</title><style>" +
-                "body{max-width:50rem;margin:2rem auto;padding:0 1rem;font:15px/1.65 'Segoe UI','Microsoft YaHei UI',sans-serif;" +
-                "color:#20252e;overflow-wrap:anywhere}h1{font-size:1.5rem}h2{font-size:1rem;margin:0}p{margin:.25rem 0}" +
-                "article{border-top:1px solid #ccd5df;padding:.8rem 0;break-inside:avoid}span{color:#165da9;margin-right:.7rem}" +
-                ".Review span{color:#8c4600}.Unknown span{color:#933737}header{margin-bottom:1.2rem}</style>" +
-                "<body><header><h1>ManuGuide 交稿文件核对</h1><p>").Append(WebUtility.HtmlEncode(Summary)).Append("</p></header>");
-            foreach (var row in Findings)
-                output.Append("<article class=\"").Append(WebUtility.HtmlEncode(row.Level)).Append("\"><h2><span>")
-                    .Append(row.Label).Append("</span>").Append(WebUtility.HtmlEncode(row.Title)).Append("</h2><p>")
-                    .Append(WebUtility.HtmlEncode(row.Detail)).Append("</p></article>");
-            return output.Append("</body></html>").ToString();
+                ":root{color-scheme:light dark;--bg:#fff;--ink:#202124;--muted:#505968;--line:#dce1e6;" +
+                "--link:#155ea2;--review:#895000;--unknown:#ab352b}" +
+                "@media(prefers-color-scheme:dark){:root{--bg:#202124;--ink:#f3f3f3;--muted:#c4cbd4;--line:#474c52;" +
+                "--link:#89c9ff;--review:#ffc36a;--unknown:#ffa198}}" +
+                "body{max-width:48rem;margin:auto;padding:1.6rem clamp(1rem,5vw,3rem) 3rem;" +
+                "font:16px/1.65 'Segoe UI','Microsoft YaHei UI',sans-serif;background:var(--bg);color:var(--ink);overflow-wrap:anywhere}" +
+                "header{border-top:3px solid var(--link);padding-top:1rem}h1{font-size:1.65rem;margin:.15rem 0 .5rem}" +
+                "h2{font-size:1.18rem;margin:1.6rem 0 .3rem}h3{font-size:1rem;margin:0}p{margin:.15rem 0}" +
+                "small,article p{color:var(--muted)}small{font-size:.9rem}nav{display:flex;gap:.4rem 1.25rem;flex-wrap:wrap;margin:.9rem 0}" +
+                "a{color:var(--link);text-underline-offset:.25em}a:focus-visible{outline:2px solid;outline-offset:3px}" +
+                "article{border-top:1px solid var(--line);padding:.8rem 0;break-inside:avoid}" +
+                "span{color:var(--link);margin-right:.75rem;font-variant-numeric:tabular-nums}" +
+                ".Review span{color:var(--review)}.Unknown span{color:var(--unknown)}section{scroll-margin-top:1rem}" +
+                "@media print{:root{color-scheme:light;--bg:white;--ink:black;--muted:#222;--line:#ccc;--link:#123;--review:#543;--unknown:#521}" +
+                "nav{display:none}body{padding:0;font-size:11pt}h2,h3{break-after:avoid}}" +
+                "</style></head><body><header><small>ManuGuide</small><h1>交稿文件核对</h1><p>")
+                .Append(WebUtility.HtmlEncode(Summary)).Append("</p>");
+            if (EvidenceSummary.Length != 0)
+                output.Append("<small>").Append(WebUtility.HtmlEncode(EvidenceSummary)).Append("</small>");
+            var ordered = OrderedFindings;
+            var groups = ordered.GroupBy(row => row.Level).ToList();
+            string Heading(string level) => level == "Unknown" ? "未核验" : level == "Review" ? "待确认" : "范围与说明";
+            string Anchor(string level) => level == "Unknown" ? "unknown" : level == "Review" ? "review" : "scope";
+            output.Append("<nav aria-label=\"核对清单目录\">");
+            foreach (var group in groups)
+                output.Append("<a href=\"#").Append(Anchor(group.Key)).Append("\">").Append(Heading(group.Key))
+                    .Append(" (").Append(group.Count()).Append(")</a>");
+            output.Append("</nav></header><main>");
+            int number = 0;
+            foreach (var group in groups)
+            {
+                output.Append("<section id=\"").Append(Anchor(group.Key)).Append("\"><h2>").Append(Heading(group.Key)).Append("</h2>");
+                foreach (var row in group)
+                    output.Append("<article class=\"").Append(WebUtility.HtmlEncode(row.Level)).Append("\"><h3><span>")
+                        .Append(++number).Append(" · ").Append(row.Label).Append("</span>").Append(WebUtility.HtmlEncode(row.Title))
+                        .Append("</h3><p>").Append(WebUtility.HtmlEncode(row.Detail)).Append("</p></article>");
+                output.Append("</section>");
+            }
+            return output.Append("</main></body></html>").ToString();
         }
     }
 
@@ -89,10 +133,13 @@ namespace Manuscript_guide.Services
         public const int MaxFiles = 20;
         private const int MaxCharacters = 8000000;
         private static readonly string[] Names = { "主稿", "独立图注", "补充材料", "回复信" };
+        internal static string RoleName(PackageRole role) => Names[(int)role];
 
         private sealed class Source
         {
             internal string Name;
+            internal int Position;
+            internal PackageRole Role;
             internal PackageReader.Snapshot Snapshot;
             internal PackageReferences.Document Document;
             internal string Error;
@@ -106,25 +153,39 @@ namespace Manuscript_guide.Services
 
         // The caller supplies a snapshot of exceptions. Offline checks never read Word settings.
         public static PackageResult Run(IReadOnlyList<PackageInput> inputs, JournalStandard journal, string acronymExceptions,
-            CancellationToken token)
+            CancellationToken token) => RunSelected(inputs, journal, acronymExceptions, true, true, token);
+
+        internal static PackageResult RunSelected(IReadOnlyList<PackageInput> inputs, JournalStandard journal, string acronymExceptions,
+            bool inspectTerms, bool inspectFiles, CancellationToken token, bool inspectMain = false)
         {
             token.ThrowIfCancellationRequested();
             var rows = new List<PackageFinding>();
             int count = inputs?.Count ?? 0;
-            if (count == 0 || count > MaxFiles || inputs.Any(i => i == null || !Enum.IsDefined(typeof(PackageRole), i.Role)) ||
+            // Freeze role and order before the first potentially slow file read.
+            if (count > 0 && count <= MaxFiles) inputs = inputs.ToArray();
+            if (count == 0 || count > MaxFiles || inputs.Count != count || inputs.Any(i => i == null || !Enum.IsDefined(typeof(PackageRole), i.Role)) ||
                 inputs.Count(i => i.Role == PackageRole.Main) != 1)
             {
-                rows.Add(new PackageFinding("Unknown", "文件角色", "请指定一份主稿。独立图注、补充材料和回复信可选，总计最多 20 个文件。"));
+                rows.Add(new PackageFinding("Unknown", "文件角色", "请指定一份主稿。主稿与全部附件合计最多 20 个文件。"));
                 return new PackageResult(count, 0, rows);
             }
 
             PackageTerminology terminology = null;
-            if (journal != null)
+            PackageRequirements requirements = null;
+            JournalStandard frozen = null;
+            if (journal != null && (inspectTerms || inspectFiles || inspectMain))
             {
                 JournalStandards.Validate(journal, false);
-                var frozen = journal.Copy();
+                frozen = journal.Copy();
                 frozen.ClearRepairPermissions();
-                terminology = new PackageTerminology(frozen, token);
+                var policy = frozen.PolicyForSubmission();
+                if (inspectFiles && policy.FileRules.Count != 0)
+                    requirements = new PackageRequirements(policy, inputs);
+                // A submission plan does not imply a terminology policy. Preserve the
+                // legacy package-only diagnostic when users supplied an empty word list.
+                if (inspectTerms && ((!inspectMain && !policy.NeedsSubmission37) ||
+                    frozen.ForScan().Rules.Any(rule => rule.Enabled)))
+                    terminology = new PackageTerminology(frozen, token);
             }
             var sources = new List<Source>(count);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -132,7 +193,8 @@ namespace Manuscript_guide.Services
             foreach (var item in inputs)
             {
                 token.ThrowIfCancellationRequested();
-                var source = new Source { Name = Names[(int)item.Role] + " #" + (sources.Count + 1) };
+                var source = new Source { Name = Names[(int)item.Role] + " #" + (sources.Count + 1),
+                    Role = item.Role, Position = sources.Count + 1 };
                 sources.Add(source);
                 try
                 {
@@ -153,8 +215,9 @@ namespace Manuscript_guide.Services
                         source.Error = "包含该文件将超过本次 800 万字符上限，请分组核对。";
                         continue;
                     }
-                    source.Document = PackageReferences.Parse(snapshot.Text, item.Role, source.Name, token);
                     source.Snapshot = snapshot;
+                    if (!snapshot.Evidence.Partial)
+                        source.Document = PackageReferences.Parse(snapshot.Text, item.Role, source.Name, token);
                 }
                 catch (InvalidDataException error) { source.Error = error.Message; }
             }
@@ -162,6 +225,7 @@ namespace Manuscript_guide.Services
             var acronyms = inputs.Count(i => i.Role != PackageRole.Response) >= 2
                 ? new PackageAcronyms(acronymExceptions, token) : null;
             var documents = new List<PackageReferences.Document>();
+            var evidence = new List<PackageEvidence>(count);
             foreach (var source in sources)
             {
                 token.ThrowIfCancellationRequested();
@@ -172,30 +236,53 @@ namespace Manuscript_guide.Services
                     rows.Add(new PackageFinding("Unknown", source.Name, source.Error));
                     continue;
                 }
+                var observed = source.Snapshot.Evidence;
+                evidence.Add(new PackageEvidence(source.Position, source.Role, observed));
+                if (observed.Partial)
+                {
+                    rows.Add(new PackageFinding("Unknown", source.Name + " · 正文范围", observed.Summary));
+                    continue;
+                }
+                if (observed.Revisions > 0)
+                    rows.Add(new PackageFinding("Review", source.Name + " · 未决修订", DocumentEvidence.RevisionNotice));
                 var document = source.Document;
                 documents.Add(document);
                 var visible = source.Snapshot.Text;
+                requirements?.Inspect(source.Role, source.Name, visible, token);
                 terminology?.Inspect(visible, source.Name, token);
                 if (document.Role != PackageRole.Response) acronyms?.Inspect(visible, source.Name, token);
-                foreach (var check in SubmissionReadiness.Inspect(visible, token))
+                // Run the submission checks against this exact main-story snapshot. The
+                // final freshness pass below also covers the time spent on those checks.
+                if (inspectMain && source.Role == PackageRole.Main)
+                    SubmissionPackage.AppendMain(rows, visible, source.Name, frozen, token);
+                else
                 {
-                    if (check.Level == SubmissionLevel.Info) continue;
-                    rows.Add(new PackageFinding(check.Level == SubmissionLevel.Unknown ? "Unknown" : "Review",
-                        source.Name + " · " + check.Title, check.Detail));
+                    foreach (var check in SubmissionReadiness.Inspect(visible, token))
+                    {
+                        if (check.Level == SubmissionLevel.Info) continue;
+                        rows.Add(new PackageFinding(check.Level == SubmissionLevel.Unknown ? "Unknown" : "Review",
+                            source.Name + " · " + check.Title, check.Detail));
+                    }
                 }
                 rows.Add(new PackageFinding("Info", source.Name,
-                    $"已读取。识别到 {document.Citations.Count} 个不同的引用编号和 {document.Captions.Count} 个不同的图表标题编号。"));
+                    observed.Summary + $"识别到 {document.Citations.Count} 个不同的引用编号和 {document.Captions.Count} 个不同的图表标题编号。"));
                 if (document.Ambiguous)
                     rows.Add(new PackageFinding("Unknown", source.Name + " · 编号范围",
                         "未识别到独立标题或遇到难以拆分的范围、组合图注及非标准编号。请人工核对相关图表。"));
             }
 
-            bool compareAbsences = documents.Count == count && !documents.Any(d => d.Ambiguous);
+            requirements?.AppendTo(rows);
+            bool compareAbsences = documents.Count == count && !documents.Any(d => d.Ambiguous) &&
+                (requirements == null || requirements.CanCompareAbsences);
             PackageReferences.Compare(documents, compareAbsences, rows, token);
             terminology?.AppendTo(rows, token);
             acronyms?.AppendTo(rows, token);
             if (!compareAbsences)
-                rows.Add(new PackageFinding("Info", "比对范围受限", "部分输入未能完整核对，已跳过缺失、未引用和编号断档推断。"));
+                rows.Add(new PackageFinding("Info", "比对范围受限", requirements?.CanCompareAbsences == false
+                    ? "交稿文件缺少附件、角色待确认或正文重复，已跳过图表缺失、未引用和编号断档推断。"
+                    : "部分输入未能完整核对，已跳过缺失、未引用和编号断档推断。"));
+            if (evidence.Any(item => item.Evidence.Source == "DOCX"))
+                rows.Add(new PackageFinding("Info", "DOCX 统计口径", DocumentEvidence.DocxScope));
             rows.Add(new PackageFinding("Info", "核对范围",
                 "文件按选取顺序匿名标记。仅核对已保存的主文档文字或 UTF-8 文本。补充材料中的普通编号按补图或补表处理。" +
                 "回复信不作为图注来源。只比较有明确标签的标题。所有可读文件核对常见占位符、模板语和交叉引用报错。" +
@@ -210,7 +297,7 @@ namespace Manuscript_guide.Services
                 return new PackageResult(count, 0, new List<PackageFinding> {
                     new PackageFinding("Unknown", source.Name, "文件在比对期间发生变化。已丢弃本组结果，请保存后重新核对。") });
             }
-            return new PackageResult(count, documents.Count, rows);
+            return new PackageResult(count, documents.Count, rows, evidence);
         }
     }
 }

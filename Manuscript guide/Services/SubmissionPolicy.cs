@@ -25,6 +25,53 @@ namespace Manuscript_guide.Services
         internal bool RequireContributions { get; set; }
         internal bool RequireFunding { get; set; }
 
+        // These are explicit inputs scoped to the chosen profile, never inferred
+        // from filenames, document contents or another active Word window.
+        private readonly Dictionary<string, string> factors = new Dictionary<string, string>(StringComparer.Ordinal);
+        internal IReadOnlyDictionary<string, string> StudyFactors => factors;
+        internal string ArticleType { get; private set; }
+        internal bool HasStudy => ArticleType != null || factors.Count > 0;
+        internal string StudyInputs => (ArticleType ?? "") + "|" +
+            string.Join("|", factors.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "=" + f.Value));
+        internal bool NeedsSubmission37 => HasStudy || FileRules.Count > 0;
+
+        internal static readonly IReadOnlyDictionary<string, string> Articles =
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>
+            {
+                ["research"] = "研究论文", ["review"] = "综述", ["case_report"] = "病例报告",
+                ["clinical_trial"] = "临床试验", ["other"] = "其他"
+            });
+        internal static readonly IReadOnlyDictionary<string, string> StudyLabels =
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>
+            {
+                ["humans"] = "人体研究", ["animals"] = "动物研究", ["clinical"] = "试验注册",
+                ["data"] = "数据可用性", ["publication"] = "发表同意"
+            });
+        internal static readonly IReadOnlyDictionary<string, string> Applicability =
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>
+            {
+                ["unknown"] = "待确认", ["yes"] = "适用", ["no"] = "不适用"
+            });
+
+        internal void AddArticle(string value, int line)
+        {
+            if (ArticleType != null || !Articles.TryGetValue(value, out string name))
+                throw new InvalidDataException("文章类型限设一次，支持 research、review、case_report、clinical_trial、other。");
+            ArticleType = value;
+            entries.Add(new Entry { Key = "article", Line = line, Label = "文章类型 · " + name,
+                Statement = "article " + value });
+        }
+
+        internal void AddStudy(string key, string value, int line)
+        {
+            if (!StudyLabels.TryGetValue(key, out string label) || !Applicability.TryGetValue(value, out string choice))
+                throw new InvalidDataException("研究条件支持 humans、animals、clinical、data、publication，取值为 yes、no 或 unknown。");
+            if (factors.ContainsKey(key)) throw new InvalidDataException("同一研究条件不能重复设置。");
+            factors.Add(key, value);
+            entries.Add(new Entry { Key = "study-" + key, Line = line, Label = label + " · " + choice,
+                Statement = "study " + key + " " + value });
+        }
+
         // Snapshot only the canonical inputs read by each evaluator. Never retain a
         // mutable policy or derive a cache key from a translated caption.
         internal string SummaryInputs => string.Join(":", new[] {

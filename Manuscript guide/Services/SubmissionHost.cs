@@ -50,7 +50,7 @@ namespace Manuscript_guide.Services
         internal sealed class ExportState
         {
             internal bool? Saved, Tracking, Privacy;
-            internal int? Revisions, Comments, Bookmarks;
+            internal int? Revisions, Comments, Bookmarks, Paragraphs, Tables;
 
             internal static bool Matches<T>(T? observed, Func<T> current) where T : struct, IEquatable<T>
             {
@@ -66,7 +66,23 @@ namespace Manuscript_guide.Services
                 Matches(Privacy, () => doc.RemovePersonalInformation) &&
                 Matches(Revisions, () => doc.Revisions.Count) &&
                 Matches(Comments, () => doc.Comments.Count) &&
-                Matches(Bookmarks, () => doc.Bookmarks.Count);
+                Matches(Bookmarks, () => doc.Bookmarks.Count) &&
+                Matches(Paragraphs, () => doc.Paragraphs.Count) &&
+                Matches(Tables, () => doc.Tables.Count);
+        }
+
+        // Two aggregate reads only. Never enumerate paragraphs, cells or formatting runs on the STA.
+        private static DocumentEvidence Structure(Word.Document doc, ExportState export)
+        {
+            int? Count(Func<int> get)
+            {
+                try { int value = get(); return value < 0 ? (int?)null : value; }
+                catch (Exception error) when (ReadFailure(error)) { return null; }
+            }
+            int? paragraphs = Count(() => doc.Paragraphs.Count);
+            int? tables = Count(() => doc.Tables.Count);
+            if (export != null) { export.Paragraphs = paragraphs; export.Tables = tables; }
+            return new DocumentEvidence("Word", paragraphs, tables, null, null, null, null, null);
         }
 
         internal static string ReadVisibleText(Word.Document doc)
@@ -105,8 +121,10 @@ namespace Manuscript_guide.Services
             {
                 // Never enumerate or update individual fields.
                 visible = ReadVisibleText(doc);
-                checks.Add(new SubmissionCheck(SubmissionLevel.Info, BodyTitle,
-                    "含文末参考文献和现有域结果。排除隐藏文字、页眉页脚及脚注等其他区域。未决修订可能影响统计。"));
+                var evidence = Structure(doc, export);
+                checks.Add(new SubmissionCheck(evidence.Paragraphs.HasValue && evidence.Tables.HasValue
+                    ? SubmissionLevel.Info : SubmissionLevel.Unknown, BodyTitle,
+                    evidence.Summary + "含参考文献和域结果，排除隐藏文字、页眉页脚及脚注。未决修订可能影响统计。题注样式和语言标记请在保存后用多文件核对查看。"));
             });
             text = visible;
 

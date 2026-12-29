@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Manuscript_guide.Services;
 using Office = Microsoft.Office.Core;
@@ -236,6 +237,42 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunSubmissionHostWordTests()
         {
+            RunBackupTest("Word and saved DOCX report a real main-story table and invalidate stale structure", root =>
+            {
+                var word = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                Word.Document doc = null;
+                try
+                {
+                    word.AutomationSecurity = Office.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
+                    doc = word.Documents.Add();
+                    doc.TrackRevisions = false;
+                    doc.Content.Text = "Results\rSee Fig. 1.\rFigure 1. Visible.\r";
+                    int position = doc.Content.End - 1;
+                    var table = doc.Tables.Add(doc.Range(position, position), 2, 2);
+                    table.Cell(1, 1).Range.Text = "SECRET_TABLE";
+                    string path = Path.Combine(root, "structure.docx");
+                    doc.SaveAs2(path, Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
+                    var state = new SubmissionHost.ExportState();
+                    string original = doc.Content.Text;
+                    SubmissionHost.Capture(doc, out var visible, false, out _, true, state);
+                    var saved = PackageReader.Read(path, CancellationToken.None);
+                    var report = PackageAudit.Run(new[] { new PackageInput(PackageRole.Main, path) }, CancellationToken.None);
+                    CheckBackup(state.Tables == 1 && state.Tables == saved.Evidence.Tables &&
+                        saved.Evidence.TableParagraphs == 4 && state.Paragraphs == doc.Paragraphs.Count &&
+                        visible.Contains("SECRET_TABLE") && saved.Text.Contains("SECRET_TABLE") &&
+                        !report.ToHtml().Contains("SECRET_TABLE") && report.ReviewCount == 0 &&
+                        state.IsCurrent(doc) && doc.Saved && doc.Content.Text == original, "table evidence or original changed");
+                    table.Rows.Add();
+                    state.Saved = doc.Saved;
+                    CheckBackup(!state.IsCurrent(doc), "paragraph change did not invalidate export");
+                    return Task.CompletedTask;
+                }
+                finally
+                {
+                    try { doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    finally { word.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                }
+            });
             RunBackupTest("Word submission inspection reads field results without changing the manuscript or review state", root =>
             {
                 var word = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
@@ -301,6 +338,15 @@ namespace ManuscriptGuide.RegressionTests
                         var rows = SubmissionHost.Inspect(doc, out var text);
                         var blind = SubmissionHost.Inspect(doc, out string blindText, true);
                         var signals = SubmissionHost.InspectBlindText(blindText);
+                        var observed = rows.Single(r => r.Title == SubmissionHost.BodyTitle);
+                        CheckBackup(observed.Detail.Contains("段落 " + doc.Paragraphs.Count) &&
+                            observed.Detail.Contains("表格 " + doc.Tables.Count), "Word structure totals lost");
+                        var captured = new SubmissionHost.ExportState();
+                        SubmissionHost.Capture(doc, out _, false, out _, true, captured);
+                        CheckBackup(captured.IsCurrent(doc) && captured.Tables == doc.Tables.Count &&
+                            captured.Paragraphs == doc.Paragraphs.Count, "missing live structure guards");
+                        captured.Tables++;
+                        CheckBackup(!captured.IsCurrent(doc), "stale table count authorized export");
                         CheckBackup(rows.All(r => r.Title != SubmissionHost.IdentityTitle &&
                             r.Title != SubmissionHost.PrivacyTitle) && blindText == text &&
                             blind.Count(r => r.Title == SubmissionHost.IdentityTitle) == 1 &&

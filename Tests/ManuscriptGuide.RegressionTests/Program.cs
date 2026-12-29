@@ -71,6 +71,13 @@ namespace ManuscriptGuide.RegressionTests
             {
                 RunJournalFileTests();
                 RunJournalRevisionTests();
+                RunJournalPreflightTests();
+                RunJournalTrialTests();
+                RunJournalTrialDialogTests();
+                RunPackageRequirementsTests();
+                RunConditionalDeclarationTests();
+                RunJournalTrialDeltaTests();
+                RunSubmissionPlanTests();
                 RunJournalSettingsTests();
                 RunJournalScriptCompilerTests();
                 RunJournalScriptStorageTests();
@@ -79,6 +86,10 @@ namespace ManuscriptGuide.RegressionTests
                 RunSettingsStoreTests();
                 RunSettingsRoundTripTests();
                 RunPackageAuditTests();
+                RunPackageReaderEvidenceTests();
+                RunPackageDialogUsabilityTests();
+                RunPackageReferenceCoverageTests();
+                RunDocumentEvidenceTests();
                 RunPackageTerminologyTests();
                 RunSubmissionReadinessTests();
                 RunSubmissionIdentityTests();
@@ -139,11 +150,41 @@ namespace ManuscriptGuide.RegressionTests
                     RunBackupTest("Word manuscript round-trip", root => WordRoundTrip(root, args[1]));
                 return failures == 0 ? 0 : 1;
             }
+            // Long-running desktop validation may be split across clean STA processes.
+            // Keep each block identical to the default run so failures can be replayed.
+            if (args.Length > 0 && args[0] == "--version-dialog")
+            {
+                RunVersionDialogTests();
+                return failures == 0 ? 0 : 1;
+            }
+            bool editing = args.Length > 0 && args[0] == "--editing";
+            bool workflow = args.Length > 0 && args[0] == "--workflow";
+            if (!editing) RunWorkflowRegression();
+            if (!workflow) RunEditingRegression(args);
+            Console.WriteLine(failures == 0
+                ? "PASS: all regression checks completed."
+                : "FAIL: " + failures + " regression check(s) failed.");
+            return failures == 0 ? 0 : 1;
+        }
+
+        private static void RunWorkflowRegression()
+        {
             RunReviewTests();
             RunJournalScannerTests();
             RunJournalFileTests();
             RunJournalRevisionTests();
+            RunJournalPreflightTests();
+            RunJournalTrialTests();
+            RunJournalTrialDialogTests();
+            RunPackageRequirementsTests();
+            RunConditionalDeclarationTests();
+            RunJournalTrialDeltaTests();
+            RunSubmissionPlanTests();
             RunPackageAuditTests();
+            RunPackageReaderEvidenceTests();
+            RunPackageDialogUsabilityTests();
+            RunPackageReferenceCoverageTests();
+            RunDocumentEvidenceTests();
             RunPackageTerminologyTests();
             RunManuscriptVersionDiffTests();
             RunManuscriptVersionTests();
@@ -173,6 +214,10 @@ namespace ManuscriptGuide.RegressionTests
             RunFormattingProfileTests();
             RunManuscriptPaneTests();
             RunSettingsRoundTripTests();
+        }
+
+        private static void RunEditingRegression(string[] args)
+        {
             RunSettingsStoreTests();
             RunDeterministicScanTests();
             RunArchitectureTests();
@@ -231,11 +276,6 @@ namespace ManuscriptGuide.RegressionTests
                 Run("Word native unit exponent formatting", TestWordNativeUnitExponentFormatting);
                 Run("Word bookmark batch cleanup remains responsive", TestWordBookmarkBatchCleanup);
             }
-
-            Console.WriteLine(failures == 0
-                ? "PASS: all regression checks completed."
-                : "FAIL: " + failures + " regression check(s) failed.");
-            return failures == 0 ? 0 : 1;
         }
 
         private static void Run(string name, Action test)
@@ -294,10 +334,14 @@ namespace ManuscriptGuide.RegressionTests
                 string leaf = "mg-backup-" + Guid.NewGuid().ToString("N");
                 string root = Path.GetFullPath(Path.Combine(parent, leaf));
                 if (Directory.Exists(root)) throw new InvalidOperationException("Backup fixture already exists");
+                string stage = "setup";
+                Exception initial = null;
                 try
                 {
                     Directory.CreateDirectory(root);
+                    stage = "test";
                     try { RunDispatcherOperation(() => test(root)); }
+                    catch (Exception error) { initial = error; throw; }
                     finally
                     {
                         // Never delete a caller-provided parent or a pre-existing directory.
@@ -316,16 +360,37 @@ namespace ManuscriptGuide.RegressionTests
                                         entry.Attributes &= ~FileAttributes.ReadOnly;
                                 }
                             }
-                            ClearFixtureAttributes(new DirectoryInfo(root));
-                            Directory.Delete(root, true);
+                            if (initial == null) stage = "cleanup";
+                            // Git or a scanner can briefly keep a loose object open. Only
+                            // retry sharing, locking or directory-not-empty errors here.
+                            for (int attempt = 0; Directory.Exists(root); ++attempt)
+                            {
+                                if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+                                    throw new BackupCheckException("Unexpected fixture directory link");
+                                try
+                                {
+                                    ClearFixtureAttributes(new DirectoryInfo(root));
+                                    Directory.Delete(root, true);
+                                    break;
+                                }
+                                catch (IOException busy) when (attempt < 5 &&
+                                    (busy.HResult == unchecked((int)0x80070020) ||
+                                     busy.HResult == unchecked((int)0x80070021) ||
+                                     busy.HResult == unchecked((int)0x80070091)))
+                                {
+                                    System.Threading.Thread.Sleep(100 << attempt);
+                                }
+                            }
                         }
                     }
                 }
                 catch (Exception ex)
                 {
                     // Service and filesystem errors can include document names or paths.
-                    if (ex is BackupCheckException) throw;
-                    throw new InvalidOperationException("Backup fixture failed (" + ex.GetType().Name + ")");
+                    var cause = initial ?? ex;
+                    if (cause is BackupCheckException check) throw new BackupCheckException(check.Message);
+                    throw new InvalidOperationException("Backup fixture " + stage + " failed (" +
+                        cause.GetType().Name + ", 0x" + cause.HResult.ToString("X8") + ")");
                 }
             });
         }

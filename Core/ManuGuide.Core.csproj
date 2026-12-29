@@ -22,6 +22,12 @@
     <Compile Include="..\Manuscript guide\Services\JournalScriptCompiler.cs"><Link>Shared\JournalScriptCompiler.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\JournalScriptFile.cs"><Link>Shared\JournalScriptFile.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\JournalFile.cs"><Link>Shared\JournalFile.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalPreflight.cs"><Link>Shared\JournalPreflight.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalTrial.cs"><Link>Shared\JournalTrial.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageRequirements.cs"><Link>Shared\PackageRequirements.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionPackage.cs"><Link>Shared\SubmissionPackage.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\ConditionalDeclarations.cs"><Link>Shared\ConditionalDeclarations.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalTrialDelta.cs"><Link>Shared\JournalTrialDelta.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\ManuscriptProfiles.cs"><Link>Shared\ManuscriptProfiles.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PortableInput.cs"><Link>Shared\PortableInput.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SelectionFormatOptions.cs"><Link>Shared\SelectionFormatOptions.cs</Link></Compile>
@@ -39,6 +45,7 @@
     <Compile Include="..\Manuscript guide\Services\PackageTerminology.cs"><Link>Shared\PackageTerminology.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionReadiness.cs"><Link>Shared\SubmissionReadiness.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\MultiPatternTextMatcher.cs"><Link>Shared\MultiPatternTextMatcher.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\DocumentEvidence.cs"><Link>Shared\DocumentEvidence.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageReader.cs"><Link>Shared\PackageReader.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageReferences.cs"><Link>Shared\PackageReferences.cs</Link></Compile>
   </ItemGroup>

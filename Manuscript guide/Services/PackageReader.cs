@@ -24,6 +24,9 @@ namespace Manuscript_guide.Services
         private const string InvalidWord = "无法安全解析 Word 主文档。请核对文件格式、保护及加密状态。";
         private const string Fields = "检测到未解析的域代码或字段结构不完整，请检查域结果。";
 
+        private const string Revisions = "主文档含未决修订，无法确认可见版本。请使用已核定的副本。";
+        private const string Partial = "主文档含未展开的可选正文，请在 Word 中核对可见内容。";
+
         private sealed class Rejected : Exception
         {
             internal Rejected(string message) : base(message) { }
@@ -33,13 +36,15 @@ namespace Manuscript_guide.Services
         {
             internal readonly string Path;
             internal readonly string Text;
+            internal readonly DocumentEvidence Evidence;
             private readonly long size;
             private readonly DateTime stamp;
 
-            internal Snapshot(string path, string text, long size, DateTime stamp)
+            internal Snapshot(string path, string text, long size, DateTime stamp, DocumentEvidence evidence)
             {
                 Path = path;
                 Text = text;
+                Evidence = evidence;
                 this.size = size;
                 this.stamp = stamp;
             }
@@ -56,7 +61,14 @@ namespace Manuscript_guide.Services
             }
         }
 
-        public static string ReadText(string path, CancellationToken token) => Read(path, token).Text;
+        // A string-only consumer cannot display the scope warnings carried by a snapshot.
+        public static string ReadText(string path, CancellationToken token)
+        {
+            var snapshot = Read(path, token);
+            if (snapshot.Evidence.Partial) throw new InvalidDataException(Partial);
+            if (snapshot.Evidence.Revisions > 0) throw new InvalidDataException(Revisions);
+            return snapshot.Text;
+        }
 
         internal static void ValidateLocal(string path)
         {
@@ -86,19 +98,28 @@ namespace Manuscript_guide.Services
                 DateTime stamp = info.LastWriteTimeUtc;
                 if (length > (txt ? 4L * MaxText + 3 : MaxWordBytes)) throw new Rejected(TooLarge);
                 string text;
+                DocumentEvidence evidence;
                 using (var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 {
                     if (length != stream.Length) throw new Rejected(Changed);
-                    text = txt ? ReadUtf8(stream, token) : ReadWord(stream, token);
+                    if (txt)
+                    {
+                        text = ReadUtf8(stream, token);
+                        evidence = new DocumentEvidence("TXT", null, null, null, null, null, null, null);
+                    }
+                    else text = ReadWord(stream, token, out evidence);
                 }
                 token.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(text)) throw new Rejected("未读取到可核对的主文档文字。");
+                // Even a wholly unresolved alternative carries an explicit coverage result.
+                // ReadText still rejects it because a string alone cannot convey that limit.
+                if (!evidence.Partial && string.IsNullOrWhiteSpace(text))
+                    throw new Rejected("未读取到可核对的主文档文字。");
                 if (text.IndexOfAny(new[] { '\u0013', '\u0014', '\u0015', '\0' }) >= 0 ||
                     text.IndexOf("CSL_CITATION", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     text.IndexOf("CSL_BIBLIOGRAPHY", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     text.IndexOf("ADDIN EN.", StringComparison.OrdinalIgnoreCase) >= 0)
                     throw new Rejected(Fields);
-                var snapshot = new Snapshot(full, text, length, stamp);
+                var snapshot = new Snapshot(full, text, length, stamp, evidence);
                 if (!snapshot.StillCurrent()) throw new Rejected(Changed);
                 return snapshot;
             }
@@ -158,15 +179,17 @@ namespace Manuscript_guide.Services
                 token.ThrowIfCancellationRequested();
                 if (source.Length > MaxWordBytes) throw new Rejected(TooLarge);
                 using (var stream = new MemoryStream(source, false))
-                    return ReadWord(stream, token, source, validateOnly);
+                    return ReadWord(stream, token, out _, source, validateOnly);
             }
             catch (Rejected e) { throw new InvalidOperationException(e.Message); }
             catch (Exception e) when (ReadFailure(e) || e is InvalidDataException || e is XmlException)
             { throw new InvalidOperationException(InvalidWord); }
         }
 
-        private static string ReadWord(Stream stream, CancellationToken token, byte[] package = null, bool validateOnly = false)
+        private static string ReadWord(Stream stream, CancellationToken token, out DocumentEvidence evidence,
+            byte[] package = null, bool validateOnly = false)
         {
+            evidence = null;
             bool version = package != null;
             if (stream.ReadByte() == 0xd0 && stream.ReadByte() == 0xcf)
                 throw new Rejected("文件可能已加密或使用旧版 Word 格式，请提供可读的 .docx 副本。");
@@ -207,7 +230,7 @@ namespace Manuscript_guide.Services
                 using (var data = body.Open())
                 using (var reader = XmlReader.Create(data, options))
                 {
-                    if (!validateOnly) return Story(reader, token, version, links);
+                    if (!validateOnly) return Story(reader, token, version, links, out evidence);
                     reader.MoveToContent();
                     if (reader.LocalName != "document" || reader.NamespaceURI != W && reader.NamespaceURI != Strict)
                         throw new Rejected(InvalidWord);
@@ -491,7 +514,26 @@ namespace Manuscript_guide.Services
             }
         }
 
-        private static string Story(XmlReader reader, CancellationToken token, bool version, HashSet<string> links)
+        // Ruby text can contain a run inside an outer run. Preserve the outer state
+        // while projecting the base characters without duplicating phonetic guides.
+        private struct ParentRun
+        {
+            internal int Depth;
+            internal bool Language, Visible;
+        }
+
+        private static bool Graphic(string name) =>
+            name == "drawing" || name == "pict" || name == "txbxContent" || name == "object";
+
+        private static bool HasLanguage(XmlReader reader, string ns) =>
+            !string.IsNullOrWhiteSpace(reader.GetAttribute("val", ns)) ||
+            !string.IsNullOrWhiteSpace(reader.GetAttribute("eastAsia", ns)) ||
+            !string.IsNullOrWhiteSpace(reader.GetAttribute("bidi", ns));
+
+        // One bounded pass. Count explicit XML signals only, never inherited styles, inferred
+        // languages or an alternative branch the local reader cannot reliably select.
+        private static string Story(XmlReader reader, CancellationToken token, bool version, HashSet<string> links,
+            out DocumentEvidence evidence)
         {
             var text = new StringBuilder();
             // A field without a stored result must not silently erase a citation.
@@ -501,16 +543,51 @@ namespace Manuscript_guide.Services
             int resultRuns = 0;
             int hidden = 0, skipDepth = -1, paragraph = -1, value = -1, body = -1;
             bool hasBody = false, hiddenRun = false;
-            int run = -1;
+            int run = -1, runProperties = -1, paragraphProperties = -1;
+            Stack<ParentRun> parentRuns = null;
+            int alternate = -1, pendingRevision = -1, tableDepth = 0;
+            int paragraphs = 0, tables = 0, tableParagraphs = 0, captions = 0;
+            int languageRuns = 0, hiddenRuns = 0, revisions = 0;
+            bool caption = false, explicitLanguage = false, visibleRun = false, partial = false;
             string ns = null;
             while (reader.Read())
             {
                 token.ThrowIfCancellationRequested();
                 if (reader.Depth > 128 || text.Length > MaxText) throw new Rejected(TooLarge);
                 if (version) VersionPackage.CheckLinks(reader, links);
+                if (pendingRevision >= 0)
+                {
+                    if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == pendingRevision)
+                        throw new Rejected(Revisions);
+                    if (reader.NodeType == XmlNodeType.Element) pendingRevision = -1;
+                }
                 if (skipDepth >= 0)
                 {
                     if (reader.Depth == skipDepth && reader.NodeType == XmlNodeType.EndElement) skipDepth = -1;
+                    continue;
+                }
+                if (alternate >= 0)
+                {
+                    if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == alternate) alternate = -1;
+                    else if (reader.NodeType == XmlNodeType.Element && reader.NamespaceURI == ns)
+                    {
+                        // Graphics and text boxes are outside the main story in every branch.
+                        // Never concatenate mutually exclusive Choice/Fallback text.
+                        if (Graphic(reader.LocalName))
+                        {
+                            if (!reader.IsEmptyElement) skipDepth = reader.Depth;
+                        }
+                        else switch (reader.LocalName)
+                        {
+                            case "t": case "p": case "tbl": case "tab": case "br": case "cr":
+                            case "noBreakHyphen": case "softHyphen": case "fldChar": case "altChunk":
+                            case "subDoc": case "vanish": case "specVanish":
+                                partial = true;
+                                skipDepth = alternate;
+                                alternate = -1;
+                                break;
+                        }
+                    }
                     continue;
                 }
                 if (reader.NodeType == XmlNodeType.EndElement)
@@ -521,8 +598,30 @@ namespace Manuscript_guide.Services
                         if (resultRuns == firstRun) throw new Rejected(Fields);
                     }
                     if (reader.Depth == value) value = -1;
-                    if (reader.Depth == run) { run = -1; hiddenRun = false; }
-                    if (reader.Depth == paragraph) { text.Append('\r'); paragraph = -1; }
+                    if (reader.Depth == runProperties) runProperties = -1;
+                    if (reader.Depth == paragraphProperties) paragraphProperties = -1;
+                    if (reader.Depth == run)
+                    {
+                        if (hiddenRun) hiddenRuns++;
+                        else if (explicitLanguage && visibleRun) languageRuns++;
+                        run = -1;
+                        hiddenRun = explicitLanguage = visibleRun = false;
+                        if (parentRuns != null && parentRuns.Count > 0)
+                        {
+                            var parent = parentRuns.Pop();
+                            run = parent.Depth;
+                            explicitLanguage = parent.Language;
+                            visibleRun = parent.Visible;
+                        }
+                    }
+                    if (reader.Depth == paragraph)
+                    {
+                        if (caption) captions++;
+                        text.Append('\r');
+                        paragraph = -1;
+                        caption = false;
+                    }
+                    if (reader.LocalName == "tbl" && reader.NamespaceURI == ns && tableDepth > 0) tableDepth--;
                     if (reader.Depth == body) body = -1;
                     continue;
                 }
@@ -530,7 +629,10 @@ namespace Manuscript_guide.Services
                     reader.NodeType == XmlNodeType.SignificantWhitespace || reader.NodeType == XmlNodeType.CDATA)
                 {
                     if (value >= 0 && !hiddenRun && reader.Depth == value + 1 && !string.IsNullOrWhiteSpace(reader.Value))
+                    {
                         resultRuns++;
+                        if (hidden == 0 && run >= 0) visibleRun = true;
+                    }
                     if (value >= 0 && hidden == 0 && !hiddenRun && reader.Depth == value + 1)
                     {
                         if (reader.Value.Length > MaxText - text.Length) throw new Rejected(TooLarge);
@@ -546,10 +648,13 @@ namespace Manuscript_guide.Services
                     if (name != "document" || ns != W && ns != Strict) throw new Rejected(InvalidWord);
                     continue;
                 }
-                if (name == "AlternateContent" || name == "drawing" || name == "pict" ||
-                    name == "txbxContent" || name == "object")
+                if (name == "AlternateContent" || Graphic(name))
                 {
-                    if (!reader.IsEmptyElement) skipDepth = reader.Depth;
+                    if (!reader.IsEmptyElement)
+                    {
+                        if (name == "AlternateContent" && !version && body >= 0) alternate = reader.Depth;
+                        else skipDepth = reader.Depth;
+                    }
                     continue;
                 }
                 if (reader.NamespaceURI != ns) continue;
@@ -564,25 +669,77 @@ namespace Manuscript_guide.Services
                 switch (name)
                 {
                     case "del": case "ins": case "moveFrom": case "moveTo":
-                        if (version)
+                        // Final-view text is safe to project only for revision wrappers around
+                        // paragraph content. Paragraph marks, table rows and empty markers
+                        // require the host to resolve the actual paragraph boundaries.
+                        if (!version)
                         {
-                            if ((name == "del" || name == "moveFrom") && !reader.IsEmptyElement) skipDepth = reader.Depth;
-                            break;
+                            if (reader.IsEmptyElement || paragraph < 0 || paragraphProperties >= 0 || run >= 0)
+                                throw new Rejected(Revisions);
+                            pendingRevision = reader.Depth;
                         }
-                        throw new Rejected("主文档含未决修订，无法确认可见版本。请使用已核定的副本。");
+                        revisions++;
+                        if ((name == "del" || name == "moveFrom") && !reader.IsEmptyElement) skipDepth = reader.Depth;
+                        break;
+                    case "cellIns": case "cellDel": case "cellMerge":
+                        if (!version) throw new Rejected(Revisions);
+                        break;
+                    case "rPrChange": case "pPrChange": case "sectPrChange": case "tblPrChange":
+                    case "trPrChange": case "tcPrChange": case "tblGridChange": case "numberingChange":
+                        // Old formatting can contain historical language, caption and vanish flags.
+                        revisions++;
+                        if (!reader.IsEmptyElement) skipDepth = reader.Depth;
+                        break;
                     case "altChunk": case "subDoc":
                         throw new Rejected("主文档引用了未展开的内容，请核对合并后的文件。");
+                    case "rt":
+                        if (!reader.IsEmptyElement) skipDepth = reader.Depth;
+                        break;
                     case "r":
-                        if (!reader.IsEmptyElement) { run = reader.Depth; hiddenRun = false; }
+                        if (reader.IsEmptyElement) break;
+                        if (run >= 0)
+                        {
+                            if (hiddenRun) { skipDepth = reader.Depth; break; }
+                            if (parentRuns == null) parentRuns = new Stack<ParentRun>();
+                            parentRuns.Push(new ParentRun { Depth = run, Language = explicitLanguage, Visible = visibleRun });
+                        }
+                        run = reader.Depth;
+                        explicitLanguage = visibleRun = false;
+                        break;
+                    case "rPr":
+                        if (run >= 0 && reader.Depth == run + 1 && !reader.IsEmptyElement) runProperties = reader.Depth;
                         break;
                     case "vanish": case "specVanish":
+                        if (run < 0) break;
                         string flag = reader.GetAttribute("val", ns);
-                        if (run >= 0 && flag != "0" && flag != "off" && flag != "false") hiddenRun = true;
+                        if (flag != "0" && flag != "off" && flag != "false") hiddenRun = true;
+                        break;
+                    case "lang":
+                        if (runProperties >= 0 && reader.Depth == runProperties + 1 && HasLanguage(reader, ns))
+                            explicitLanguage = true;
+                        break;
+                    case "tbl":
+                        tables++;
+                        if (!reader.IsEmptyElement) tableDepth++;
                         break;
                     case "p":
                         if (paragraph >= 0) throw new Rejected(InvalidWord);
+                        paragraphs++;
+                        if (tableDepth != 0) tableParagraphs++;
                         if (!reader.IsEmptyElement) paragraph = reader.Depth;
-                        else if (version) text.Append('\r');
+                        else text.Append('\r');
+                        break;
+                    case "pPr":
+                        if (paragraph >= 0 && reader.Depth == paragraph + 1 && !reader.IsEmptyElement)
+                            paragraphProperties = reader.Depth;
+                        break;
+                    case "pStyle":
+                        if (paragraphProperties >= 0 && reader.Depth == paragraphProperties + 1)
+                        {
+                            string style = reader.GetAttribute("val", ns);
+                            if (string.Equals(style, "Caption", StringComparison.OrdinalIgnoreCase) || style == "题注")
+                                caption = true;
+                        }
                         break;
                     case "t":
                         if (paragraph >= 0 && !reader.IsEmptyElement) value = reader.Depth;
@@ -606,14 +763,20 @@ namespace Manuscript_guide.Services
                         }
                         else throw new Rejected(Fields);
                         break;
-                    case "tab": case "br": case "cr":
-                        if (paragraph >= 0 && hidden == 0 && !hiddenRun) text.Append(name == "tab" ? '\t' : '\v');
+                    case "tab": case "br": case "cr": case "noBreakHyphen": case "softHyphen":
+                        // A tab stop in pPr/tabs is layout metadata, not a character.
+                        if (paragraph >= 0 && run >= 0 && reader.Depth == run + 1 && hidden == 0 && !hiddenRun)
+                            text.Append(name == "tab" ? '\t' : name == "noBreakHyphen" ? '\u2011' :
+                                name == "softHyphen" ? '\u00ad' : '\v');
                         break;
                 }
             }
             if (!hasBody) throw new Rejected(InvalidWord);
             if (fields.Count != 0 || simpleFields.Count != 0) throw new Rejected(Fields);
             if (text.Length > MaxText) throw new Rejected(TooLarge);
+            evidence = partial
+                ? new DocumentEvidence("DOCX", null, null, null, null, null, null, null, true)
+                : new DocumentEvidence("DOCX", paragraphs, tables, tableParagraphs, captions, languageRuns, hiddenRuns, revisions);
             return text.ToString();
         }
     }
