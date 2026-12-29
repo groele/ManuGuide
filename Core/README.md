@@ -1,4 +1,4 @@
-# ManuGuide Offline 3.7.0
+# ManuGuide Offline 3.8.0
 
 Windows 本地文字核验工具，面向编辑、实验室模板维护和批处理。需要 .NET Framework 4.7.2 或兼容的更高版本，不需要 Word、VSTO、Python 或联网。解压到本机，保持 ManuGuide.Cli.exe 与 ManuGuide.Core.dll 在同一目录。程序采用与 Word 安装包相同的自签名证书。请从发行页下载并核对校验值。
 
@@ -13,6 +13,16 @@ Windows 本地文字核验工具，面向编辑、实验室模板维护和批处
 ~~~
 
 submit 将单份主稿的双盲文字检查和多文件核对合并到一份匿名清单。每个文件只解析一次，回复信中的文字不能代替主稿声明。输入仍限已保存的 DOCX 和 UTF-8 TXT。缺件或份数超限等已确定的待确认项返回 1。读取受限或研究条件未定等未核验项返回 2，优先于 1。仅检查跨文件内容可用 package，仅检查主稿文字可用 text。附件的份数检查只在 package 或 submit 生效。
+
+### 只导出协作待办
+
+~~~powershell
+./ManuGuide.Cli.exe submit sample/main.txt --journal sample/journal.json --captions sample/captions.txt --supplement sample/support.txt --response sample/response.txt --view pending --out handoff.html
+~~~
+
+`submit` 和 `package` 搭配 `--out` 可指定 `--view pending`，包含全部未核验和待确认项，沿用完整清单的编号。默认值 `--view full` 包含范围说明。视图不改变核验范围、退出码或控制台摘要。SDK 对应 `PackageResult.ToPendingHtml()` 和 `ToHtml()`。报告反映核验时的快照。需要确认改稿时请重新调用检查接口。
+
+程序会校验输入内容，防止把大小和时间相同的替换文件当成原材料。复验按文件依次进行，请先保存并暂停编辑。原文、路径和本地文件摘要不会写进交稿清单。
 
 ### 设置修回材料和稿件条件
 

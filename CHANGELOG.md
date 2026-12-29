@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.8.0 - 2026-12-29
+
+### Added
+
+- Review changed files and compare outstanding and unverified counts when rechecking the same selection in Word.
+- Export an outstanding-only handoff from Word, the CLI or the .NET library. Keep full-report item numbers and the original exit status.
+
+### Fixed
+
+- Verify saved input bytes before returning checks and exporting reviewed results. Detect equal-length replacements with restored timestamps and recheck earlier file metadata after the last attachment.
+- Refuse silent replacement of a report created or changed by another window during export.
+- Separate declaration evidence by clause. Flag incomplete data links, placeholders, doubtful statements and conflicting references to the same condition.
+- Distinguish changes in body counting scope, keyword bounds and unavailable consent evidence from resolved or newly introduced issues.
+
 ## v3.7.0 - 2026-12-29
 
 ### Added
