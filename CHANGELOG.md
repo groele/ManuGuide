@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.9.0 - 2026-12-29
+
+### Added
+
+- Select the main manuscript or all files for a saved-file privacy review in Word, the offline CLI and the .NET library. The extra review is opt-in.
+- Check common DOCX author properties, comments and people records, explicit hidden runs, header and footer text, links and fields. Report incomplete coverage separately from findings without copying identifying values.
+- Practice double-blind review with two synthetic DOCX files, a signed response and three reproducible reports.
+
+### Changed
+
+- Recognize additional email and ORCID forms, distinguish masked authors from partially disclosed names, and check split Word text runs in headers and footers.
+- Discard the previous export when switching scope. Preserve file roles, scope and outstanding coverage in both handoff views.
+
 ## v3.8.0 - 2026-12-29
 
 ### Added

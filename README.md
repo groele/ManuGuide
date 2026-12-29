@@ -17,9 +17,17 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.8.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.8.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.9.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.9.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-## 3.8.0 · 定稿复核与待办交接
+## 3.9.0 · 投稿文件隐私复查
+
+匿名主稿与署名回复信可以放在同一组材料里核对。在 Word 的「多文件核对」下方选择「隐私复查 · 仅主稿」。如果期刊要求所有附件匿名，改选「全部文件」并重新核对。默认关闭这项附加检查。
+
+- 主稿与附件可检查常见邮箱、ORCID、署名与单位线索。DOCX 还检查常规作者属性、批注、批注作者记录、显式隐藏文字及页眉页脚。检查不会改动文件。
+- 清单用「主稿 #1」「回复信 #2」等标记来源。无法读全的部件标为「未核验」。工具不会自动清理作者信息，零待办不能证明稿件已匿名。
+- 离线工具的 `package` 和 `submit` 支持 `--privacy main` 或 `--privacy all`。解压投稿演练包，打开「使用说明.html」的第 5 项，可用同一封回复信对照两个范围。
+
+### 定稿复核与待办交接
 
 - **确认改过哪份材料**　在「多文件核对」中保留同一组文件，保存改稿后点击「重新核对」。窗口会标出变动的角色和编号，分别列出待确认、未核验的前后数量。
 - **只发待办**　点击「导出清单」，在保存类型中选「仅列待办」。未核验项和待确认项沿用完整清单的编号。导出前会逐份复验内容，文件被替换时先展示新结果。离线也可使用 `--view pending`。
@@ -30,7 +38,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 - 为修回稿设置图注、补充材料和回复信的必需份数，识别缺件、重复和角色冲突。离线工具可用 submit 一次核对主文与附件。
 - 根据作者选择核对人体伦理、参与同意、动物伦理、数据可用性、发表同意和注册线索。未确认的条件单独列出。软件不验证声明的真实性。
 - 在导入或恢复规范之前，用同一段样稿比较新旧规则。复核页区分新增、持续、不再触发、范围变化和证据不足。继续支持 v1 至 v3 的期刊 JSON。
-- 可从 3.7.0 直接升级。请备份设置并退出 Word 后升级。安装器使用自签名证书。
+- 可从 3.8.0 直接升级。请备份设置并退出 Word 后升级。安装器使用自签名证书。
 
 ### 试用期刊规范
 
@@ -48,7 +56,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ## 下载与核对示例
 
-[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.8.0/ManuscriptGuide_Setup_v3.8.0.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.8.0/ManuGuide-Offline-v3.8.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.8.0/ManuGuide-Templates-v3.8.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.8.0/ManuGuide-Submission-Examples-v3.8.0.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.8.0/SHA256SUMS.txt)
+[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuscriptGuide_Setup_v3.9.0.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Templates-v3.9.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Submission-Examples-v3.9.0.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
 
 可以按期刊要求排除方法章节、计入独立图表注，可保存规范来源、版本与维护日期，并在主稿、图注及补充材料之间核对缩写释义差异。见 [Word 操作说明与统计范围](Manuscript%20guide/README.md) 和 [离线工具兼容约定](Core/README.md)。使用新脚本或 v3 期刊文件前请先备份配置。
 
@@ -78,13 +86,13 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 默认离线。可手动选择自己有权限的私有 HTTPS Git 仓库，或 OneDrive 等网盘的本地目录。先预览双方历史，再确认上传或接收。**完整历史包含原文、修订和批注，请勿将稿件同步到这个公开源码仓库。**
 
-[版本说明与安装](RELEASE_NOTES_v3.8.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.8.0/SHA256SUMS.txt)
+[版本说明与安装](RELEASE_NOTES_v3.9.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
 
 ## 投稿核验改进
 
 新增“交稿残留”分组，检查交叉引用错误、草稿标记与未填模板。正文统计给出起止分段。多文件核对可以使用当前期刊或临时选择的 JSON，核对手稿、图注、补充材料和回复信的术语、大小写和表述。导出时隐藏规则写法。
 
-[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.7.0.md)
+[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.8.0.md)
 
 ## 本机稿件核验
 
@@ -95,7 +103,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.8.0/ManuscriptGuide_Setup_v3.8.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.8.0/ManuGuide-Offline-v3.8.0.zip) · [升级与验证](RELEASE_NOTES_v3.8.0.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuscriptGuide_Setup_v3.9.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [升级与验证](RELEASE_NOTES_v3.9.0.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 

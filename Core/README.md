@@ -1,4 +1,4 @@
-# ManuGuide Offline 3.8.0
+# ManuGuide Offline 3.9.0
 
 Windows 本地文字核验工具，面向编辑、实验室模板维护和批处理。需要 .NET Framework 4.7.2 或兼容的更高版本，不需要 Word、VSTO、Python 或联网。解压到本机，保持 ManuGuide.Cli.exe 与 ManuGuide.Core.dll 在同一目录。程序采用与 Word 安装包相同的自签名证书。请从发行页下载并核对校验值。
 
@@ -13,6 +13,18 @@ Windows 本地文字核验工具，面向编辑、实验室模板维护和批处
 ~~~
 
 submit 将单份主稿的双盲文字检查和多文件核对合并到一份匿名清单。每个文件只解析一次，回复信中的文字不能代替主稿声明。输入仍限已保存的 DOCX 和 UTF-8 TXT。缺件或份数超限等已确定的待确认项返回 1。读取受限或研究条件未定等未核验项返回 2，优先于 1。仅检查跨文件内容可用 package，仅检查主稿文字可用 text。附件的份数检查只在 package 或 submit 生效。
+
+### 按交稿角色复查隐私
+
+~~~powershell
+./ManuGuide.Cli.exe package sample/main.txt --response sample/response.txt --privacy main --out main-review.html
+./ManuGuide.Cli.exe submit sample/main.txt --response sample/response.txt --privacy all --view pending --out all-review.html
+~~~
+
+- `--privacy main` 只给主稿增加文件隐私检查，适合允许回复信署名的情形。`--privacy all` 额外检查每一份附件。省略该参数时保留原有范围，`submit` 仍检查主稿正文身份线索。该选项仅适用于 `package` 和 `submit`。
+- TXT 受检文字和 DOCX 可见正文检查常见邮箱、带标识的 ORCID、署名和单位。遇到可识别的参考文献标题时停止正文身份检查。DOCX 另查常规作者属性、批注与人员记录、显式隐藏文字、页眉页脚、邮件链接和部分域。
+- 清单仅列出文件角色、编号和线索类型。损坏或超出范围的部件可使结果变为未核验，退出码为 2。修复后请重新运行。未检出线索不能证明已完全匿名。
+- 在投稿演练包的 `05-隐私复查` 中，搭配同一份 `named-reply.txt` 比较 `before.docx` 和 `after.docx`，再将检查范围从 `main` 切到 `all`。
 
 ### 只导出协作待办
 
@@ -86,7 +98,7 @@ text 统计纯文字待办与未决修订提醒。正文分支不确定时跳过
 
 package 使用一份主稿和可选的独立图注、补充材料、回复信，附件参数可重复。主图、补图、主表、补表分开核对。回复信仅辅助核对引用目标。标题比较限于显式 Title、Manuscript title、论文标题或稿件标题标签。只接受本机 DOCX 和 UTF-8 TXT。支持数字 1 至 9999 和最多 100 项的连续范围。合计最多 20 份文件、800 万字符，每份最多 200 万字符。DOCX 上限 64 MiB。对未解析的域、不支持的修订、含糊图注和不可读文件会提示范围受限或终止。
 
-仅读取 Word 主文档保存的文字。域结果不会更新，排版、样式继承、公式、图像、页眉页脚、脚注、文本框、修订及文件属性请在 Word 中复核。工具不会证明图像真实存在、文献真实可靠、稿件完全匿名或符合目标期刊全部要求。分享报告之前仍应检查内容。
+正文分析仅读取 Word 主文档保存的文字。域结果不会更新，排版、样式继承、公式、图像、页眉页脚、脚注、文本框、修订及文件属性请在 Word 中复核。工具不会证明图像真实存在、文献真实可靠、稿件完全匿名或符合目标期刊全部要求。分享报告之前仍应检查内容。
 
 ## 3.5 文档范围和图表
 
@@ -120,5 +132,7 @@ var package = ManuscriptAudit.CheckPackage(new[] {
 }, "journal.json", token);
 string comparison = package.ToHtml();
 ~~~
+
+`ManuscriptAudit.CheckPackage(files, journalPath, token, PackagePrivacyScope.Main)` 和 `ManuscriptAudit.CheckSubmission(files, journalPath, token, PackagePrivacyScope.All)` 接受可选范围。原有三参数重载使用 `None`。结果的 `PrivacyScope` 记录本次选项，需同时检查 `UnknownCount` 和 `ReviewCount`。
 
 原有 PackageAudit.Run(files, token) 继续可用。直接调用 PackageAudit.Run(files, journal, acronymExceptions, token) 可传入由逗号、分号或空白分隔的缩写例外，不区分大小写。直接传入方案对象可使用 PackageAudit.Run(files, journal, token)。已有纯文本可以使用 ManuscriptAudit.CheckText。核验编号见 TextCheckIds，末尾实例顺序只在同一规范中有意义。库的文字分析方法不访问 Word 或全局插件设置。PackageReader.ReadText 仅返回提取的正文，调用者须自行保护内容。
