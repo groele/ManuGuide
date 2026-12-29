@@ -22,6 +22,59 @@ namespace ManuscriptGuide.RegressionTests
                     body, CancellationToken.None, new JournalStandard {
                         Id = id, Name = "PRIVATE_JOURNAL", ScriptEnabled = true, RuleScript = script
                     }, blind, prior);
+            Run("Blind screening recognizes typeset ORCID and bracketed mail without retaining contact data", () =>
+            {
+                var body = "Abstract\r" + string.Concat(Enumerable.Repeat("Measurements.\r", 35));
+                foreach (var contact in new[] { "E-mail: PRIVATE_A ＠ example．org", "邮箱：PRIVATE_A（at）example（dot）org",
+                    "PRIVATE_A [AT] dept [dot] example.org", "PRIVATE_A (at) sample (dot) org", "a@b.co" })
+                {
+                    var rows = SubmissionBlind.InspectBlindText(body + contact, CancellationToken.None);
+                    AssertTrue(rows.Single(x => x.RuleId == "blind.email").Level == SubmissionLevel.Attention &&
+                        rows.All(x => x.Target == null && !x.Detail.Contains("PRIVATE") && !x.Detail.Contains("example")),
+                        "missed mail variant or disclosed the input");
+                }
+                foreach (var id in new[] { "https://orcid.org/0000‑0002‑1825‑0097", "ORCID iD：0000 0002 1825 0097",
+                    "作者ORCID：0000–0002–1825–0097", "ORCID: 0000000218250097", "orcid.org/0000−0002−1825−0097" })
+                {
+                    var rows = SubmissionBlind.InspectBlindText(body + id, CancellationToken.None);
+                    AssertTrue(rows.Single(x => x.RuleId == "blind.orcid").Level == SubmissionLevel.Attention &&
+                        rows.All(x => x.Target == null && !x.Detail.Contains("1825")), "missed typeset ORCID or disclosed it");
+                }
+                var html = Check(source, body: "PRIVATE_EMAIL [at] example [dot] org\rORCID: 0000‑0002‑1825‑0097\r" + text).ToHtml();
+                AssertTrue(html.Contains("blind.email") && html.Contains("blind.orcid") && !html.Contains("PRIVATE") &&
+                    !html.Contains("example") && !html.Contains("1825"), "contact included in a blind report");
+            });
+            Run("Blind screening respects complete review placeholders and avoids weak or cross-paragraph identity matches", () =>
+            {
+                foreach (var omitted in new[] { "Authors: [Removed for peer review]", "Affiliations: withheld for double-blind review.",
+                    "Corresponding author: [Anonymised for blind review]", "通信作者：已匿名处理", "作者单位：【已脱敏】。",
+                    "https://notorcid.org/0000-0002-1825-0097", "0000‑0002‑1825‑0097", "Samples [at] 300 K.",
+                    "Results\nPRIVATE [at]\nexample.org", "ORCID: 0000‑0002\r1825‑0097",
+                    "Introduction\rReferences\rPRIVATE ＠ example.org\rORCID iD：0000 0002 1825 0097" })
+                {
+                    var rows = SubmissionBlind.InspectBlindText(omitted, CancellationToken.None);
+                    AssertTrue(rows.All(x => x.Level == SubmissionLevel.Info), "weak or masked identity flagged");
+                }
+                foreach (var value in new[] { "Author: [removed for peer review], PRIVATE_AUTHOR", "作者：【已匿名处理】、PRIVATE_AUTHOR" })
+                    AssertTrue(SubmissionBlind.InspectBlindText(value, CancellationToken.None)
+                        .Any(x => x.RuleId == "blind.affiliation"), "partial disclosure hidden by an anonymous label");
+            });
+            Run("Header and footer identity checks keep independent scope beyond headings and title-page limits", () =>
+            {
+                string body = "References\n" + string.Concat(Enumerable.Repeat("Page 4\n", 32)) +
+                    "Department of Materials, PRIVATE University\rPRIVATE_EMAIL ＠ example.org\nORCID: 0000‑0002‑1825‑0097";
+                var rows = SubmissionBlind.InspectStory(body, CancellationToken.None);
+                AssertTrue(rows.Count == 3 && rows.Any(x => x.RuleId == "blind.affiliation") &&
+                    rows.Any(x => x.RuleId == "blind.email") && rows.Any(x => x.RuleId == "blind.orcid") &&
+                    rows.All(x => x.Target == null && !x.Detail.Contains("PRIVATE") && !x.Detail.Contains("1825")),
+                    "story boundary leaked or hid a signal");
+                AssertTrue(SubmissionBlind.InspectStory("", CancellationToken.None).Count == 0 &&
+                    SubmissionBlind.InspectStory("Page 1 of 3", CancellationToken.None).Count == 0 &&
+                    SubmissionBlind.InspectStory(new string('x', 16385), CancellationToken.None)
+                        .Single().Level == SubmissionLevel.Unknown, "empty story or oversize boundary");
+                try { SubmissionBlind.InspectStory("Page 1", new CancellationToken(true)); throw new Exception("cancel ignored"); }
+                catch (OperationCanceledException) { }
+            });
             Run("Submission IDs survive title edits, identical captions and row reordering", () =>
             {
                 SubmissionCheck Row(string id, string title, string detail, int instance = 1) =>

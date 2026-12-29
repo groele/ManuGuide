@@ -282,6 +282,8 @@
     <Compile Include="Services\SubmissionReadiness.cs" />
     <Compile Include="Services\DocumentEvidence.cs" />
     <Compile Include="Services\PackageReader.cs" />
+    <Compile Include="Services\DocxPrivacy.cs" />
+    <Compile Include="Services\HeaderFooterPrivacy.cs" />
     <Compile Include="Services\PackageReferences.cs" />
     <Compile Include="UI\JournalRevisionDialog.cs" />
     <Compile Include="UI\PackageAuditDialog.cs" />
@@ -372,7 +374,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>3.8.0.0</ApplicationVersion>
+    <ApplicationVersion>3.9.0.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

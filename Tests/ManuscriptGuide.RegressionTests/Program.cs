@@ -87,6 +87,9 @@ namespace ManuscriptGuide.RegressionTests
                 RunSettingsRoundTripTests();
                 RunPackageAuditTests();
                 RunPackageReaderEvidenceTests();
+                RunDocxPrivacyTests();
+                RunHeaderFooterPrivacyTests();
+                RunPackagePrivacyTests();
                 RunPackageDialogUsabilityTests();
                 RunPackageReferenceCoverageTests();
                 RunDocumentEvidenceTests();
@@ -182,6 +185,9 @@ namespace ManuscriptGuide.RegressionTests
             RunSubmissionPlanTests();
             RunPackageAuditTests();
             RunPackageReaderEvidenceTests();
+            RunDocxPrivacyTests();
+            RunHeaderFooterPrivacyTests();
+            RunPackagePrivacyTests();
             RunPackageDialogUsabilityTests();
             RunPackageReferenceCoverageTests();
             RunDocumentEvidenceTests();

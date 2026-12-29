@@ -78,6 +78,9 @@
     <Compile Include="ManuscriptVersionDiffTests.cs" />
     <Compile Include="PackageAuditTests.cs" />
     <Compile Include="PackageReaderEvidenceTests.cs" />
+    <Compile Include="DocxPrivacyTests.cs" />
+    <Compile Include="HeaderFooterPrivacyTests.cs" />
+    <Compile Include="PackagePrivacyTests.cs" />
     <Compile Include="PackageDialogUsabilityTests.cs" />
     <Compile Include="PackageReferenceCoverageTests.cs" />
     <Compile Include="DocumentEvidenceTests.cs" />

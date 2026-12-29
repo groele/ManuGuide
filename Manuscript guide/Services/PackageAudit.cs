@@ -10,6 +10,9 @@ namespace Manuscript_guide.Services
 {
     public enum PackageRole { Main, Captions, Supplement, Response }
 
+    /// <summary>Additional saved-file privacy checks. None preserves the normal submission checks.</summary>
+    public enum PackagePrivacyScope { None, Main, All }
+
     public sealed class PackageInput
     {
         public PackageInput(PackageRole role, string path) { Role = role; Path = path; }
@@ -41,8 +44,9 @@ namespace Manuscript_guide.Services
     public sealed class PackageResult
     {
         internal PackageResult(int files, int read, List<PackageFinding> findings,
-            List<PackageEvidence> evidence = null)
+            List<PackageEvidence> evidence = null, PackagePrivacyScope privacy = PackagePrivacyScope.None)
         {
+            PrivacyScope = privacy;
             FileCount = files;
             ReadCount = read;
             Findings = findings.AsReadOnly();
@@ -54,6 +58,8 @@ namespace Manuscript_guide.Services
                 (docx > 0 && text > 0 ? " · " : "") +
                 (text > 0 ? $"TXT 仅文字 {text} 份" : "") +
                 (files > read ? $" · 未完整读取 {files - read} 份" : "");
+            if (privacy != PackagePrivacyScope.None)
+                EvidenceSummary = PrivacyLabel + (EvidenceSummary.Length == 0 ? "" : "  ·  " + EvidenceSummary);
             ReviewCount = findings.Count(row => row.Level == "Review");
             UnknownCount = findings.Count(row => row.Level == "Unknown");
         }
@@ -61,6 +67,11 @@ namespace Manuscript_guide.Services
         public IReadOnlyList<PackageFinding> Findings { get; }
         public IReadOnlyList<PackageEvidence> Evidence { get; }
         public string EvidenceSummary { get; }
+        public PackagePrivacyScope PrivacyScope { get; }
+        private string PrivacyLabel => PrivacyScope == PackagePrivacyScope.Main ? "文件隐私复查 · 仅主稿" :
+            PrivacyScope == PackagePrivacyScope.All ? "文件隐私复查 · 全部文件" : "";
+        private const string PrivacyLimits = "TXT 仅查文字。DOCX 另查常规作者属性、批注记录和页眉页脚线索。" +
+            "文件名、图片、自引和自定义属性仍需人工核对。未发现线索不代表已匿名。";
         public int ReadCount { get; }
         public int FileCount { get; }
         public int ReviewCount { get; }
@@ -71,6 +82,8 @@ namespace Manuscript_guide.Services
         public string ToText()
         {
             var output = new StringBuilder("ManuGuide 交稿文件核对").AppendLine().AppendLine(Summary);
+            if (PrivacyScope != PackagePrivacyScope.None)
+                output.AppendLine().AppendLine(PrivacyLabel).AppendLine(PrivacyLimits);
             foreach (var row in Findings)
                 output.AppendLine().Append('[').Append(row.Label).Append("] ").AppendLine(row.Title).AppendLine(row.Detail);
             return output.ToString();
@@ -110,13 +123,15 @@ namespace Manuscript_guide.Services
                 .Append(WebUtility.HtmlEncode(Summary)).Append("</p>");
             if (EvidenceSummary.Length != 0)
                 output.Append("<small>").Append(WebUtility.HtmlEncode(EvidenceSummary)).Append("</small>");
+            if (PrivacyScope != PackagePrivacyScope.None)
+                output.Append("<p>").Append(PrivacyLimits).Append("</p>");
             // Unknown and Review precede Info in both views, preserving full-report numbers.
             var groups = OrderedFindings.Where(row => !pendingOnly || row.Level != "Info")
                 .GroupBy(row => row.Level).ToList();
             if (pendingOnly)
             {
                 output.Append("<p><strong>仅列待办</strong> · 包含全部未核验和待确认项目，省略说明项。")
-                    .Append("仅限所选文件的已保存内容，实时修订、文档属性与版式请在 Word 中另查。</p>");
+                    .Append("仅限所选文件的已保存内容，实时修订、未保存的更改与版式请在 Word 中另查。</p>");
                 if (groups.Count == 0)
                     return output.Append("</header><main><p>本次所选范围内没有待办项。请另行确认期刊的其他要求。</p></main></body></html>").ToString();
             }
@@ -154,6 +169,7 @@ namespace Manuscript_guide.Services
             internal int Position;
             internal PackageRole Role;
             internal PackageReader.Snapshot Snapshot;
+            internal List<PackageFinding> Privacy;
             internal PackageReferences.Document Document;
             internal string Error;
         }
@@ -170,9 +186,11 @@ namespace Manuscript_guide.Services
 
         internal static PackageResult RunSelected(IReadOnlyList<PackageInput> inputs, JournalStandard journal, string acronymExceptions,
             bool inspectTerms, bool inspectFiles, CancellationToken token, bool inspectMain = false,
-            PackageReader.FileStamp[] stamps = null)
+            PackageReader.FileStamp[] stamps = null, PackagePrivacyScope privacy = PackagePrivacyScope.None)
         {
             token.ThrowIfCancellationRequested();
+            if (privacy != PackagePrivacyScope.None && privacy != PackagePrivacyScope.Main && privacy != PackagePrivacyScope.All)
+                throw new ArgumentOutOfRangeException(nameof(privacy));
             var rows = new List<PackageFinding>();
             int count = inputs?.Count ?? 0;
             // This optional, caller-owned buffer is used only by the local window.
@@ -188,7 +206,7 @@ namespace Manuscript_guide.Services
                 inputs.Count(i => i.Role == PackageRole.Main) != 1)
             {
                 rows.Add(new PackageFinding("Unknown", "文件角色", "请指定一份主稿。主稿与全部附件合计最多 20 个文件。"));
-                return new PackageResult(count, 0, rows);
+                return new PackageResult(count, 0, rows, privacy: privacy);
             }
 
             PackageTerminology terminology = null;
@@ -224,7 +242,10 @@ namespace Manuscript_guide.Services
                         source.Error = "本次已达到 800 万字符的读取上限。";
                         continue;
                     }
-                    var snapshot = PackageReader.Read(item.Path, token);
+                    if (privacy == PackagePrivacyScope.All ||
+                        (privacy == PackagePrivacyScope.Main && item.Role == PackageRole.Main))
+                        source.Privacy = new List<PackageFinding>();
+                    var snapshot = PackageReader.Read(item.Path, token, source.Privacy);
                     if (!seen.Add(snapshot.Path))
                     {
                         source.Error = "同一文件只能选择一次，请检查重复选择与角色。";
@@ -259,6 +280,8 @@ namespace Manuscript_guide.Services
                 }
                 var observed = source.Snapshot.Evidence;
                 evidence.Add(new PackageEvidence(source.Position, source.Role, observed));
+                if (source.Privacy != null)
+                    AppendPrivacy(source, rows, inspectMain && source.Role == PackageRole.Main, token);
                 if (observed.Partial)
                 {
                     rows.Add(new PackageFinding("Unknown", source.Name + " · 正文范围", observed.Summary));
@@ -305,9 +328,10 @@ namespace Manuscript_guide.Services
             if (evidence.Any(item => item.Evidence.Source == "DOCX"))
                 rows.Add(new PackageFinding("Info", "DOCX 统计口径", DocumentEvidence.DocxScope));
             rows.Add(new PackageFinding("Info", "核对范围",
-                "文件按选取顺序匿名标记。仅核对已保存的主文档文字或 UTF-8 文本。补充材料中的普通编号按补图或补表处理。" +
+                "文件按选取顺序匿名标记。图表核对基于已保存的主文档文字或 UTF-8 文本。补充材料中的普通编号按补图或补表处理。" +
                 "回复信不作为图注来源。只比较有明确标签的标题。所有可读文件核对常见占位符、模板语和交叉引用报错。" +
-                "段号按提取文字的换行计算，包含空行。图像、版式、页眉页脚、脚注和文本框需另行核对。"));
+                "段号按提取文字的换行计算，包含空行。图像、版式、脚注和文本框需另行核对。" +
+                (privacy == PackagePrivacyScope.None ? "页眉页脚未核对。" : "页眉页脚只核对常规身份线索。")));
             token.ThrowIfCancellationRequested();
             // Text and term checks can take time. A change to an earlier file
             // invalidates all cross-file inferences, even if its role stayed the same.
@@ -322,13 +346,35 @@ namespace Manuscript_guide.Services
                     bool current = pass == 0 ? source.Snapshot.StillCurrent(token) : source.Snapshot.MetadataCurrent(token);
                     if (!current)
                         return new PackageResult(count, 0, new List<PackageFinding> {
-                            new PackageFinding("Unknown", source.Name, "文件在比对期间发生变化。已丢弃本组结果，请保存后重新核对。") });
+                            new PackageFinding("Unknown", source.Name, "文件在比对期间发生变化。已丢弃本组结果，请保存后重新核对。") }, privacy: privacy);
                 }
             }
             if (stamps != null)
                 foreach (var source in sources)
                     if (source.Error == null) stamps[source.Position - 1] = source.Snapshot.Stamp;
-            return new PackageResult(count, documents.Count, rows, evidence);
+            return new PackageResult(count, documents.Count, rows, evidence, privacy);
+        }
+
+        private static void AppendPrivacy(Source source, List<PackageFinding> rows,
+            bool mainTextAlreadyCovered, CancellationToken token)
+        {
+            string prefix = source.Name + " · ";
+            foreach (var finding in source.Privacy)
+                rows.Add(new PackageFinding(finding.Level, prefix + finding.Title, finding.Detail));
+            var evidence = source.Snapshot.Evidence;
+            if (evidence.HiddenRuns > 0)
+                rows.Add(new PackageFinding("Review", prefix + "隐藏文字",
+                    "主文档含显式隐藏文字。请在 Word 中显示隐藏文字并确认是否包含身份信息。"));
+            // The main submission pass already covers visible-text privacy.
+            // Unresolved main stories must never yield an absence claim.
+            if (mainTextAlreadyCovered || evidence.Partial) return;
+            foreach (var check in SubmissionBlind.InspectBlindText(source.Snapshot.Text, token))
+            {
+                if (check.RuleId == "blind.boundary") continue;
+                string level = check.Level == SubmissionLevel.Info ? "Info" :
+                    check.Level == SubmissionLevel.Unknown ? "Unknown" : "Review";
+                rows.Add(new PackageFinding(level, prefix + check.Title, check.Detail));
+            }
         }
     }
 }

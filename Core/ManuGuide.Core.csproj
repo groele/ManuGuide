@@ -47,6 +47,8 @@
     <Compile Include="..\Manuscript guide\Services\MultiPatternTextMatcher.cs"><Link>Shared\MultiPatternTextMatcher.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\DocumentEvidence.cs"><Link>Shared\DocumentEvidence.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageReader.cs"><Link>Shared\PackageReader.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\DocxPrivacy.cs"><Link>Shared\DocxPrivacy.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\HeaderFooterPrivacy.cs"><Link>Shared\HeaderFooterPrivacy.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PackageReferences.cs"><Link>Shared\PackageReferences.cs</Link></Compile>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

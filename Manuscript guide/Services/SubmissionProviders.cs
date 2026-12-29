@@ -58,7 +58,7 @@ namespace Manuscript_guide.Services
 
         internal static readonly IReadOnlyList<SubmissionProvider> Catalog = Validate(new[] {
             Host,
-            new SubmissionProvider("privacy.blind", 2, "双盲线索", SubmissionSource.VisibleText,
+            new SubmissionProvider("privacy.blind", 3, "双盲线索", SubmissionSource.VisibleText,
                 SubmissionDisclosure.Summary, "未开启双盲核验", (p, b) => b,
                 (text, p, token) => SubmissionBlind.InspectBlindText(text, token), p => string.Empty),
             new SubmissionProvider("structure.sections", 2, "稿件章节", SubmissionSource.VisibleText,

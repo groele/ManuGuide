@@ -1,4 +1,5 @@
 """Black-box checks for the built offline CLI. Python 3.9+ standard library."""
+from html import escape, unescape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
@@ -239,6 +240,86 @@ def check(work):
         profile_file(plan, bad)
         assert '规范脚本第' in run(3, 'submit', main37, '--journal', plan)
     print('PASS  CLI submit rejects invalid modifiers and oversized policies, detects duplicate role content and handles partial documents')
+
+    # An identified reply can be legitimate. It must stay out of a main-only privacy review.
+    signed = work / 'SECRET-signed.txt'
+    signed.write_text(letter.read_text(encoding='utf-8') +
+                      '\nCorresponding author: SECRET Signer\nSECRET_mail@example.test', encoding='utf-8')
+    before = {f: digest(f) for f in (main37, letter, signed, plan)}
+    denied = work / 'privacy-denied.html'
+    for invalid in [('package', main37, '--privacy', 'auto'), ('submit', main37, '--privacy', 'none'),
+                    ('package', main37, '--privacy', 'main', '--privacy', 'all'),
+                    ('submit', main37, '--privacy', 'all', '--privacy', 'all'),
+                    ('text', main37, '--privacy', 'all'), ('profile', plan, '--privacy', 'main')]:
+        run(3, *invalid, '--out', denied)
+        assert not denied.exists()
+    run(3, 'submit', main37, '--privacy')
+    for mode in ('package', 'submit'):
+        for scope, label in [('main', '仅主稿'), ('all', '全部文件')]:
+            dest = work / f'{mode}-{scope}.html'
+            code = 0 if mode == 'package' and scope == 'main' else 1
+            summary = run(code, mode, main37, '--response', signed, '--privacy', scope, '--out', dest)
+            report = unescape(dest.read_text(encoding='utf-8'))
+            assert all('文件隐私复查 · ' + label in part for part in (summary, report))
+            for item in ('邮箱线索', '作者与单位线索'):
+                assert ('回复信 #2 · ' + item in report) == (scope == 'all')
+            assert all(key not in summary + report for key in
+                       ('SECRET', 'example.test', 'Signer', 'A short synthetic', 'Thank you', str(work.resolve())))
+    assert all(digest(f) == value for f, value in before.items())
+    print('PASS  CLI package and submit validate privacy options and isolate a signed reply from main-only review')
+
+    # Minimal OPC package with linked comments, core properties and an address split by Word formatting.
+    def privacy_docx(broken):
+        docx = work / ('SECRET-broken.docx' if broken else 'SECRET-saved.docx')
+        w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+        r = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+        rels = 'http://schemas.openxmlformats.org/package/2006/relationships'
+        cp = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties'
+        mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.'
+        body = ''.join(f'<w:p><w:r><w:t>{escape(line)}</w:t></w:r></w:p>'
+                       for line in main37.read_text(encoding='utf-8').splitlines())
+        core = (f'<cp:coreProperties xmlns:cp="{cp}" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                '<dc:creator>SECRET Creator</dc:creator><cp:lastModifiedBy>SECRET Editor</cp:lastModifiedBy>')
+        with zipfile.ZipFile(docx, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('[Content_Types].xml',
+                       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                       '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
+                       f'<Override PartName="/word/document.xml" ContentType="{mime}document.main+xml"/>'
+                       f'<Override PartName="/word/comments.xml" ContentType="{mime}comments+xml"/>'
+                       f'<Override PartName="/word/header1.xml" ContentType="{mime}header+xml"/></Types>')
+            z.writestr('_rels/.rels', f'<Relationships xmlns="{rels}">'
+                       f'<Relationship Id="rId1" Type="{r}/officeDocument" Target="word/document.xml"/>'
+                       f'<Relationship Id="rId2" Type="{rels}/metadata/core-properties" Target="docProps/core.xml"/>'
+                       '</Relationships>')
+            z.writestr('word/_rels/document.xml.rels', f'<Relationships xmlns="{rels}">'
+                       f'<Relationship Id="rId1" Type="{r}/header" Target="header1.xml"/>'
+                       f'<Relationship Id="rId2" Type="{r}/comments" Target="comments.xml"/></Relationships>')
+            z.writestr('word/document.xml', f'<w:document xmlns:w="{w}" xmlns:r="{r}"><w:body>{body}'
+                       '<w:p><w:r><w:commentReference w:id="0"/></w:r></w:p>'
+                       '<w:sectPr><w:headerReference w:type="default" r:id="rId1"/></w:sectPr></w:body></w:document>')
+            z.writestr('docProps/core.xml', core + ('' if broken else '</cp:coreProperties>'))
+            z.writestr('word/comments.xml', f'<w:comments xmlns:w="{w}"><w:comment w:id="0" w:author="SECRET Reviewer">'
+                       '<w:p><w:r><w:t>SECRET Annotation</w:t></w:r></w:p></w:comment></w:comments>')
+            z.writestr('word/header1.xml', f'<w:hdr xmlns:w="{w}"><w:p><w:r><w:t>SECRET_header@</w:t></w:r>'
+                       '<w:r><w:rPr><w:b/></w:rPr><w:t>example.test</w:t></w:r></w:p></w:hdr>')
+        return docx
+
+    for broken in (False, True):
+        docx = privacy_docx(broken)
+        before = digest(docx)
+        assert '文件隐私复查' not in run(0, 'package', docx)
+        dest = docx.with_suffix('.html')
+        summary = run(2 if broken else 1, 'package', docx, '--privacy', 'main', '--view', 'pending', '--out', dest)
+        report = unescape(dest.read_text(encoding='utf-8'))
+        assert '已读取 1/1' in summary and '仅列待办' in report
+        assert ('未核验' if broken else '待确认') + '</span>主稿 #1 · 文档作者属性' in report
+        assert all('待确认</span>主稿 #1 · ' + title in report for title in ('文档批注', '页眉身份线索'))
+        assert '1 条含作者或姓名缩写' in report and '邮箱或邮件链接' in report
+        assert all(key not in summary + report for key in
+                   ('SECRET', 'Creator', 'Editor', 'Reviewer', 'Annotation', 'example.test', 'Fictional article', str(work.resolve())))
+        assert digest(docx) == before
+    print('PASS  CLI saved DOCX privacy redacts properties, comments and split-run headers, preserving evidence on damaged metadata')
 
 
 if __name__ == '__main__':

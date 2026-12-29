@@ -153,7 +153,8 @@ namespace Manuscript_guide.Services
             { throw new InvalidDataException("仅支持明确选择的本地可用文件。请检查文件路径、可用性及读取权限。"); }
         }
 
-        internal static Snapshot Read(string path, CancellationToken token)
+        internal static Snapshot Read(string path, CancellationToken token,
+            List<PackageFinding> privacy = null)
         {
             token.ThrowIfCancellationRequested();
             try
@@ -184,7 +185,7 @@ namespace Manuscript_guide.Services
                         text = ReadUtf8(stream, token);
                         evidence = new DocumentEvidence("TXT", null, null, null, null, null, null, null);
                     }
-                    else text = ReadWord(stream, token, out evidence);
+                    else text = ReadWord(stream, token, out evidence, privacy: privacy);
                 }
                 token.ThrowIfCancellationRequested();
                 // Even a wholly unresolved alternative carries an explicit coverage result.
@@ -265,7 +266,7 @@ namespace Manuscript_guide.Services
         }
 
         private static string ReadWord(Stream stream, CancellationToken token, out DocumentEvidence evidence,
-            byte[] package = null, bool validateOnly = false)
+            byte[] package = null, bool validateOnly = false, List<PackageFinding> privacy = null)
         {
             evidence = null;
             bool version = package != null;
@@ -303,12 +304,24 @@ namespace Manuscript_guide.Services
                 }
                 if (body == null) throw new Rejected(InvalidWord);
                 if (body.Length > MaxXml) throw new Rejected(TooLarge);
+                // Optional checks inspect the same saved bytes as the primary story.
+                // Never read unrelated parts during version recovery or plain text checks.
+                var sections = privacy != null && !version ? new HeaderFooterPrivacy.SectionLinks() : null;
                 var options = new XmlReaderSettings { XmlResolver = null, DtdProcessing = DtdProcessing.Prohibit,
                     MaxCharactersInDocument = MaxXml, IgnoreProcessingInstructions = true, IgnoreComments = true };
                 using (var data = body.Open())
                 using (var reader = XmlReader.Create(data, options))
                 {
-                    if (!validateOnly) return Story(reader, token, version, links, out evidence);
+                    if (!validateOnly)
+                    {
+                        string text = Story(reader, token, version, links, out evidence, sections);
+                        if (sections != null)
+                        {
+                            privacy.AddRange(DocxPrivacy.Inspect(zip, token));
+                            privacy.AddRange(HeaderFooterPrivacy.Inspect(zip, token, sections));
+                        }
+                        return text;
+                    }
                     reader.MoveToContent();
                     if (reader.LocalName != "document" || reader.NamespaceURI != W && reader.NamespaceURI != Strict)
                         throw new Rejected(InvalidWord);
@@ -611,7 +624,7 @@ namespace Manuscript_guide.Services
         // One bounded pass. Count explicit XML signals only, never inherited styles, inferred
         // languages or an alternative branch the local reader cannot reliably select.
         private static string Story(XmlReader reader, CancellationToken token, bool version, HashSet<string> links,
-            out DocumentEvidence evidence)
+            out DocumentEvidence evidence, HeaderFooterPrivacy.SectionLinks sections)
         {
             var text = new StringBuilder();
             // A field without a stored result must not silently erase a citation.
@@ -633,6 +646,7 @@ namespace Manuscript_guide.Services
                 token.ThrowIfCancellationRequested();
                 if (reader.Depth > 128 || text.Length > MaxText) throw new Rejected(TooLarge);
                 if (version) VersionPackage.CheckLinks(reader, links);
+                else sections?.Observe(reader);
                 if (pendingRevision >= 0)
                 {
                     if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == pendingRevision)

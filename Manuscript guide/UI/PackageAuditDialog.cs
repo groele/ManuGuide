@@ -61,6 +61,12 @@ namespace Manuscript_guide.UI
         private readonly Button remove = Action("移除");
         private readonly Button run = Action("开始核对");
         private readonly Button export = Action("导出清单…");
+        private readonly ComboBox privacy = new ComboBox
+        {
+            MinHeight = 32, Width = 150, Margin = new Thickness(0, 0, 10, 0), IsTextSearchEnabled = false,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "额外检查已保存文件的身份线索。仅主稿适合单独提交署名回复信，全部文件包括每份附件。"
+        };
         private readonly Button close = Action("关闭");
         private readonly CheckBox pending = new CheckBox { Content = "只看待办", VerticalAlignment = VerticalAlignment.Center };
         private readonly WrapPanel toolbar = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
@@ -167,6 +173,18 @@ namespace Manuscript_guide.UI
             };
             close.Margin = new Thickness(0);
             close.Click += (s, e) => { if (active != null) CancelRun(); else window?.Close(); };
+            privacy.Items.Add("隐私复查 · 关");
+            privacy.Items.Add("隐私复查 · 仅主稿");
+            privacy.Items.Add("隐私复查 · 全部文件");
+            privacy.SelectedIndex = 0;
+            AutomationProperties.SetName(privacy, "文件隐私复查范围");
+            AutomationProperties.SetHelpText(privacy, (string)privacy.ToolTip);
+            privacy.PreviewMouseWheel += (s, e) => { if (!privacy.IsDropDownOpen) e.Handled = true; };
+            privacy.SelectionChanged += (s, e) =>
+            {
+                if (active == null) ResetChecks();
+            };
+            footer.Children.Add(privacy);
             footer.Children.Add(run);
             footer.Children.Add(export);
             footer.Children.Add(close);
@@ -291,6 +309,9 @@ namespace Manuscript_guide.UI
                     "仅检查已保存的正文。" + Environment.NewLine;
             else if (hasStudy)
                 preview += "勾选“核对主稿”后才检查条件声明。" + Environment.NewLine;
+            if (privacy.SelectedIndex > 0)
+                preview += (privacy.SelectedIndex == 1 ? "仅复查主稿的身份线索。" : "复查主稿与附件的身份线索。") +
+                    "DOCX 另查常规作者属性、批注及页眉页脚。TXT 仅查文字。" + Environment.NewLine;
             findings.Text = preview + (useTerms.IsChecked == true
                 ? "同时核对已启用的期刊用词。清单只列规则编号、文件角色、次数和段号。字体与正斜体请在 Word 中检查。"
                 : "核对结果使用角色和编号标识文件。导出的清单不含文件路径、文件名或原文。");
@@ -487,6 +508,7 @@ namespace Manuscript_guide.UI
             toolbar.IsEnabled = listing.IsEnabled = idle;
             UpdateSelection();
             choose.IsEnabled = idle;
+            privacy.IsEnabled = idle;
             useMain.IsEnabled = idle;
             useFiles.IsEnabled = idle && requirements != null;
             useTerms.IsEnabled = idle && canCheckTerms;
@@ -623,7 +645,9 @@ namespace Manuscript_guide.UI
             }
             bool checkTerms = useTerms.IsChecked == true, checkFiles = useFiles.IsChecked == true;
             bool checkMain = useMain.IsChecked == true;
-            int options = (checkTerms ? 1 : 0) | (checkFiles ? 2 : 0) | (checkMain ? 4 : 0);
+            var privacyScope = (PackagePrivacyScope)privacy.SelectedIndex;
+            int options = (checkTerms ? 1 : 0) | (checkFiles ? 2 : 0) | (checkMain ? 4 : 0) |
+                ((int)privacyScope << 3);
             var before = options == reviewedOptions ? reviewedFiles : null;
             var profile = checkTerms || checkFiles || checkMain ? journal : null;
             bool verify = destination != null && before?.Length == snapshot.Length &&
@@ -644,7 +668,7 @@ namespace Manuscript_guide.UI
                     token.ThrowIfCancellationRequested();
                     var stamps = reused ? before : new PackageReader.FileStamp[snapshot.Length];
                     var current = reused ? previous : await Task.Run(() => PackageAudit.RunSelected(snapshot, profile,
-                        acronymExceptions, checkTerms, checkFiles, token, checkMain, stamps), token);
+                        acronymExceptions, checkTerms, checkFiles, token, checkMain, stamps, privacyScope), token);
                     token.ThrowIfCancellationRequested();
                     string changed = reused ? "" : ChangedFiles(snapshot, before, stamps);
                     ShowResult(current);

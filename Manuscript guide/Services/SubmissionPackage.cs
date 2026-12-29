@@ -36,7 +36,7 @@ namespace Manuscript_guide.Services
             rows.Add(new PackageFinding("Info", source + " · 投稿核验范围",
                 "已按双盲模式检查 " + modules + " 组主稿项目（" +
                 string.Join("、", report.Groups.Where(g => g.Provider.Source != SubmissionSource.Word).Select(g => g.Name)) +
-                "）。仅核对已保存文字。文档属性、实时批注、格式与修复结果仍需在 Word 中确认。"));
+                "）。以上主稿项目只核对已保存文字。请在 Word 中复核属性、实时批注、格式与修复结果。"));
         }
     }
 }

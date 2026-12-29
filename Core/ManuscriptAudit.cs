@@ -8,8 +8,8 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Core")]
-[assembly: AssemblyVersion("3.8.0.0")]
-[assembly: AssemblyFileVersion("3.8.0.0")]
+[assembly: AssemblyVersion("3.9.0.0")]
+[assembly: AssemblyFileVersion("3.9.0.0")]
 
 namespace ManuGuide
 {
@@ -17,19 +17,29 @@ namespace ManuGuide
     public static class ManuscriptAudit
     {
         public static PackageResult CheckPackage(IReadOnlyList<PackageInput> files, string journalPath = null,
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            CheckPackage(files, journalPath, cancellationToken, PackagePrivacyScope.None);
+
+        /// <summary>Optionally inspect saved identities, comments and running headers without opening Word.</summary>
+        public static PackageResult CheckPackage(IReadOnlyList<PackageInput> files, string journalPath,
+            CancellationToken cancellationToken, PackagePrivacyScope privacy)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return PackageAudit.Run(files, ReadJournal(journalPath), cancellationToken);
+            return PackageAudit.RunSelected(files, ReadJournal(journalPath), null, true, true, cancellationToken, privacy: privacy);
         }
 
         /// <summary>Inspect the main text and selected files in one read-only, anonymized pass.</summary>
         public static PackageResult CheckSubmission(IReadOnlyList<PackageInput> files, string journalPath = null,
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default(CancellationToken)) =>
+            CheckSubmission(files, journalPath, cancellationToken, PackagePrivacyScope.None);
+
+        /// <summary>Combine submission checks with explicit saved-file privacy checks for selected roles.</summary>
+        public static PackageResult CheckSubmission(IReadOnlyList<PackageInput> files, string journalPath,
+            CancellationToken cancellationToken, PackagePrivacyScope privacy)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var journal = ReadProfileInput(journalPath, "投稿", out _);
-            return PackageAudit.RunSelected(files, journal, null, true, true, cancellationToken, inspectMain: true);
+            return PackageAudit.RunSelected(files, journal, null, true, true, cancellationToken, inspectMain: true, privacy: privacy);
         }
 
         private static JournalStandard ReadJournal(string journalPath) => ReadJournal(journalPath, out _);
