@@ -8,8 +8,8 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Core")]
-[assembly: AssemblyVersion("3.7.0.0")]
-[assembly: AssemblyFileVersion("3.7.0.0")]
+[assembly: AssemblyVersion("3.8.0.0")]
+[assembly: AssemblyFileVersion("3.8.0.0")]
 
 namespace ManuGuide
 {
@@ -96,7 +96,7 @@ namespace ManuGuide
                 trial = JournalTrial.Run(current, candidate, snapshot.Text, cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            if (!snapshot.StillCurrent()) throw new InvalidDataException("样稿在试跑期间已变化，请重新核对。");
+            if (!snapshot.StillCurrent(cancellationToken)) throw new InvalidDataException("样稿在试跑期间已变化，请重新核对。");
             return new ProfileInspection(profile, trial, snapshot.Evidence);
         }
 
@@ -105,7 +105,7 @@ namespace ManuGuide
         {
             var snapshot = PackageReader.Read(path, cancellationToken);
             var result = Analyze(snapshot.Text, snapshot.Evidence, journalPath, blind, cancellationToken);
-            if (!snapshot.StillCurrent()) throw new InvalidDataException("文件在核验期间已变化，请重新检查。");
+            if (!snapshot.StillCurrent(cancellationToken)) throw new InvalidDataException("文件在核验期间已变化，请重新检查。");
             return result;
         }
 

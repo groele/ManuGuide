@@ -80,7 +80,12 @@ namespace Manuscript_guide.Services
         internal PackageFinding[] OrderedFindings => Findings.OrderBy(row =>
             row.Level == "Unknown" ? 0 : row.Level == "Review" ? 1 : 2).ToArray();
 
-        public string ToHtml()
+        public string ToHtml() => RenderHtml(false);
+
+        /// <summary>Share only outstanding review items and unverified coverage, with the original item numbers.</summary>
+        public string ToPendingHtml() => RenderHtml(true);
+
+        private string RenderHtml(bool pendingOnly)
         {
             var output = new StringBuilder("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">" +
                 "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
@@ -105,8 +110,16 @@ namespace Manuscript_guide.Services
                 .Append(WebUtility.HtmlEncode(Summary)).Append("</p>");
             if (EvidenceSummary.Length != 0)
                 output.Append("<small>").Append(WebUtility.HtmlEncode(EvidenceSummary)).Append("</small>");
-            var ordered = OrderedFindings;
-            var groups = ordered.GroupBy(row => row.Level).ToList();
+            // Unknown and Review precede Info in both views, preserving full-report numbers.
+            var groups = OrderedFindings.Where(row => !pendingOnly || row.Level != "Info")
+                .GroupBy(row => row.Level).ToList();
+            if (pendingOnly)
+            {
+                output.Append("<p><strong>仅列待办</strong> · 包含全部未核验和待确认项目，省略说明项。")
+                    .Append("仅限所选文件的已保存内容，实时修订、文档属性与版式请在 Word 中另查。</p>");
+                if (groups.Count == 0)
+                    return output.Append("</header><main><p>本次所选范围内没有待办项。请另行确认期刊的其他要求。</p></main></body></html>").ToString();
+            }
             string Heading(string level) => level == "Unknown" ? "未核验" : level == "Review" ? "待确认" : "范围与说明";
             string Anchor(string level) => level == "Unknown" ? "unknown" : level == "Review" ? "review" : "scope";
             output.Append("<nav aria-label=\"核对清单目录\">");
@@ -156,11 +169,19 @@ namespace Manuscript_guide.Services
             CancellationToken token) => RunSelected(inputs, journal, acronymExceptions, true, true, token);
 
         internal static PackageResult RunSelected(IReadOnlyList<PackageInput> inputs, JournalStandard journal, string acronymExceptions,
-            bool inspectTerms, bool inspectFiles, CancellationToken token, bool inspectMain = false)
+            bool inspectTerms, bool inspectFiles, CancellationToken token, bool inspectMain = false,
+            PackageReader.FileStamp[] stamps = null)
         {
             token.ThrowIfCancellationRequested();
             var rows = new List<PackageFinding>();
             int count = inputs?.Count ?? 0;
+            // This optional, caller-owned buffer is used only by the local window.
+            // Incomplete or aborted runs must not leave reusable file identities.
+            if (stamps != null)
+            {
+                if (stamps.Length != count) throw new ArgumentException(nameof(stamps));
+                Array.Clear(stamps, 0, count);
+            }
             // Freeze role and order before the first potentially slow file read.
             if (count > 0 && count <= MaxFiles) inputs = inputs.ToArray();
             if (count == 0 || count > MaxFiles || inputs.Count != count || inputs.Any(i => i == null || !Enum.IsDefined(typeof(PackageRole), i.Role)) ||
@@ -229,7 +250,7 @@ namespace Manuscript_guide.Services
             foreach (var source in sources)
             {
                 token.ThrowIfCancellationRequested();
-                if (source.Error == null && !source.Snapshot.StillCurrent())
+                if (source.Error == null && !source.Snapshot.MetadataCurrent(token))
                     source.Error = "文件在核对期间发生变化或已无法读取，请保存后重新核对。";
                 if (source.Error != null)
                 {
@@ -290,13 +311,23 @@ namespace Manuscript_guide.Services
             token.ThrowIfCancellationRequested();
             // Text and term checks can take time. A change to an earlier file
             // invalidates all cross-file inferences, even if its role stayed the same.
-            foreach (var source in sources)
+            // Later attachments may take longer to read than a main file. Recheck
+            // metadata across the entire set after the last content verification.
+            for (int pass = 0; pass < 2; ++pass)
             {
-                token.ThrowIfCancellationRequested();
-                if (source.Error != null || source.Snapshot.StillCurrent()) continue;
-                return new PackageResult(count, 0, new List<PackageFinding> {
-                    new PackageFinding("Unknown", source.Name, "文件在比对期间发生变化。已丢弃本组结果，请保存后重新核对。") });
+                foreach (var source in sources)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (source.Error != null) continue;
+                    bool current = pass == 0 ? source.Snapshot.StillCurrent(token) : source.Snapshot.MetadataCurrent(token);
+                    if (!current)
+                        return new PackageResult(count, 0, new List<PackageFinding> {
+                            new PackageFinding("Unknown", source.Name, "文件在比对期间发生变化。已丢弃本组结果，请保存后重新核对。") });
+                }
             }
+            if (stamps != null)
+                foreach (var source in sources)
+                    if (source.Error == null) stamps[source.Position - 1] = source.Snapshot.Stamp;
             return new PackageResult(count, documents.Count, rows, evidence);
         }
     }

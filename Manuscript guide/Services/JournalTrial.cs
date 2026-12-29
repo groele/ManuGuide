@@ -120,7 +120,7 @@ namespace Manuscript_guide.Services
             JournalStandards.Validate(journal, false);
             journal.ClearRepairPermissions();
             var policy = journal.PolicyForSubmission();
-            var result = new Evaluation { Trace = compare ? new JournalTrialDelta.Trace() : null };
+            var result = new Evaluation { Trace = compare ? new JournalTrialDelta.Trace(policy) : null };
             // "checks configured" is a selector, not a test or a manuscript requirement.
             result.Requirements = policy.Entries.Count(entry => entry.Key != "checks");
             int styles = 0;

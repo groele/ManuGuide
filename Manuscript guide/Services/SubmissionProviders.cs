@@ -67,7 +67,7 @@ namespace Manuscript_guide.Services
             new SubmissionProvider("structure.summary", 2, "摘要与声明", SubmissionSource.VisibleText,
                 SubmissionDisclosure.Summary, null, (p, b) => true,
                 InspectSummary, p => p.SummaryInputs + ":" + (p.StudyFactors.TryGetValue("data", out var data) ? data : "")),
-            new SubmissionProvider("declarations.conditional", 1, "条件声明", SubmissionSource.VisibleText,
+            new SubmissionProvider("declarations.conditional", 2, "条件声明", SubmissionSource.VisibleText,
                 SubmissionDisclosure.Summary, null, (p, b) => p.HasStudy,
                 ConditionalDeclarations.Inspect, p => p.StudyInputs + (p.RequireData ? ":1" : ":0")),
             new SubmissionProvider("length.body", 3, "正文篇幅", SubmissionSource.VisibleText,

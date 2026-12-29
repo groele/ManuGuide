@@ -27,6 +27,77 @@ namespace ManuscriptGuide.RegressionTests
                 throw new InvalidOperationException("Unsafe text projection");
             }
 
+            RunBackupTest("File stamps detect restored timestamps and equal-size edits across SHA-256 read blocks", root =>
+            {
+                var input = PackageText(root, PackageRole.Main, new string('x', 140000));
+                var before = PackageReader.Read(input.Path, token);
+                var original = File.ReadAllBytes(input.Path);
+                DateTime time = File.GetLastWriteTimeUtc(input.Path);
+                CheckBackup(before.Stamp.SameVersion(PackageReader.Read(input.Path, token).Stamp) &&
+                    !before.Stamp.SameVersion(null) && before.StillCurrent(token), "unstable stamp");
+                foreach (int offset in new[] { 3, 65535, 65536, original.Length - 1 })
+                {
+                    var copy = (byte[])original.Clone();
+                    copy[offset] = (byte)'z';
+                    File.WriteAllBytes(input.Path, copy);
+                    File.SetLastWriteTimeUtc(input.Path, time);
+                    var edited = PackageReader.Read(input.Path, token);
+                    CheckBackup(before.MetadataCurrent(token) && !before.StillCurrent() &&
+                        !before.Stamp.SameVersion(edited.Stamp) && edited.StillCurrent(token) &&
+                        edited.Text[offset - 3] == 'z', "same-metadata edit crossed an unchecked block");
+                }
+                File.WriteAllBytes(input.Path, original);
+                File.SetLastWriteTimeUtc(input.Path, time);
+                CheckBackup(before.Stamp.StillCurrent(token) && original.SequenceEqual(File.ReadAllBytes(input.Path)),
+                    "restoration or read-only check failed");
+                File.SetLastWriteTimeUtc(input.Path, time.AddMinutes(-1));
+                CheckBackup(!before.StillCurrent(token) &&
+                    !before.Stamp.SameVersion(PackageReader.Read(input.Path, token).Stamp), "timestamp-only change missed");
+                return Task.CompletedTask;
+            });
+
+            RunBackupTest("DOCX file stamps cover non-story bytes without treating partial text as complete", root =>
+            {
+                var doc = PackageDoc(root, "<w:p>" + visible + alternate +
+                    "<mc:Fallback>" + visible + "</mc:Fallback></mc:AlternateContent></w:p>");
+                // A valid one-byte ZIP comment changes no paragraph, XML part or CRC.
+                var archive = File.ReadAllBytes(doc.Path);
+                CheckBackup(BitConverter.ToUInt32(archive, archive.Length - 22) == 0x06054b50,
+                    "fixture already has a ZIP comment");
+                archive[archive.Length - 2] = 1;
+                var a = archive.Concat(new[] { (byte)'A' }).ToArray();
+                File.WriteAllBytes(doc.Path, a);
+                DateTime time = File.GetLastWriteTimeUtc(doc.Path);
+                var first = PackageReader.Read(doc.Path, token);
+                a[a.Length - 1] = (byte)'B';
+                File.WriteAllBytes(doc.Path, a);
+                File.SetLastWriteTimeUtc(doc.Path, time);
+                var second = PackageReader.Read(doc.Path, token);
+                CheckBackup(first.Evidence.Partial && second.Evidence.Partial && first.Text == second.Text &&
+                    first.MetadataCurrent(token) && !first.Stamp.StillCurrent(token) && second.StillCurrent() &&
+                    !first.Stamp.SameVersion(second.Stamp), "non-story edit or scope omitted");
+                Denied(() => PackageReader.ReadText(doc.Path, token), "可选正文");
+                return Task.CompletedTask;
+            });
+
+            RunBackupTest("Detached stamps preserve path identity, release handles and propagate cancelled rechecks", root =>
+            {
+                var input = PackageText(root, PackageRole.Response, "SECRET response");
+                var stamp = PackageReader.Read(input.Path, token).Stamp;
+                using (File.Open(input.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    CheckBackup(!stamp.StillCurrent(token), "locked file approved");
+                CheckBackup(stamp.StillCurrent(token), "lock persisted");
+                string other = Path.Combine(root, "another.txt");
+                File.Copy(input.Path, other);
+                File.SetLastWriteTimeUtc(other, File.GetLastWriteTimeUtc(input.Path));
+                CheckBackup(!stamp.SameVersion(PackageReader.Read(other, token).Stamp), "copy misidentified as original");
+                File.Move(input.Path, Path.Combine(root, "moved.txt"));
+                CheckBackup(!stamp.StillCurrent(token) && !stamp.ToString().Contains("SECRET"), "missing or exposed file");
+                try { stamp.StillCurrent(new CancellationToken(true)); throw new InvalidOperationException("cancel ignored"); }
+                catch (OperationCanceledException) { }
+                return Task.CompletedTask;
+            });
+
             RunBackupTest("DOCX counts explicit main-story evidence, nested tables, empty paragraphs and language runs", root =>
             {
                 var item = PackageDoc(root,

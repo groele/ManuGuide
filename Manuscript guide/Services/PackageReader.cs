@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Security;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Xml;
@@ -32,32 +34,101 @@ namespace Manuscript_guide.Services
             internal Rejected(string message) : base(message) { }
         }
 
+        // Kept only in memory for local checks. Retains no parsed text, document
+        // content or open file handles, and is never part of the exported evidence.
+        internal sealed class FileStamp
+        {
+            private readonly string path;
+            private readonly long length;
+            private readonly DateTime modified;
+            private readonly byte[] digest;
+
+            internal FileStamp(string path, long length, DateTime modified, byte[] digest)
+            {
+                this.path = path;
+                this.length = length;
+                this.modified = modified;
+                this.digest = (byte[])digest.Clone();
+            }
+
+            internal bool SameVersion(FileStamp other) => other != null &&
+                string.Equals(path, other.path, StringComparison.OrdinalIgnoreCase) &&
+                length == other.length && modified == other.modified && digest.SequenceEqual(other.digest);
+
+            // Only a prefilter. Matching timestamps do not prove that content is current.
+            internal bool MetadataCurrent(CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    EnsureLocal(path);
+                    var f = new FileInfo(path);
+                    return f.Length == length && f.LastWriteTimeUtc == modified;
+                }
+                catch (Exception error) when (ReadFailure(error)) { return false; }
+            }
+
+            internal bool StillCurrent(CancellationToken token)
+            {
+                if (!MetadataCurrent(token)) return false;
+                try
+                {
+                    // Existing Word writers may remain open. Block a rename only during
+                    // this short read, then dispose before returning to the caller.
+                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    {
+                        byte[] current = Digest(stream, length, null, token);
+                        return digest.SequenceEqual(current) && MetadataCurrent(token);
+                    }
+                }
+                catch (Exception error) when (ReadFailure(error)) { return false; }
+            }
+        }
+
         internal sealed class Snapshot
         {
             internal readonly string Path;
             internal readonly string Text;
             internal readonly DocumentEvidence Evidence;
-            private readonly long size;
-            private readonly DateTime stamp;
+            internal readonly FileStamp Stamp;
 
-            internal Snapshot(string path, string text, long size, DateTime stamp, DocumentEvidence evidence)
+            internal Snapshot(string path, string text, FileStamp stamp, DocumentEvidence evidence)
             {
                 Path = path;
                 Text = text;
                 Evidence = evidence;
-                this.size = size;
-                this.stamp = stamp;
+                Stamp = stamp;
             }
 
-            internal bool StillCurrent()
+            internal bool MetadataCurrent(CancellationToken token) => Stamp.MetadataCurrent(token);
+            internal bool StillCurrent(CancellationToken token) => Stamp.StillCurrent(token);
+            internal bool StillCurrent() => StillCurrent(CancellationToken.None);
+        }
+
+        // Hash the entire original file including DOCX parts outside the visible story.
+        // Capture into the caller's bounded buffer once, or use a single small buffer
+        // for revalidation. A growing input cannot extend the read past its original size.
+        private static byte[] Digest(FileStream file, long expected, byte[] capture, CancellationToken token)
+        {
+            const int block = 65536;
+            token.ThrowIfCancellationRequested();
+            if (file.Length != expected) throw new Rejected(Changed);
+            var bytes = capture ?? new byte[(int)Math.Min(expected, block)];
+            using (var hash = SHA256.Create())
             {
-                try
+                for (int offset = 0; offset < expected;)
                 {
-                    EnsureLocal(Path);
-                    var f = new FileInfo(Path);
-                    return f.Length == size && f.LastWriteTimeUtc == stamp;
+                    token.ThrowIfCancellationRequested();
+                    int start = capture == null ? 0 : offset;
+                    int count = file.Read(bytes, start, (int)Math.Min(expected - offset, block));
+                    if (count == 0) throw new Rejected(Changed);
+                    hash.TransformBlock(bytes, start, count, bytes, start);
+                    offset += count;
                 }
-                catch (Exception error) when (ReadFailure(error)) { return false; }
+                token.ThrowIfCancellationRequested();
+                if (file.Length != expected) throw new Rejected(Changed);
+                hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                return hash.Hash;
             }
         }
 
@@ -67,6 +138,7 @@ namespace Manuscript_guide.Services
             var snapshot = Read(path, token);
             if (snapshot.Evidence.Partial) throw new InvalidDataException(Partial);
             if (snapshot.Evidence.Revisions > 0) throw new InvalidDataException(Revisions);
+            if (!snapshot.StillCurrent(token)) throw new InvalidDataException(Changed);
             return snapshot.Text;
         }
 
@@ -99,9 +171,14 @@ namespace Manuscript_guide.Services
                 if (length > (txt ? 4L * MaxText + 3 : MaxWordBytes)) throw new Rejected(TooLarge);
                 string text;
                 DocumentEvidence evidence;
-                using (var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                // Parse the exact bytes we hashed. Do not keep the user's document
+                // locked during XML parsing, and never retain this buffer in Snapshot.
+                var bytes = new byte[(int)length];
+                byte[] digest;
+                using (var file = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    digest = Digest(file, length, bytes, token);
+                using (var stream = new MemoryStream(bytes, false))
                 {
-                    if (length != stream.Length) throw new Rejected(Changed);
                     if (txt)
                     {
                         text = ReadUtf8(stream, token);
@@ -119,8 +196,9 @@ namespace Manuscript_guide.Services
                     text.IndexOf("CSL_BIBLIOGRAPHY", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     text.IndexOf("ADDIN EN.", StringComparison.OrdinalIgnoreCase) >= 0)
                     throw new Rejected(Fields);
-                var snapshot = new Snapshot(full, text, length, stamp, evidence);
-                if (!snapshot.StillCurrent()) throw new Rejected(Changed);
+                var snapshot = new Snapshot(full, text, new FileStamp(full, length, stamp, digest), evidence);
+                // Audit callers perform a full byte check after their last assessment.
+                if (!snapshot.MetadataCurrent(token)) throw new Rejected(Changed);
                 return snapshot;
             }
             catch (Rejected error) { throw new InvalidDataException(error.Message); }
@@ -132,7 +210,7 @@ namespace Manuscript_guide.Services
 
         private static bool ReadFailure(Exception error) =>
             error is IOException || error is UnauthorizedAccessException || error is ArgumentException ||
-            error is SecurityException || error is NotSupportedException || error is Rejected;
+            error is SecurityException || error is NotSupportedException || error is CryptographicException || error is Rejected;
 
         private static void EnsureLocal(string path)
         {

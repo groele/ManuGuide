@@ -108,6 +108,90 @@ namespace ManuscriptGuide.RegressionTests
                 return Task.CompletedTask;
             });
 
+            RunBackupTest("A same-size replacement with identical findings requires review before export", async root =>
+            {
+                var dialog = new PackageAuditDialog();
+                var main = PackageText(root, PackageRole.Main, "A sample is shown in Fig. 1.");
+                var caption = PackageText(root, PackageRole.Captions, "Figure 1. Batch A.");
+                var dest = Path.Combine(root, "pending.html");
+                CheckBackup(dialog.Add(main.Role, new[] { main.Path }) &&
+                    dialog.Add(caption.Role, new[] { caption.Path }), "fixture");
+                await dialog.AuditAsync(null);
+                var original = PackageAudit.Run(new[] { main, caption }, CancellationToken.None).ToText();
+                var time = File.GetLastWriteTimeUtc(caption.Path);
+                var bytes = File.ReadAllBytes(caption.Path);
+                bytes[bytes.Length - 2] = (byte)'B';
+                File.WriteAllBytes(caption.Path, bytes);
+                File.SetLastWriteTimeUtc(caption.Path, time);
+                CheckBackup(PackageAudit.Run(new[] { main, caption }, CancellationToken.None).ToText() == original,
+                    "fixture must keep identical findings");
+                await dialog.AuditAsync(dest, true);
+                var scope = dialog.Children.OfType<TextBlock>().Single();
+                CheckBackup(!File.Exists(dest) && scope.Text.Contains("独立图注 #2") && scope.Text.Contains("0 → 0") &&
+                    !scope.Text.Contains("SECRET"), "replacement silently exported");
+                await dialog.AuditAsync(dest, true);
+                var shared = File.ReadAllText(dest);
+                CheckBackup(shared.Contains("仅列待办") && shared.Contains("没有待办") && !shared.Contains("SECRET") &&
+                    !shared.Contains("Batch") && !shared.Contains("有变化") && bytes.SequenceEqual(File.ReadAllBytes(caption.Path)),
+                    "review did not authorize a private-data-free report");
+            });
+
+            RunBackupTest("Repeated package checks show separate review and unreadable counts and clear on role changes", async root =>
+            {
+                var dialog = new PackageAuditDialog();
+                var main = PackageText(root, PackageRole.Main, "Results in Fig. 1.");
+                var caption = PackageText(root, PackageRole.Captions, "Figure 1. Result.");
+                CheckBackup(dialog.Add(main.Role, new[] { main.Path }) &&
+                    dialog.Add(caption.Role, new[] { caption.Path }), "fixture");
+                await dialog.AuditAsync(null);
+                File.WriteAllText(main.Path, "Results in Fig. 1.\n错误!未定义书签。");
+                await dialog.AuditAsync(null);
+                var scope = dialog.Children.OfType<TextBlock>().Single();
+                CheckBackup(scope.Text.Contains("主稿 #1") && scope.Text.Contains("待确认 0 → 1"), "review delta missing");
+                var dest = Path.Combine(root, "full.html");
+                File.Move(caption.Path, caption.Path + ".moved");
+                await dialog.AuditAsync(dest);
+                CheckBackup(!File.Exists(dest) && scope.Text.Contains("独立图注 #2") &&
+                    scope.Text.Contains("未核验 0 → 1"), "missing input appeared verified");
+                await dialog.AuditAsync(dest);
+                CheckBackup(File.ReadAllText(dest).Contains("未核验 1") && dialog.ChangeRole(1, PackageRole.Response) &&
+                    !scope.Text.Contains("有变化"), "new scope reused an old comparison");
+            });
+
+            Run("Pending-only HTML keeps all outstanding item numbers, evidence limits and no local hints", () =>
+            {
+                var report = new PackageResult(2, 1, new List<PackageFinding> {
+                    new PackageFinding("Info", "SECRET_INFO", "SECRET_INFO"),
+                    new PackageFinding("Review", "待确认标题", "Review & <angle>", "SECRET_TERM"),
+                    new PackageFinding("Unknown", "无法读取", "Unknown text")
+                });
+                var html = report.ToPendingHtml();
+                AssertTrue(html.Contains("1 · 未核验") && html.Contains("2 · 待确认") &&
+                    html.Contains("Review &amp; &lt;angle&gt;") && !html.Contains("SECRET") &&
+                    !html.Contains("href=\"#scope\"") && report.ToHtml().Contains("3 · 说明"), "filtered item numbers");
+            });
+
+            RunBackupTest("A competing report created or replaced while checking inputs survives the export", async root =>
+            {
+                var dialog = new PackageAuditDialog();
+                var main = PackageText(root, PackageRole.Main, "Results. See Fig. 1.");
+                var path = Path.Combine(root, "shared.html");
+                CheckBackup(dialog.Add(main.Role, new[] { main.Path }), "fixture");
+                await dialog.AuditAsync(null);
+                var first = dialog.AuditAsync(path);
+                File.WriteAllText(path, "draft A");
+                await first;
+                CheckBackup(File.ReadAllText(path) == "draft A", "silent overwrite of a new report");
+                var time = File.GetLastWriteTimeUtc(path);
+                var second = dialog.AuditAsync(path);
+                File.WriteAllText(path, "draft B");
+                File.SetLastWriteTimeUtc(path, time);
+                await second;
+                CheckBackup(File.ReadAllText(path) == "draft B", "silent overwrite of a concurrent revision");
+                await dialog.AuditAsync(path);
+                CheckBackup(File.ReadAllText(path).Contains("交稿文件核对"), "unchanged destination could not be replaced");
+            });
+
             RunBackupTest("Package cancellation blocks edits and a changed filtered report cannot be exported silently", async root =>
             {
                 var dialog = new PackageAuditDialog();

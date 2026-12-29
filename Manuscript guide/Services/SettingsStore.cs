@@ -113,6 +113,32 @@ namespace Manuscript_guide.Services
             WriteAtomic(path, bytes, null);
         }
 
+        // Snapshot the destination at the moment the save dialog returns. Read a
+        // bounded existing report only when the user chose to replace one.
+        internal static SettingsStore CaptureExport(string path)
+        {
+            path = Path.GetFullPath(path);
+            SettingsManager.CheckExportPath(path);
+            byte[] digest = null;
+            if (File.Exists(path))
+            {
+                using (var original = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var hash = SHA256.Create())
+                {
+                    if (original.Length > Limit) throw new IOException("请选择新的清单文件名。");
+                    digest = hash.ComputeHash(original);
+                }
+            }
+            return new SettingsStore(path, digest);
+        }
+
+        internal void WriteCheckedExport(byte[] bytes)
+        {
+            SettingsManager.CheckExportPath(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            WriteAtomic(path, bytes, this);
+        }
+
         private static void WriteAtomic(string path, byte[] bytes, SettingsStore expected)
         {
             string folder = Path.GetDirectoryName(path);

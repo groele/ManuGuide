@@ -212,6 +212,20 @@ def check(work):
     assert [digest(file) for file in sources] == saved
     print('PASS  CLI combined submission keeps statements in a response separate from the manuscript and flags incomplete applicability')
 
+    pending = work / 'pending-only.html'
+    run(2, *args, '--view', 'pending', '--out', pending)
+    only = pending.read_text(encoding='utf-8')
+    assert '仅列待办' in only and '未核验' in only and '资助信息' in only and '投稿核验范围' not in only
+    assert all(v not in only for v in ['SECRET','Thank you','Fictional article','<script','class="Info"'])
+    full = work / 'explicit-full.html'
+    run(2, *args, '--out', full, '--view', 'full')
+    assert full.read_bytes() == target.read_bytes()
+    run(3, *args, '--view', 'pending')
+    for mode in [('text', main37), ('profile', plan), (*args, '--view', 'full')]:
+        run(3, *mode, '--view', 'pending', '--out', work/'denied.html')
+    assert not (work/'denied.html').exists()
+    print('PASS  CLI outstanding-only handoff preserves unknown status, redaction and full-view compatibility')
+
     profile_file(plan, 'study humans no\nfile response 1 1\nchecks configured')
     complete = work / 'roles.html'
     run(0, 'package', main37, '--journal', plan, '--response', letter, '--out', complete)

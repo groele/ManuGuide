@@ -51,9 +51,12 @@ namespace ManuscriptGuide.RegressionTests
                     "Consent for publication: Written consent was obtained from the patient.\r\nReferences\r\n[1] PRIVATE_SOURCE";
                 var report = Report(source, body);
                 var group = report.Groups.Single(g => g.Provider.Id == "declarations.conditional");
-                AssertTrue(group.Rows.Count == 4 && group.Rows.All(r => r.Level == SubmissionLevel.Info) &&
-                    group.Rows.Select(r => r.RuleId).Distinct().Count() == 4 && !report.ToHtml().Contains("PRIVATE") &&
-                    Find(group.Rows, "humans").Detail.Contains("第 3 段"), "valid evidence lost or disclosed");
+                AssertTrue(group.Rows.Count == 4 && group.Rows.Select(r => r.RuleId).Distinct().Count() == 4,
+                    "missing or duplicate independent declaration checks");
+                AssertTrue(group.Rows.All(r => r.Level == SubmissionLevel.Info),
+                    "unexpected declaration states: " + string.Join(", ", group.Rows.Select(r => r.RuleId + "=" + r.Level)));
+                AssertTrue(!report.ToHtml().Contains("PRIVATE"), "blind report disclosed declaration text");
+                AssertTrue(Find(group.Rows, "humans").Detail.Contains("第 3 段"), "wrong approval location");
                 var animal = Check(source, "The animal ethics committee approved the study.");
                 AssertTrue(Find(animal, "animals").Level == SubmissionLevel.Info &&
                     Find(animal, "humans").Level != SubmissionLevel.Info, "animal approval counted as human approval");
@@ -103,6 +106,69 @@ namespace ManuscriptGuide.RegressionTests
                     AssertTrue(Find(Check(source, text), "humans").Level != SubmissionLevel.Info, "approval inferred");
                 var yes = Check(source, "本研究经医院伦理委员会审查批准。\n参与者均签署了知情同意书。");
                 AssertTrue(yes.All(r => r.Level == SubmissionLevel.Info), "Chinese affirmative declarations missed");
+            });
+
+            Run("Separate decisions in one paragraph keep waivers local and combined titles do not supply answers", () =>
+            {
+                const string policy = "study humans yes\nstudy data yes";
+                foreach (string body in new[] {
+                    "Ethics approval: The protocol was approved by the IRB. Informed consent was waived; data are available on request.",
+                    "伦理审批：本研究已获批准；知情同意已获豁免。数据可从作者处获取。" })
+                {
+                    var rows = Check(policy, body);
+                    AssertTrue(Find(rows, "humans").Level == SubmissionLevel.Info &&
+                        Find(rows, "consent").Level == SubmissionLevel.Review &&
+                        Find(rows, "data").Level == SubmissionLevel.Info, "one waiver affected an independent decision");
+                }
+                foreach (string body in new[] {
+                    "Ethics approval and consent to participate: Ethics approval was granted by the IRB.",
+                    "Informed consent\nThe ethics committee granted approval." })
+                {
+                    var rows = Check(policy, body);
+                    AssertTrue(Find(rows, "humans").Level == SubmissionLevel.Info &&
+                        Find(rows, "consent").Level != SubmissionLevel.Info, "an approval doubled as consent");
+                }
+                var publication = Check("study humans yes\nstudy publication yes",
+                    "Consent for publication\nWritten consent was obtained.");
+                AssertTrue(Find(publication, "publication").Level == SubmissionLevel.Info &&
+                    Find(publication, "consent").Level != SubmissionLevel.Info, "publication-only consent reused");
+            });
+
+            Run("Missing destinations, placeholder fields and future decisions remain open for review", () =>
+            {
+                foreach (string body in new[] {
+                    "Data are available at.", "Data are available from [repository URL].",
+                    "Data availability: https://", "Data availability: DOI: 10.", "Data are available at https://",
+                    "Data will be deposited in [repository].", "数据已上传至【链接】。", "数据将公开提供。" })
+                    AssertTrue(Check("study data yes", body).Single().Level != SubmissionLevel.Info, "empty data pointer accepted");
+                foreach (string body in new[] {
+                    "Ethics approval: The study will be approved by the board.",
+                    "Ethical approval was obtained from <name>.", "本研究拟获得伦理批准。", "伦理审批：审批中。",
+                    "The ethics committee hasn't approved the protocol.", "该研究未被伦理委员会批准。" })
+                    AssertTrue(Find(Check("study humans yes", body), "humans").Level != SubmissionLevel.Info,
+                        "future or generic decision accepted");
+                AssertTrue(Find(Check("study humans yes", "Ethics approval: Granted."), "humans").Level == SubmissionLevel.Info &&
+                    Check("article clinical_trial", "Trial registration: No. NCT12345678").Single().Level == SubmissionLevel.Info,
+                    "short approval or registration number split into unrelated fragments");
+                foreach (string body in new[] { "Data are available on request.", "Data are publicly available without restrictions.",
+                    "Data availability: https://example.org/record/23", "数据可用性：可按需获取。" })
+                    AssertTrue(Check("study data yes", body).Single().Level == SubmissionLevel.Info, "valid short pointer lost");
+            });
+
+            Run("Conflicting disclosure clues retain both paragraph numbers and keep source text private", () =>
+            {
+                const string policy = "study data yes";
+                foreach (string body in new[] {
+                    "Data are available upon request from PRIVATE_PERSON.\nThese data cannot be shared.",
+                    "数据暂不公开。\n数据已上传至 PRIVATE_ARCHIVE。", "Data are unavailable.\nData are available from PRIVATE_REPO." })
+                {
+                    var report = Report(policy, body);
+                    var row = Find(report.Groups.SelectMany(g => g.Rows), "data");
+                    AssertTrue(row.Level == SubmissionLevel.Review && row.Detail.Contains("第 1 段") &&
+                        row.Detail.Contains("第 2 段") && !report.ToHtml().Contains("PRIVATE"), "conflict lost or body leaked");
+                }
+                var neutral = Check(policy, "Missing data were not imputed.\nData are available on request.").Single();
+                AssertTrue(neutral.Level == SubmissionLevel.Info, "ordinary data analysis confused with data access");
             });
 
             Run("Study data owns one check, preserves independent requirements and changes reuse inputs", () =>

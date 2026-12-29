@@ -94,6 +94,65 @@ namespace ManuscriptGuide.RegressionTests
                     result.Delta.Cleared == 0 && result.Delta.Added == 0, "independent conditions were conflated");
             });
 
+            Run("Trial delta separates a new length scope from an unchanged limit and incomplete boundaries", () =>
+            {
+                const string sample = "Introduction\nTwo words.\nMethods\nOnly methods add three words.\nResults\nTail.\nReferences\n[1] Article.";
+                var all = Plan("limit body_words 4");
+                var without = Plan("limit body_words 4\nscope exclude_methods");
+                var result = JournalTrial.Run(all, without, sample, token);
+                AssertTrue(result.ReviewCount == 0 && result.UnknownCount == 0 && result.Delta.Outside == 1 &&
+                    result.Delta.Cleared == 0 && result.Delta.Summary.Contains("正文统计口径有变"),
+                    "excluding methods incorrectly cleared the original length finding");
+                var reverse = JournalTrial.Run(without, all, sample, token);
+                AssertTrue(reverse.Delta.Added == 1 && reverse.Delta.Continuing == 0 &&
+                    reverse.Delta.Summary.Contains("正文统计口径有变"), "changed scope was silent in reverse");
+                var uncertain = JournalTrial.Run(all, Plan("limit body_words 4\nscope include_captions"), sample, token);
+                AssertTrue(uncertain.UnknownCount == 1 && uncertain.Delta.Indeterminate > 0 &&
+                    uncertain.Delta.Cleared == 0 && uncertain.Delta.Outside == 0,
+                    "unavailable caption boundary retired a pending check");
+            });
+
+            Run("Trial delta keeps identical counting scopes through section reorder and redacts private aliases", () =>
+            {
+                var current = Plan("limit body_words 1\nsection \"Methods\" [\"SECRET_LAB\"]\nsection \"Introduction\"");
+                var copy = Plan("section \"INTRODUCTION\"\nsection \"SECRET_LAB\" [\"METHODS\"]\nlimit body_words 2");
+                const string sample = "Introduction\nA study.\nSECRET_LAB\nA private example.\nReferences\n[1] Article.";
+                var result = JournalTrial.Run(current, copy, sample, token);
+                AssertTrue(result.Delta.Continuing == 1 && result.Delta.Outside == 0 && result.Delta.Added == 0 &&
+                    result.Delta.Summary.Contains("英文正文上限放宽") && !result.Delta.Summary.Contains("统计口径有变") &&
+                    !result.Details.Contains("SECRET") && !result.Details.Contains("private"),
+                    "section order changed counting scope or exposed an alias");
+            });
+
+            Run("Trial delta distinguishes opposite keyword bounds and explains threshold direction", () =>
+            {
+                const string sample = "Keywords: alpha; beta\nIntroduction\nA study.";
+                var lower = Plan("limit keywords_min 3");
+                var upper = Plan("limit keywords_max 1");
+                var changed = JournalTrial.Run(lower, upper, sample, token);
+                AssertTrue(changed.ReviewCount == 1 && changed.Delta.Added == 1 && changed.Delta.Outside == 1 &&
+                    changed.Delta.Continuing == 0 && changed.Delta.Summary.Contains("关键词上下限") &&
+                    !changed.Details.Contains("alpha"), "opposite keyword violations were conflated");
+                var stricter = JournalTrial.Run(lower, Plan("limit keywords_min 4"), sample, token);
+                AssertTrue(stricter.Delta.Continuing == 1 && stricter.Delta.Summary.Contains("关键词下限收紧"),
+                    "stricter keyword minimum was missed");
+                var relaxed = JournalTrial.Run(upper, Plan("limit keywords_max 3"), sample, token);
+                AssertTrue(relaxed.Delta.Cleared == 1 && relaxed.Delta.Summary.Contains("关键词上限放宽"),
+                    "relaxing the same bound was mistaken for a scope change");
+            });
+
+            Run("Unknown human applicability leaves consent indeterminate in both directions without masking animal checks", () =>
+            {
+                const string sample = "Introduction\nA synthetic study.";
+                var active = Plan("study humans yes\nstudy animals yes");
+                var pending = Plan("study humans unknown\nstudy animals yes");
+                foreach (var result in new[] { JournalTrial.Run(active, pending, sample, token),
+                    JournalTrial.Run(pending, active, sample, token) })
+                    AssertTrue(result.Delta.Continuing == 1 && result.Delta.Indeterminate == 2 &&
+                        result.Delta.Outside == 0 && result.Delta.Added == 0 && result.Delta.Cleared == 0,
+                        "dependent consent treated as removed, added or cleared despite unknown applicability");
+            });
+
             Run("Team review reports same-version drift and incomplete provenance without leaking identifiers or grants", () =>
             {
                 var prior = Plan();

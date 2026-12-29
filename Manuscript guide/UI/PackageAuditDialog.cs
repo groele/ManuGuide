@@ -84,6 +84,9 @@ namespace Manuscript_guide.UI
         private Window window;
         private CancellationTokenSource active;
         private PackageResult report;
+        // Never attach local file identities to the shareable PackageResult.
+        private PackageReader.FileStamp[] reviewedFiles;
+        private int reviewedOptions;
         private PackageFinding[] ordered = Array.Empty<PackageFinding>();
         private int toolbarPadding = -1;
 
@@ -153,12 +156,14 @@ namespace Manuscript_guide.UI
                 Margin = new Thickness(0, 10, 0, 0) };
             run.IsDefault = true;
             run.Click += async (s, e) => await AuditAsync(null);
+            export.ToolTip = "在保存类型中选完整清单或仅列待办。导出前逐份复核文件，文件有变化时请先确认新结果。";
+            run.ToolTip = "重新核对同一组材料时，查看变动文件和前后待办数。";
             export.Click += async (s, e) =>
             {
                 if (report == null || active != null) return;
-                var save = new SaveFileDialog { Filter = "HTML 清单 (*.html)|*.html", DefaultExt = ".html",
+                var save = new SaveFileDialog { Filter = "完整清单 (*.html)|*.html|仅列待办 · 未核验和待确认 (*.html)|*.html", DefaultExt = ".html",
                     FileName = "交稿文件核对-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".html", OverwritePrompt = true };
-                if (save.ShowDialog(window) == true) await AuditAsync(save.FileName);
+                if (save.ShowDialog(window) == true) await AuditAsync(save.FileName, save.FilterIndex == 2);
             };
             close.Margin = new Thickness(0);
             close.Click += (s, e) => { if (active != null) CancelRun(); else window?.Close(); };
@@ -496,6 +501,7 @@ namespace Manuscript_guide.UI
 
         internal void ShowResult(PackageResult value)
         {
+            reviewedFiles = null;
             report = value;
             ordered = report.OrderedFindings;
             scope.Text = string.IsNullOrWhiteSpace(report.EvidenceSummary) ? Scope : report.EvidenceSummary;
@@ -506,6 +512,7 @@ namespace Manuscript_guide.UI
 
         private void ClearResults(bool keepFilters = false)
         {
+            reviewedFiles = null;
             report = null;
             ordered = Array.Empty<PackageFinding>();
             scope.Text = Scope;
@@ -565,49 +572,111 @@ namespace Manuscript_guide.UI
             UpdateActions();
         }
 
-        internal async Task AuditAsync(string destination)
+        private static bool VerifyFiles(PackageReader.FileStamp[] stamps, CancellationToken token)
+        {
+            foreach (var stamp in stamps)
+            {
+                token.ThrowIfCancellationRequested();
+                if (stamp == null || !stamp.StillCurrent(token)) return false;
+            }
+            return stamps.All(stamp => stamp.MetadataCurrent(token));
+        }
+
+        private static string ChangedFiles(PackageInput[] inputs,
+            PackageReader.FileStamp[] before, PackageReader.FileStamp[] after)
+        {
+            if (before == null || before.Length != inputs.Length) return "";
+            var changed = new List<string>();
+            for (int i = 0; i < inputs.Length; ++i)
+            {
+                // Two failed reads give no evidence of a change, or of a match.
+                if (before[i] == null ? after[i] == null : before[i].SameVersion(after[i])) continue;
+                changed.Add(PackageAudit.RoleName(inputs[i].Role) + " #" + (i + 1));
+            }
+            if (changed.Count == 0) return "";
+            string names = string.Join("、", changed.Take(2));
+            return names + (changed.Count > 2 ? " 等 " + changed.Count + " 份" : "");
+        }
+
+        internal async Task AuditAsync(string destination, bool pendingOnly = false)
         {
             if (active != null || !files.Any(f => f.Role == PackageRole.Main) ||
                 (destination != null && report == null)) return;
             var previous = report;
             var snapshot = files.ToArray();
+            SettingsStore target = null;
+            if (destination != null)
+            {
+                try
+                {
+                    destination = Path.GetFullPath(destination);
+                    if (!Path.GetExtension(destination).Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+                        snapshot.Any(i => i.Path.Equals(destination, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException();
+                    target = SettingsStore.CaptureExport(destination);
+                }
+                catch (Exception error) when (!(error is OutOfMemoryException))
+                {
+                    summary.Text = "无法确认导出位置，请另存为新的 HTML 清单。";
+                    return;
+                }
+            }
             bool checkTerms = useTerms.IsChecked == true, checkFiles = useFiles.IsChecked == true;
             bool checkMain = useMain.IsChecked == true;
+            int options = (checkTerms ? 1 : 0) | (checkFiles ? 2 : 0) | (checkMain ? 4 : 0);
+            var before = options == reviewedOptions ? reviewedFiles : null;
             var profile = checkTerms || checkFiles || checkMain ? journal : null;
+            bool verify = destination != null && before?.Length == snapshot.Length &&
+                previous?.ReadCount == snapshot.Length;
             using (var pendingRun = new CancellationTokenSource())
             {
                 active = pendingRun;
                 ClearResults(keepFilters: destination != null);
-                summary.Text = "正在读取已保存的文件并核对各项要求…";
+                summary.Text = verify ? "正在逐份复核导出前的文件内容…" : "正在读取已保存的文件并核对各项要求…";
                 UpdateActions();
                 try
                 {
                     // Show the busy state and service a queued cancellation before starting file I/O.
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
                     pendingRun.Token.ThrowIfCancellationRequested();
-                    var current = await Task.Run(() => PackageAudit.RunSelected(snapshot, profile, acronymExceptions, checkTerms, checkFiles,
-                        pendingRun.Token, checkMain), pendingRun.Token);
-                    pendingRun.Token.ThrowIfCancellationRequested();
+                    var token = pendingRun.Token;
+                    bool reused = verify && await Task.Run(() => VerifyFiles(before, token), token);
+                    token.ThrowIfCancellationRequested();
+                    var stamps = reused ? before : new PackageReader.FileStamp[snapshot.Length];
+                    var current = reused ? previous : await Task.Run(() => PackageAudit.RunSelected(snapshot, profile,
+                        acronymExceptions, checkTerms, checkFiles, token, checkMain, stamps), token);
+                    token.ThrowIfCancellationRequested();
+                    string changed = reused ? "" : ChangedFiles(snapshot, before, stamps);
                     ShowResult(current);
-                    if (destination == null) return;
-                    if (previous == null || previous.EvidenceSummary != current.EvidenceSummary ||
-                        previous.ToText() != current.ToText() ||
-                        !previous.Findings.Select(r => r.LocalHint).SequenceEqual(current.Findings.Select(r => r.LocalHint)))
+                    reviewedFiles = stamps;
+                    reviewedOptions = options;
+                    if (changed.Length != 0)
                     {
-                        // A previous query or pending-only view may otherwise conceal the changed rows.
+                        scope.Text = changed + " 有变化　待确认 " + previous.ReviewCount + " → " + current.ReviewCount +
+                            "　未核验 " + previous.UnknownCount + " → " + current.UnknownCount;
+                    }
+                    if (destination == null) return;
+                    // Do not silently export a different revision even if its findings
+                    // are identical. Unreadable inputs are fully rechecked every time.
+                    if (!reused && (verify || changed.Length != 0 || before == null ||
+                        previous.EvidenceSummary != current.EvidenceSummary || previous.ToText() != current.ToText() ||
+                        !previous.Findings.Select(r => r.LocalHint).SequenceEqual(current.Findings.Select(r => r.LocalHint))))
+                    {
                         pending.IsChecked = false;
                         filter.Clear();
                         Display();
-                        summary.Text = "结果已变化，请复核最新清单后再导出。";
+                        summary.Text = "清单已更新，请复核后再导出。";
                         return;
                     }
-                    destination = Path.GetFullPath(destination);
-                    if (!Path.GetExtension(destination).Equals(".html", StringComparison.OrdinalIgnoreCase) ||
-                        snapshot.Any(i => i.Path.Equals(destination, StringComparison.OrdinalIgnoreCase)))
-                        throw new InvalidDataException();
                     pendingRun.Token.ThrowIfCancellationRequested();
-                    SettingsStore.WriteExport(destination, new UTF8Encoding(false, true).GetBytes(current.ToHtml()));
-                    summary.Text = "已导出全部项目。 " + report.Summary;
+                    string html = pendingOnly ? current.ToPendingHtml() : current.ToHtml();
+                    try { target.WriteCheckedExport(new UTF8Encoding(false, true).GetBytes(html)); }
+                    catch (IOException)
+                    {
+                        summary.Text = "目标清单已变化或无法写入，请另存为新文件。";
+                        return;
+                    }
+                    summary.Text = (pendingOnly ? "已导出待办清单。 " : "已导出全部项目。 ") + report.Summary;
                 }
                 catch (OperationCanceledException) { summary.Text = "核对已取消。"; }
                 catch (Exception) { summary.Text = "读取或导出失败，请确认文件可用并重试。"; }
