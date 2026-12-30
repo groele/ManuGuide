@@ -242,6 +242,14 @@
     <Compile Include="Services\SelectionTextCleanup.cs" />
     <Compile Include="UI\TaskPaneOperations.cs" />
     <Compile Include="UI\TaskPaneCommands.cs" />
+    <Compile Include="UI\TaskPaneNavigation.cs" />
+    <Compile Include="UI\BatchRulePicker.xaml.cs">
+      <DependentUpon>BatchRulePicker.xaml</DependentUpon>
+    </Compile>
+    <Page Include="UI\BatchRulePicker.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Compile Include="Services\OperationCoordinator.cs" />
     <Compile Include="Services\KeywordSearch.cs" />
     <Compile Include="Services\HostCleanup.cs" />
@@ -374,7 +382,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>3.9.0.0</ApplicationVersion>
+    <ApplicationVersion>3.10.0.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

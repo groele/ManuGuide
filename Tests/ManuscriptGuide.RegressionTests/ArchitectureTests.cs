@@ -96,7 +96,7 @@ namespace ManuscriptGuide.RegressionTests
                     {
                         var groups = (StackPanel)pane.FindName("panelRuleToggles");
                         CheckBackup(groups.Children.Count == 0, "eager rule initialization");
-                        ((Button)pane.FindName("btnSettings")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var search = (TextBox)pane.FindName("ruleSearch");
                         var summary = (TextBlock)pane.FindName("ruleSearchSummary");
                         var expanded = (Expander)groups.Children[2];

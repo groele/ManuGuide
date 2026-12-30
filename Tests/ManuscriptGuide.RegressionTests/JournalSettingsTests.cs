@@ -80,7 +80,7 @@ namespace ManuscriptGuide.RegressionTests
                         Click("btnJournalDetails");
                         CheckBackup(section.IsExpanded && revision.Text == "v3", "existing notes were not shown");
                         revision.Text = "local draft";
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         CheckBackup(SettingsManager.TrySaveReviewPreferences(true, true, out _), "save preferences");
                         Click("btnJournal");
                         CheckBackup(revision.Text == "local draft" && Active().GuidelineRevision == "v3",
@@ -250,14 +250,14 @@ namespace ManuscriptGuide.RegressionTests
                         TextBox Field(string id) => (TextBox)pane.FindName(id);
                         Click("btnJournal");
                         Field("journalName").Text = "稿件用刊";
-                        Click("btnHome");
-                        Click("btnSettings");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
+                        EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var groups = (StackPanel)pane.FindName("panelRuleToggles");
                         var first = (Expander)groups.Children[0];
                         Field("ruleSearch").Text = "cleanup.unit_nbsp";
                         Field("txtWhitelistCasing").Text = "MoSe2";
                         CheckBackup(SettingsManager.TrySaveReviewPreferences(true, true, out _), "independent preference update");
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         Click("btnJournal");
                         CheckBackup(Field("journalName").Text == "稿件用刊", "unsaved journal name lost");
                         Click("btnSaveJournalName");
@@ -270,15 +270,15 @@ namespace ManuscriptGuide.RegressionTests
                             ((FrameworkElement)pane.FindName("panelJournal")).Visibility == Visibility.Visible &&
                             Field("journalNote").Text == "note draft" && Field("journalSource").Text == "SNOM",
                             "group launcher must reopen the current view without resetting or saving a draft");
-                        Click("btnHome");
-                        Click("btnSettings");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
+                        EventBus.TriggerReview(ReviewCommand.OpenTools);
                         CheckBackup(ReferenceEquals(first, groups.Children[0]) && Field("ruleSearch").Text == "cleanup.unit_nbsp" &&
                             Field("txtWhitelistCasing").Text == "MoSe2", "settings draft, filter or existing controls lost");
                         Click("btnSaveSettings");
                         CheckBackup(SettingsManager.Current.CompactReview && SettingsManager.Current.AdvanceReview &&
                             SettingsManager.Current.WhitelistCasing == "MoSe2" && SettingsManager.Current.JournalStandards.Count == 1,
                             "settings save replaced independent work");
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         Click("btnJournal");
                         CheckBackup(Field("journalSource").Text == "SNOM" && Field("journalNote").Text == "note draft",
                             "new rule lost when settings changed");
@@ -286,8 +286,8 @@ namespace ManuscriptGuide.RegressionTests
                         var reloaded = SettingsManager.ReadImport(path, new PluginSettings());
                         CheckBackup(JournalStandards.Active(reloaded).Rules.Single().Note == "note draft" &&
                             reloaded.WhitelistCasing == "MoSe2" && notices.Count == 0, "drafts did not both persist");
-                        Click("btnHome");
-                        Click("btnSettings");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
+                        EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var clean = SettingsManager.CreateReadSnapshot();
                         clean.WhitelistCasing = "new value";
                         CheckBackup(SettingsManager.TrySave(clean, out _) && Field("txtWhitelistCasing").Text == "new value" &&
@@ -334,7 +334,7 @@ namespace ManuscriptGuide.RegressionTests
                         Click("btnDiscardJournalDraft");
                         CheckBackup(note.Text == "their edit" && discard.Visibility == Visibility.Collapsed, "refresh ignored current data");
                         note.Text = "draft 2";
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         var deletion = SettingsManager.CreateReadSnapshot();
                         JournalStandards.Active(deletion).Rules.RemoveAt(0);
                         CheckBackup(SettingsManager.TrySave(deletion, out _), "external deletion");
@@ -426,7 +426,7 @@ namespace ManuscriptGuide.RegressionTests
                         CheckBackup(!SettingsManager.TrySaveJournalFormat(firstId, "错位版式",
                             new SelectionFormatOptions { FontSize = 13 }, false, out var error) && !string.IsNullOrEmpty(error) &&
                             File.ReadAllBytes(path).SequenceEqual(bytes), "stale editor wrote to the current journal");
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         Click("btnJournal");
                         Click("btnSwitchJournal");
                         var off = Reload();

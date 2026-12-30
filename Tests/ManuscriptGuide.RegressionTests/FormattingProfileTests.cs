@@ -155,7 +155,7 @@ namespace ManuscriptGuide.RegressionTests
                     var pane = new TaskPaneWPFControl(null, prompts.Add);
                     try
                     {
-                        ((Button)pane.FindName("btnFormatting")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        EventBus.TriggerReview(ReviewCommand.OpenManuscript);
                         var presets = (ComboBox)pane.FindName("formatPreset");
                         var apply = (Button)pane.FindName("btnFormatApply");
                         presets.SelectedIndex = 1;

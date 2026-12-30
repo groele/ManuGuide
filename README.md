@@ -19,6 +19,12 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 [Download v3.9.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.9.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
+## 3.10.0-rc.1 · Word 插件源码预览
+
+从 ManuCheck 功能区各组右下角直接打开对应侧栏。在校对结果中点「选规则」，按规则查看示例和可修复处数，勾选后一次应用。当前选区和筛选条件仍然有效，重叠建议留给人工复核。
+
+[预发行说明](RELEASE_NOTES_v3.10.0-rc.1.md) · [查看源码](https://github.com/groele/ManuGuide/tree/v3.10.0-rc.1) · 本次预发行不含安装包，Windows 安装版仍为 3.9.0。
+
 ## 3.9.0 · 投稿文件隐私复查
 
 匿名主稿与署名回复信可以放在同一组材料里核对。在 Word 的「多文件核对」下方选择「隐私复查 · 仅主稿」。如果期刊要求所有附件匿名，改选「全部文件」并重新核对。默认关闭这项附加检查。

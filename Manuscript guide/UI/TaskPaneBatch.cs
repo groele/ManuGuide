@@ -22,7 +22,24 @@ namespace Manuscript_guide.UI
             await FixCurrentIssuesAsync(false);
         }
 
-        internal async Task FixCurrentIssuesAsync(bool isFullFix)
+        private void ChooseBatch_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle || !btnChooseBatch.IsEnabled) return;
+            ShowPanel("repairs");
+            repairScroll.ScrollToTop();
+        }
+
+        private async void ApplyBatchRules_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle || panelRepairs.Visibility != Visibility.Visible || !btnFixAllModule.IsEnabled) return;
+            var plan = displayedReview;
+            var selected = batchPicker.SelectedRules(plan);
+            if (selected.Count == 0) return;
+            ShowReviewPanel();
+            if (ReferenceEquals(plan, displayedReview)) await FixCurrentIssuesAsync(false, selected);
+        }
+
+        internal async Task FixCurrentIssuesAsync(bool isFullFix, ISet<string> selectedRules = null)
         {
             if (!IsIdle || currentIssues == null || currentIssues.Count == 0) return;
             if (!scanComplete || scanTruncated)
@@ -46,7 +63,9 @@ namespace Manuscript_guide.UI
             }
             // Freeze the displayed selection before yielding to the backup operation.
             var plan = displayedReview;
-            if (plan == null || plan.Changes.Count == 0)
+            if (plan == null) return;
+            var sortedIssues = selectedRules == null ? plan.Changes : plan.ChangesForRules(selectedRules);
+            if (sortedIssues.Count == 0)
             {
                 ShowToast("当前列表没有可批量修复的建议。请逐条确认剩余项目。");
                 return;
@@ -127,7 +146,6 @@ namespace Manuscript_guide.UI
                 int failedCount = 0;
                 int skippedCount = 0;
                 int manualCount = plan.ManualCount;
-                var sortedIssues = plan.Changes;
                 BodyCheckpoint bodyAtYield = null;
                 const int batchSize = 8;
                 int batchEnd = 0;
@@ -239,7 +257,9 @@ namespace Manuscript_guide.UI
                 }
                 UpdatePendingCount();
                 string scope = plan.Scope != null ? "选区" : plan.Filtered ? "筛选项" : isFullFix || currentModuleType == "all" ? "全部专项" : "本模块";
+                if (selectedRules != null) scope += $"所选 {selectedRules.Count} 条规则";
                 txtFooterStatus.Text = $"{scope}批量修复完成：成功 {fixedCount}，人工确认 {manualCount}（含重叠 {plan.ConflictCount}），跳过 {skippedCount}，失败 {failedCount}。" +
+                    (selectedRules == null ? "" : $" 未选 {plan.Changes.Count - sortedIssues.Count} 处。") +
                     (string.IsNullOrEmpty(backupPath) ? string.Empty : " 备份已保存。");
                 ShowToast($"{scope}已修复 {fixedCount} 处，失败 {failedCount} 处。");
             }

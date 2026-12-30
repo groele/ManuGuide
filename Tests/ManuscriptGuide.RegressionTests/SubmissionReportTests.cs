@@ -212,7 +212,7 @@ namespace ManuscriptGuide.RegressionTests
                             using (var stream = File.Create("work/blind-" + width + ".png")) encoder.Save(stream);
                         }
                     }
-                    Get<Button>("btnHome").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    EventBus.TriggerReview(ReviewCommand.OpenReview);
                     CheckBackup(Get<Grid>("panelOverview").Visibility == Visibility.Visible &&
                         Get<Grid>("panelSubmission").Visibility == Visibility.Collapsed, "home overlay");
                 }

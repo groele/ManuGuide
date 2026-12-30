@@ -65,6 +65,8 @@
         <Style x:Key="SoftButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Foreground" Value="{DynamicResource PaneText}"/>
             <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Background" Value="{DynamicResource PaneSelection}"/>
+            <Setter Property="BorderThickness" Value="0"/>
         </Style>
         <Style x:Key="GhostButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource PaneText}"/>
@@ -144,38 +146,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Margin" Value="2,0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid Background="Transparent">
-                            <Border x:Name="tab" Margin="0,3" CornerRadius="4" Background="{TemplateBinding Background}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <Border x:Name="marker" IsHitTestVisible="False" CornerRadius="1.5" Width="26" Height="3"
-                                    VerticalAlignment="Bottom" Margin="0,0,0,2" Background="Transparent"/>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tab" Property="Background" Value="{DynamicResource PaneHover}"/></Trigger>
-                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="tab" Property="Background" Value="{DynamicResource PanePressed}"/></Trigger>
-                            <Trigger Property="local:TaskPaneWPFControl.IsCurrentPage" Value="True">
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Setter TargetName="marker" Property="Background" Value="{DynamicResource PaneAccent}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="tab" Property="BorderThickness" Value="2"/>
-                                <Setter TargetName="tab" Property="BorderBrush" Value="{DynamicResource PaneFocus}"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource PaneDisabled}"/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <Style x:Key="WorkflowCommand" TargetType="Button" BasedOn="{StaticResource GhostButton}">
             <Setter Property="MinHeight" Value="44"/>
             <Setter Property="Padding" Value="6,6"/>
@@ -217,20 +187,18 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,0,0,1" Padding="8,2,8,2">
-            <DockPanel>
+        <Border Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,0,0,1" Padding="8,6">
+            <DockPanel MinHeight="32">
                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" FontSize="12" FontFamily="Segoe MDL2 Assets"
-                        Content="&#xE711;" Width="26" Height="30" Padding="0" Click="ClosePane_Click" ToolTip="关闭面板" AutomationProperties.Name="关闭面板"/>
-                <UniformGrid Columns="4">
-                    <Button x:Name="btnHome" Style="{StaticResource Nav}" Content="校对" Tag="overview" Click="GoHome_Click" ToolTip="返回校对首页，保留当前结果"/>
-                    <Button x:Name="btnResults" Style="{StaticResource Nav}" Content="结果" Tag="active" Click="BackToReview_Click" ToolTip="返回当前结果和筛选"/>
-                    <Button x:Name="btnFormatting" Style="{StaticResource Nav}" Content="排版" Tag="format" Click="Formatting_Click" ToolTip="调整选中文字及其段落格式"/>
-                    <Button x:Name="btnSettings" Style="{StaticResource Nav}" Content="设置" Tag="rules" Click="GotoSettings_Click" ToolTip="校对规则、保护范围和标记颜色"/>
-                </UniformGrid>
+                        Content="&#xE711;" Width="28" Padding="0" Click="ClosePane_Click" ToolTip="关闭面板" AutomationProperties.Name="关闭面板"/>
+                <Button x:Name="btnQuickResults" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}"
+                        Content="返回结果" Padding="6,4" Margin="0,0,4,0" Visibility="Collapsed" Click="BackToReview_Click"/>
+                <TextBlock x:Name="currentFunction" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Margin="6,0" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
         </Border>
-        <Grid Grid.Row="1">
-            <Grid x:Name="panelOverview">
+        <Grid x:Name="panePages" Grid.Row="1">
+            <Grid x:Name="panelOverview" AutomationProperties.Name="全文校对" Tag="overview">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,12">
                     <StackPanel>
                         <TextBlock x:Name="homeWarning" TextWrapping="Wrap" Foreground="{DynamicResource PaneWarning}" Margin="0,0,0,10" Visibility="Collapsed" LineHeight="18"/>
@@ -307,14 +275,10 @@
                 </ScrollViewer>
             </Grid>
 
-            <Grid x:Name="panelLanguage" Visibility="Collapsed">
+            <Grid x:Name="panelLanguage" AutomationProperties.Name="文字规范" Tag="language" Visibility="Collapsed">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
                     <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="返回校对" Style="{StaticResource GhostButton}" Click="GoHome_Click"/>
-                            <TextBlock FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Text="文字规范"/>
-                        </DockPanel>
-                        <TextBlock Text="选择一项检查正文，核对建议后再修改。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,15"/>
+                        <TextBlock Text="选择一项检查正文，核对建议后再修改。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,12"/>
                         <Separator Background="{DynamicResource PaneLine}" Margin="0,0,0,7"/>
                         <StackPanel x:Name="languageList"/>
                         <Separator Background="{DynamicResource PaneLine}" Margin="0,12,0,10"/>
@@ -323,14 +287,10 @@
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
-            <Grid x:Name="panelScience" Visibility="Collapsed">
+            <Grid x:Name="panelScience" AutomationProperties.Name="科学排版" Tag="science" Visibility="Collapsed">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
                     <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="返回校对" Style="{StaticResource GhostButton}" Click="GoHome_Click"/>
-                            <TextBlock FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Text="科学排版"/>
-                        </DockPanel>
-                        <TextBlock Text="逐项检查数值和字形，保留公式及受保护内容。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,15"/>
+                        <TextBlock Text="逐项检查数值和字形，保留公式及受保护内容。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,12"/>
                         <Separator Background="{DynamicResource PaneLine}" Margin="0,0,0,7"/>
                         <StackPanel x:Name="scienceList"/>
                         <Separator Background="{DynamicResource PaneLine}" Margin="0,12,0,10"/>
@@ -339,34 +299,39 @@
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
-            <Grid x:Name="panelRepairs" Visibility="Collapsed">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
+            <Grid x:Name="panelRepairs" AutomationProperties.Name="修复与清理" Tag="repairs" Visibility="Collapsed">
+                <ScrollViewer x:Name="repairScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
                     <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="返回校对" Style="{StaticResource GhostButton}" Click="GoHome_Click"/>
-                            <TextBlock FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Text="修复与清理"/>
-                        </DockPanel>
-                        <TextBlock Text="按范围核对空格和标记，集中处理待修项目。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,8,0,15"/>
-                        <Separator Background="{DynamicResource PaneLine}" Margin="0,0,0,7"/>
-                        <TextBlock Text="当前校对" FontSize="14" FontWeight="SemiBold" Margin="0,14,0,8"/>
+                        <local:BatchRulePicker x:Name="batchPicker" Margin="0" Visibility="Collapsed"
+                                               ApplyRequested="ApplyBatchRules_Click"/>
+                        <TextBlock x:Name="repairHeading" Text="当前校对" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="repairSummary" TextWrapping="Wrap" LineHeight="20" Foreground="{DynamicResource PaneSecondary}" Margin="0,0,0,14"/>
-                        <Button x:Name="btnInspectReview" Click="RepairPage_Click" Content="继续核对建议" MinHeight="34" Style="{StaticResource PrimaryButton}"/>
-                        <UniformGrid x:Name="repairFilters" Columns="2" Margin="-4,11,-4,0">
+                        <Button x:Name="btnInspectReview" Click="RepairPage_Click" Content="继续核对建议" MinHeight="34"/>
+                        <UniformGrid x:Name="repairFilters" Rows="1" Margin="-4,8,-4,0">
                             <Button x:Name="btnShowFixable" Click="RepairPage_Click" Content="仅看可修复" Margin="4,0" MinHeight="32"/>
                             <Button x:Name="btnRestoreReview" Click="RepairPage_Click" Content="恢复忽略" Margin="4,0" MinHeight="32"/>
                         </UniformGrid>
-                        <Separator Background="{DynamicResource PaneLine}" Margin="0,23,0,18"/>
-                        <TextBlock Text="空格整理" FontSize="14" FontWeight="SemiBold"/>
-                        <TextBlock Text="选中正文，检查误加的空格。先看建议，再决定是否删除。" LineHeight="20" TextWrapping="Wrap" Margin="0,8,0,13" Foreground="{DynamicResource PaneSecondary}"/>
-                        <Button x:Name="btnTextCleanup" Content="整理选区空格…" Click="TextCleanup_Click" MinHeight="34"/>
-                        <Button Tag="cleanup" Click="StartOverviewScan_Click" Content="检查全文空格" Margin="0,10,0,0" MinHeight="34"/>
-                        <Separator Background="{DynamicResource PaneLine}" Margin="0,23,0,18"/>
-                        <TextBlock Text="标记" FontSize="14" FontWeight="SemiBold"/>
-                        <Button x:Name="btnClearReviewMarks" Content="清除插件标记" Click="ClearOwnedMarks_Click" MinHeight="34" Margin="0,12,0,0" ToolTip="仅清除本插件的标记，保留正文和用户原有标记。"/>
+                        <Separator Background="{DynamicResource PaneLine}" Margin="0,18,0,14"/>
+                        <TextBlock Text="空格整理" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Text="预览空格问题，确认后再修复。" LineHeight="19" TextWrapping="Wrap" Margin="0,5,0,10" Foreground="{DynamicResource PaneSecondary}"/>
+                        <UniformGrid Columns="2" Margin="-4,0">
+                            <Button x:Name="btnTextCleanup" Content="整理选区空格" Click="TextCleanup_Click" MinHeight="34" Margin="4,0" Padding="4,5"
+                                    ToolTip="只检查选中的正文，预览汉字、标点和英文之间的空格。"/>
+                            <Button Tag="cleanup" Click="StartOverviewScan_Click" Content="检查全文空格" Margin="4,0" MinHeight="34" Padding="4,5"
+                                    ToolTip="检查全文空格、标点与防断行。"/>
+                        </UniformGrid>
+                        <Separator Background="{DynamicResource PaneLine}" Margin="0,18,0,10"/>
+                        <Button x:Name="btnClearReviewMarks" Click="ClearOwnedMarks_Click" MinHeight="34" Style="{StaticResource GhostButton}"
+                                HorizontalContentAlignment="Left" ToolTip="仅清除本插件的标记，保留正文和用户原有标记。">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE75C;" FontSize="15" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="清除插件标记"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
-            <Grid x:Name="panelActiveScan" Visibility="Collapsed">
+            <Grid x:Name="panelActiveScan" AutomationProperties.Name="校对结果" Tag="active" Visibility="Collapsed">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <Border Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,0,0,1" Padding="13,1,13,10">
                     <StackPanel>
@@ -426,12 +391,29 @@
                             <ComboBox x:Name="cmbIssueRule" Grid.Column="1" SelectionChanged="IssueState_Changed" Style="{StaticResource RulePicker}"
                                       AutomationProperties.Name="按规则筛选" ToolTip="选择一种规则，只查看和处理同类问题。"/>
                         </Grid>
-                        <WrapPanel>
-                            <Button x:Name="btnFixAllModule" Style="{StaticResource PrimaryButton}" Padding="9,6" Content="批量修复" Margin="0,0,6,0"
-                                    IsEnabled="False" Click="FixAllModule_Click" ToolTip="只修改当前筛选中不冲突的可修复项。"/>
-                            <Button x:Name="btnRescan" Content="重新检查" Style="{StaticResource GhostButton}" Padding="6,6" Click="Rescan_Click" Margin="0,0,4,0" ToolTip="保留当前筛选条件，重新检测文档。"/>
-                            <Button x:Name="btnExportReview" IsEnabled="False" Style="{StaticResource GhostButton}" Content="导出" Padding="5,6" Click="ExportReview_Click" ToolTip="保存包含当前列表原文片段的离线 HTML 清单。"/>
-                        </WrapPanel>
+                        <DockPanel SizeChanged="ReviewActions_SizeChanged">
+                            <Button x:Name="btnExportReview" DockPanel.Dock="Right" IsEnabled="False" Style="{StaticResource GhostButton}"
+                                    MinWidth="32" Height="32" Padding="6,0" Click="ExportReview_Click" AutomationProperties.Name="导出清单" ToolTip="导出当前列表为 HTML 清单">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE74E;" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="exportLabel" Text="导出" Margin="6,0,0,0" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="btnRescan" DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
+                                    MinWidth="32" Height="32" Padding="6,0" Click="Rescan_Click" AutomationProperties.Name="重新检查" ToolTip="重新检查，保留当前筛选条件">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" Text="&#xE72C;" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="rescanLabel" Text="重新检查" Margin="6,0,0,0" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Button>
+                            <WrapPanel>
+                                <Button x:Name="btnFixAllModule" Style="{StaticResource PrimaryButton}" Padding="8,5" Content="批量修复" Margin="0,0,6,0"
+                                        MinHeight="32" IsEnabled="False" Click="FixAllModule_Click" ToolTip="只修改当前筛选中不冲突的可修复项。"/>
+                                <Button x:Name="btnChooseBatch" Content="选规则" MinHeight="32" Click="ChooseBatch_Click"
+                                        Foreground="{DynamicResource PaneAccent}" BorderBrush="{DynamicResource PaneLine}"
+                                        ToolTip="按规则多选，预览本次批量修复" Padding="8,5"/>
+                            </WrapPanel>
+                        </DockPanel>
                         <DockPanel x:Name="panelReviewNotes" Margin="0,7,0,0">
                             <Button DockPanel.Dock="Right" x:Name="btnRestoreIgnored" Style="{StaticResource GhostButton}" Click="RestoreIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="恢复忽略"/>
                             <Button DockPanel.Dock="Right" x:Name="btnResetFilters" Style="{StaticResource GhostButton}" Click="ResetFilters_Click" Visibility="Collapsed" Foreground="{DynamicResource PaneAccent}" FontSize="11" Padding="5,2" Content="清空筛选"/>
@@ -452,7 +434,7 @@
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
                                         <Border BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,0,0,1">
-                                            <Border x:Name="card" Background="{DynamicResource PaneSurface}" Padding="13,15,16,14"
+                                            <Border x:Name="card" Background="{DynamicResource PaneSurface}" Padding="11,12,14,12"
                                                     BorderBrush="Transparent" BorderThickness="3,0,0,0">
                                                 <ContentPresenter/>
                                             </Border>
@@ -479,7 +461,7 @@
                                            Foreground="{DynamicResource PaneText}" LineHeight="22" Margin="0,8,0,8" FontSize="13"/>
                                 <TextBlock x:Name="manualHint" Text="{Binding Desc}" Foreground="{DynamicResource PaneSecondary}" LineHeight="18" TextWrapping="Wrap" Visibility="Collapsed"/>
                                 <TextBlock x:Name="spaceHint" Foreground="{DynamicResource PaneSecondary}" Text="·  普通空格     ⍽  不间断空格" FontSize="11" Margin="0,0,0,5" Visibility="Collapsed"/>
-                                <Border x:Name="comparison" Padding="0,3,0,3">
+                                <Border x:Name="comparison" Padding="9,7" Background="{DynamicResource PaneSubtle}" CornerRadius="5">
                                     <Grid>
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding ReviewOriginal}" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" ToolTip="原文"/>
@@ -488,7 +470,7 @@
                                                    Margin="6,0,0,0" Foreground="{DynamicResource PaneAccent}" ToolTip="建议排版" VerticalAlignment="Center"/>
                                     </Grid>
                                 </Border>
-                                <Grid x:Name="rowActions" Margin="0,10,0,0">
+                                <Grid x:Name="rowActions" Margin="0,7,0,0">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                     <ToggleButton x:Name="more" IsChecked="{Binding IsExplanationOpen, Mode=TwoWay}" Content="规则说明" HorizontalAlignment="Left"
                                                   Foreground="{DynamicResource PaneSecondary}" FontSize="11.5">
@@ -578,7 +560,7 @@
                 </Border>
             </Grid>
 
-            <Grid x:Name="panelFormat" Visibility="Collapsed">
+            <Grid x:Name="panelFormat" AutomationProperties.Name="稿件调整" Tag="format" Visibility="Collapsed">
                 <Grid.Resources>
                     <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
                         <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="5,2"/>
@@ -595,7 +577,7 @@
                         <DockPanel>
                             <Button x:Name="btnSample" DockPanel.Dock="Right" Content="从选区取样" Click="SampleSelection_Click" Padding="8,4"
                                     ToolTip="读取所选文字的一致格式。选择另一段后预览并应用，混合值和不支持的选项自动跳过。"/>
-                            <TextBlock FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" Text="稿件调整"/>
+                            <TextBlock FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Text="选区排版"/>
                         </DockPanel>
                         <TextBlock Text="选中正文，勾选需要调整的项目。" LineHeight="20" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,8,0,10"/>
                         <DockPanel>
@@ -772,7 +754,7 @@
                 </Border>
             </Grid>
 
-            <Grid x:Name="panelSubmission" Visibility="Collapsed">
+            <Grid x:Name="panelSubmission" AutomationProperties.Name="投稿前检查" Tag="submission" Visibility="Collapsed">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <StackPanel Margin="14,15,14,12">
                     <DockPanel>
@@ -900,7 +882,7 @@
                     </UniformGrid>
                 </Border>
             </Grid>
-            <Grid x:Name="panelJournal" Visibility="Collapsed">
+            <Grid x:Name="panelJournal" AutomationProperties.Name="期刊规范" Tag="journal" Visibility="Collapsed">
                 <Grid.Resources>
                     <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                         <Setter Property="Background" Value="{DynamicResource PaneSurface}"/>
@@ -1190,29 +1172,15 @@
                 </Border>
             </Grid>
 
-            <Grid x:Name="panelKeyword" Visibility="Collapsed" Background="{DynamicResource PaneSurface}" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource PaneText}">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <Grid Margin="12,10,12,9">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="检索与定位" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PaneText}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                    <Button Grid.Column="1" Content="返回校对" Click="BackToReview_Click" Style="{StaticResource SoftButton}"
-                            Padding="10,5" FontSize="12" ToolTip="返回当前校对结果。"/>
-                </Grid>
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid x:Name="panelKeyword" AutomationProperties.Name="检索与定位" Tag="keyword" Visibility="Collapsed" Background="{DynamicResource PaneSurface}" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource PaneText}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="12,0,12,14">
                         <Border Background="{DynamicResource PaneSurface}" Padding="0,3">
                             <StackPanel>
                                 <DockPanel Margin="0,10,0,5">
                                     <Button x:Name="btnTermStats" Content="术语统计…" DockPanel.Dock="Right" Click="TermStats_Click"
                                             ToolTip="有选区时统计选区，否则统计正文。选择术语后加入下方关键词。" MinHeight="31"/>
-                                    <TextBlock Text="查找内容" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="查找内容" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </DockPanel>
                                 <TextBlock Text="多个词可用逗号、分号或换行分隔。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,4,0,9"/>
                                 <TextBox x:Name="txtKeywordInput" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="170"
@@ -1278,7 +1246,7 @@
                 </ScrollViewer>
             </Grid>
 
-            <Grid x:Name="panelRules" Visibility="Collapsed" Background="{DynamicResource PaneSurface}" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource PaneText}">
+            <Grid x:Name="panelRules" AutomationProperties.Name="备份与设置" Tag="rules" Visibility="Collapsed" Background="{DynamicResource PaneSurface}" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource PaneText}">
                 <Grid.Resources>
                     <Style x:Key="SettingsCard" TargetType="Border">
                         <Setter Property="Background" Value="{DynamicResource PaneSurface}"/>
@@ -1320,32 +1288,17 @@
                     </Style>
                 </Grid.Resources>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <Grid Margin="12,10,12,9">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="备份与设置" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PaneText}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="btnReloadSettings" Content="重新加载" Style="{StaticResource GhostButton}" Padding="6,5" FontSize="12"
-                                Click="ReloadSettings_Click" ToolTip="从磁盘重新读取设置。未保存的修改会丢失。"/>
-                        <Button Content="返回校对" Click="BackToReview_Click" Style="{StaticResource SoftButton}"
-                                Padding="8,5" Margin="4,0,0,0" FontSize="12" ToolTip="返回当前校对结果。"/>
-                    </StackPanel>
-                </Grid>
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="12,0,12,3">
                         <TextBlock x:Name="settingsWarning" TextWrapping="Wrap" Foreground="{DynamicResource PaneWarning}" Margin="2,3,2,8" Visibility="Collapsed" LineHeight="18"/>
                         <DockPanel>
                             <Button x:Name="btnVersionLookup" DockPanel.Dock="Right" Content="找回原路径版本…" Padding="5,2"
                                     Click="ManuscriptVersions_Click" Margin="2,7,0,3" Style="{StaticResource GhostButton}"
                                     ToolTip="稿件已移动或丢失时，输入原 DOCX 路径，查找本机历史或接收云端版本。"/>
-                            <TextBlock Text="文档备份" Style="{StaticResource SectionHeading}"/>
+                            <TextBlock Text="文档备份" Style="{StaticResource SectionHeading}" FontSize="15"/>
                         </DockPanel>
                         <UniformGrid Columns="2" Margin="-3,0">
                             <Button Content="保存副本" Tag="backup" Margin="3,1" Height="34" Click="StartOverviewScan_Click"/>
@@ -1362,6 +1315,12 @@
                             </ComboBox>
                         </DockPanel>
                         <CheckBox x:Name="chkOpenPaneOnStartup" Content="启动 Word 时打开校对面板" Margin="2,6,0,12"/>
+                        <Separator Margin="0,4,0,9" Background="{DynamicResource PaneLine}"/>
+                        <DockPanel Margin="0,0,0,7">
+                            <Button x:Name="btnReloadSettings" DockPanel.Dock="Right" Content="重新加载" Style="{StaticResource GhostButton}" Padding="6,5" FontSize="12"
+                                    Click="ReloadSettings_Click" ToolTip="从磁盘重新读取全部设置，放弃未保存的修改。"/>
+                            <TextBlock Text="校对设置" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <Grid Margin="0,0,0,8">
                             <TextBox x:Name="ruleSearch" Padding="7,5,30,5" Style="{StaticResource SettingsInput}" AutomationProperties.Name="搜索内置规则" TextChanged="RuleSearch_Changed"/>
                             <TextBlock Text="搜索内置规则或说明" VerticalAlignment="Center" Margin="8,0,30,0" IsHitTestVisible="False" Foreground="{DynamicResource PaneSecondary}" TextTrimming="CharacterEllipsis">
@@ -1494,7 +1453,7 @@
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
-                <Border Grid.Row="2" Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,1,0,0" Padding="12,10">
+                <Border Grid.Row="1" Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,1,0,0" Padding="12,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

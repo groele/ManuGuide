@@ -19,7 +19,7 @@ namespace ManuscriptGuide.RegressionTests
         private static void RunManuscriptPaneTests()
         {
             Run("Manuscript page render fixtures", RenderManuscriptPages);
-            RunBackupTest("Native launchers reach seven independent pages, preserve drafts and never enqueue work while busy", async root =>
+            RunBackupTest("Ribbon opens seven pages directly, preserves drafts and respects busy state", async root =>
             {
                 using (SettingsManager.UseReadSnapshot(new PluginSettings()))
                 {
@@ -31,6 +31,9 @@ namespace ManuscriptGuide.RegressionTests
                         ReviewCommand[] commands = { ReviewCommand.OpenReview, ReviewCommand.OpenManuscript,
                             ReviewCommand.OpenLanguage, ReviewCommand.OpenScience, ReviewCommand.OpenSearch,
                             ReviewCommand.OpenRepairs, ReviewCommand.OpenTools };
+                        string[] titles = { "全文校对", "稿件调整", "文字规范", "科学排版", "检索与定位", "修复与清理", "备份与设置" };
+                        CheckBackup(pane.FindName("functionMenu") == null && pane.FindName("paneNavigation") == null,
+                            "duplicate sidebar menu");
                         var gate = (OperationCoordinator)pane.GetType().GetField("operations", BindingFlags.Instance |
                             BindingFlags.NonPublic).GetValue(pane);
                         for (int i = 0; i < commands.Length; ++i)
@@ -41,6 +44,7 @@ namespace ManuscriptGuide.RegressionTests
                             CheckBackup(pane.Visibility == Visibility.Visible && !gate.Busy &&
                                 names.Where(n => Find<Grid>("panel" + n).Visibility == Visibility.Visible).Single() == names[i],
                                 "incorrect destination " + commands[i]);
+                            CheckBackup(Find<TextBlock>("currentFunction").Text == titles[i], "incorrect pane title " + names[i]);
                             if (i == 2 || i == 3)
                             {
                                 var list = Find<StackPanel>(i == 2 ? "languageList" : "scienceList");
@@ -121,13 +125,11 @@ namespace ManuscriptGuide.RegressionTests
                     try
                     {
                         var list = (StackPanel)pane.FindName("toolList");
-                        var nav = (Button)pane.FindName("btnFormatting");
                         var presets = (ComboBox)pane.FindName("formatPreset");
                         var apply = (Button)pane.FindName("btnFormatApply");
                         AssertTrue(list.Children.Count == 3 && !apply.IsEnabled, "tool entry points");
-                        nav.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        AssertTrue(TaskPaneWPFControl.GetIsCurrentPage(nav) &&
-                            ((Grid)pane.FindName("panelFormat")).Visibility == Visibility.Visible, "format tab");
+                        EventBus.TriggerReview(ReviewCommand.OpenManuscript);
+                        AssertTrue(((Grid)pane.FindName("panelFormat")).Visibility == Visibility.Visible, "format page");
                         foreach (int n in new[] { 1, 2, 3, 4, 5 })
                         {
                             presets.SelectedIndex = n;
@@ -142,7 +144,7 @@ namespace ManuscriptGuide.RegressionTests
                         }
                         ((CheckBox)pane.FindName("useAfter")).IsChecked = false;
                         AssertTrue(presets.SelectedIndex == 0 && !pane.ReadFormatOptions().SpaceAfter.HasValue, "custom override");
-                        ((Button)pane.FindName("btnSettings")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var checks = (List<CheckBox>)pane.GetType().GetField("ruleCheckBoxes", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pane);
                         var rules = checks.Where(c => ((string)c.Tag).StartsWith("cleanup.") || ((string)c.Tag).StartsWith("consistency.")).ToList();
                         AssertTrue(rules.Count == 11 && rules.Count(c => c.IsChecked == true) == 9 &&

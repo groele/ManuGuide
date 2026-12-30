@@ -91,6 +91,7 @@ namespace Manuscript_guide.UI
                 hasCurrentProtectionSnapshot = false;
                 itemsIssueList.ItemsSource = null;
                 displayedReview = null;
+                batchPicker.Display(null, "");
                 if (!preserveFilter)
                 {
                     updatingFilter = true;

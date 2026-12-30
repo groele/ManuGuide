@@ -105,6 +105,11 @@ namespace ManuscriptGuide.RegressionTests
                         Edit("UndoIssue_Click", first);
                         CheckBackup(!first.IsFixed && doc.Content.Text.TrimEnd('\r') == original, "undo failed");
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
+                        await pane.FixCurrentIssuesAsync(false, new HashSet<string> { "cleanup.selection_english" });
+                        CheckBackup(doc.Content.Text.TrimEnd('\r') == prefix + "样 品表面 ， 结果表明。\rfirst second" + suffix,
+                            "selected rule changed other rules or text outside the selection");
+                        await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
+                        CheckBackup(list.Items.Count == 3, "unselected corrections lost after partial batch");
                         await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
                         CheckBackup(doc.Content.Text.TrimEnd('\r') == prefix + "样品表面，结果表明。\rfirst second" + suffix, "batch scope");
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);

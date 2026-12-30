@@ -18,8 +18,10 @@ namespace Manuscript_guide
         {
             var launcher = Factory.CreateRibbonDialogLauncher();
             launcher.KeyTip = keyTip;
-            launcher.ScreenTip = "展开“" + group.Label + "”侧栏";
-            launcher.SuperTip = "打开此组的工具，不会自动扫描或修复。任务运行时显示当前进度。";
+            launcher.ScreenTip = "打开“" + group.Label + "”面板";
+            launcher.SuperTip = destination == ReviewCommand.OpenRepairs
+                ? "选择要批量修复的规则，预览改动，或整理选区空格。"
+                : "在侧栏查看本组工具。任务运行时显示当前进度。";
             launcher.Visible = true;
             launcher.Enabled = true;
             group.DialogLauncher = launcher;
@@ -37,7 +39,8 @@ namespace Manuscript_guide
                 {
                     foreach (RibbonControl control in group.Items)
                     {
-                        if (!(control is RibbonButton button) || button.Image != null) continue;
+                        if (!(control is RibbonButton button) || button.Image != null ||
+                            !string.IsNullOrEmpty(button.OfficeImageId)) continue;
                         int size = button.ControlSize == Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge
                             ? 32 : 16;
                         Bitmap image = null;
@@ -120,18 +123,18 @@ namespace Manuscript_guide
             SetEnabled(btnExportSettings, available);
             SetEnabled(btnSettings, available);
 
-            string filterLabel = state.AutoOnly ? "全部建议" : "仅可修复";
-            if (btnAutoOnly.Label != filterLabel)
-            {
-                btnAutoOnly.Label = filterLabel;
-                btnAutoOnly.ScreenTip = state.AutoOnly ? "恢复全部建议" : "仅显示可修复建议";
-                btnAutoOnly.SuperTip = state.AutoOnly
-                    ? "关闭可修复筛选，重新显示需要人工判断的建议。"
-                    : "筛选出支持自动修复的建议。再次单击可恢复全部建议。";
-            }
+            if (btnAutoOnly.Checked != state.AutoOnly) btnAutoOnly.Checked = state.AutoOnly;
         }
 
-        private static void SetEnabled(RibbonButton button, bool enabled)
+        private void AutoOnly_Click(object sender, RibbonControlEventArgs e)
+        {
+            if (!btnAutoOnly.Enabled) return;
+            EventBus.TriggerReview(ReviewCommand.AutoOnly);
+            // Word toggles Checked before Click. A stale document can reject the command.
+            OnReviewStateChanged(EventBus.CurrentReviewState);
+        }
+
+        private static void SetEnabled(RibbonControl button, bool enabled)
         {
             // Avoid invalidating Office's layout for unchanged commands.
             if (button.Enabled != enabled) button.Enabled = enabled;
@@ -149,7 +152,6 @@ namespace Manuscript_guide
                 case "btnCancel": EventBus.TriggerReview(ReviewCommand.Cancel); break;
                 case "btnPrevious": EventBus.TriggerReview(ReviewCommand.Previous); break;
                 case "btnNext": EventBus.TriggerReview(ReviewCommand.Next); break;
-                case "btnAutoOnly": EventBus.TriggerReview(ReviewCommand.AutoOnly); break;
                 case "btnFixVisible": EventBus.TriggerReview(ReviewCommand.FixVisible); break;
                 case "btnRestoreIgnored": EventBus.TriggerReview(ReviewCommand.RestoreIgnored); break;
                 case "btnBackup": EventBus.TriggerReview(ReviewCommand.Backup); break;

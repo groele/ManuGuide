@@ -158,6 +158,14 @@ namespace Manuscript_guide.Models
             return plan;
         }
 
+        // Only narrow the frozen, conflict-checked list. Rebuilding an index from
+        // selected rules would lose overlaps with unselected or hidden rows.
+        internal List<IssueItem> ChangesForRules(ISet<string> ruleIds)
+        {
+            if (ruleIds == null) throw new ArgumentNullException(nameof(ruleIds));
+            return Changes.FindAll(item => ruleIds.Contains(item.RuleId));
+        }
+
         private static bool BlocksOverlap(IssueItem i) =>
             IsCandidate(i) || (i.JournalConflict && !i.IsFixed && i.Start >= 0 && i.End > i.Start);
 

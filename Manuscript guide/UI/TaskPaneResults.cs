@@ -180,12 +180,16 @@ namespace Manuscript_guide.UI
             UpdateReviewControls();
         }
 
+        private bool CanBatchRepair => scanComplete && !scanTruncated && currentSnapshot != null &&
+            displayedReview != null && displayedReview.Changes.Count > 0;
+
         private void UpdateReviewControls()
         {
             if (operations.IsClosed) return;
             bool idle = IsIdle;
             panelRules.IsEnabled = panelKeyword.IsEnabled = itemsIssueList.IsEnabled = idle;
-            btnHome.IsEnabled = btnSettings.IsEnabled = btnFormatting.IsEnabled = idle;
+            UpdateResultsShortcut();
+            panelLanguage.IsEnabled = panelScience.IsEnabled = panelRepairs.IsEnabled = idle;
             btnReviewScope.IsEnabled = chkDocumentOrder.IsEnabled = btnResetFilters.IsEnabled = idle && displayedReview != null;
             btnReviewScope.Content = ActiveScope == null ? "仅看选区" : "仅选区 · 返回全文";
             btnReviewScope.ToolTip = ActiveScope == null ? "在 Word 中选择正文，再点此限定结果范围。" :
@@ -196,9 +200,8 @@ namespace Manuscript_guide.UI
                 btnReviewScope.ToolTip = "整理仅处理原选区。更换范围请在正文重新选择并启动整理。";
                 btnReviewScope.IsEnabled = false;
             }
-            btnResults.IsEnabled = idle && displayedReview != null;
-            btnReviewOptions.IsEnabled = btnResults.IsEnabled;
-            btnNextIssue.IsEnabled = btnPreviousIssue.IsEnabled = btnResults.IsEnabled && itemsIssueList.Items.Count > 0;
+            btnReviewOptions.IsEnabled = idle && displayedReview != null;
+            btnNextIssue.IsEnabled = btnPreviousIssue.IsEnabled = btnReviewOptions.IsEnabled && itemsIssueList.Items.Count > 0;
             panelFormat.IsEnabled = panelJournal.IsEnabled = idle;
             UpdateIssuePosition();
             btnResume.Visibility = displayedReview != null ? Visibility.Visible : Visibility.Collapsed;
@@ -211,8 +214,10 @@ namespace Manuscript_guide.UI
             btnRescan.IsEnabled = idle && !string.IsNullOrEmpty(currentModuleType);
             btnExportReview.IsEnabled = idle && displayedReview != null && displayedReview.Visible.Count > 0;
             btnFixAllModule.Visibility = currentModuleType == "consistency" ? Visibility.Collapsed : Visibility.Visible;
-            btnFixAllModule.IsEnabled = idle && scanComplete && !scanTruncated && currentSnapshot != null &&
-                displayedReview != null && displayedReview.Changes.Count > 0;
+            btnFixAllModule.IsEnabled = idle && CanBatchRepair;
+            btnChooseBatch.Visibility = CanBatchRepair ? Visibility.Visible : Visibility.Collapsed;
+            btnChooseBatch.IsEnabled = btnFixAllModule.IsEnabled;
+            if (panelRepairs.Visibility == Visibility.Visible) RefreshRepairPage();
             EventBus.PublishReviewState(new ReviewState
             {
                 Busy = !idle,
@@ -224,6 +229,13 @@ namespace Manuscript_guide.UI
                 CanRestoreIgnored = btnRestoreIgnored.IsEnabled,
                 AutoOnly = SelectedReviewFilter == ReviewFilter.Automatic
             });
+        }
+
+        private void ReviewActions_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // Reserve room for the filtered repair count and the rule picker.
+            rescanLabel.Visibility = exportLabel.Visibility = e.NewSize.Width >= 340
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private async void Rescan_Click(object sender, RoutedEventArgs e)

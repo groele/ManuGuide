@@ -15,7 +15,7 @@ internal static class GenerateRibbonIcons
         if (args.Length != 1) return 2;
         string designer = File.ReadAllText(Path.Combine(args[0], "Ribbon1.Designer.cs"));
         string path = Path.Combine(args[0], "Ribbon1.resx");
-        var names = Regex.Matches(designer, @"this\.(btn\w+) = this.Factory.CreateRibbonButton\(\);")
+        var names = Regex.Matches(designer, @"this\.(btn\w+)\.Image = ")
             .Cast<Match>().Select(m => m.Groups[1].Value).ToArray();
         if (names.Length == 0 || names.Distinct().Count() != names.Length) return 3;
         var doc = XDocument.Load(path);

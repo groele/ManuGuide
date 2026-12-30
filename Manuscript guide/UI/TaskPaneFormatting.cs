@@ -49,11 +49,6 @@ namespace Manuscript_guide.UI
             formatFields.AddHandler(TextBoxBase.TextChangedEvent, new RoutedEventHandler(FormatFieldChanged), true);
         }
 
-        private void Formatting_Click(object sender, RoutedEventArgs e)
-        {
-            if (IsIdle) ShowPanel("format");
-        }
-
         private void FormatFieldChanged(object sender, RoutedEventArgs e)
         {
             // The toggle inside a ComboBox also bubbles Checked when its list opens.

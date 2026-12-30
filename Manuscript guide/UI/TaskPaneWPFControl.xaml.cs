@@ -304,63 +304,6 @@ namespace Manuscript_guide.UI
             });
         }
 
-        private void ShowPanel(string panelName)
-        {
-            if (operations.IsClosed) return;
-            if (panelName == "rules" || panelName == "overview") RefreshSettingsWarning();
-            operationFooter.Visibility = panelName == "active" || !IsIdle
-                ? Visibility.Visible : Visibility.Collapsed;
-            if (panelName != "format") InvalidateFormattingPreview();
-            foreach (var button in new[] { btnHome, btnResults, btnFormatting, btnSettings })
-                SetIsCurrentPage(button, (string)button.Tag == (panelName == "language" || panelName == "science" || panelName == "repairs" || panelName == "keyword" || panelName == "journal" || panelName == "submission" ? "overview" : panelName));
-            panelLanguage.Visibility = panelScience.Visibility = panelRepairs.Visibility = Visibility.Collapsed;
-            panelFormat.Visibility = Visibility.Collapsed;
-            panelJournal.Visibility = Visibility.Collapsed;
-            panelSubmission.Visibility = Visibility.Collapsed;
-            panelOverview.Visibility = Visibility.Collapsed;
-            panelActiveScan.Visibility = Visibility.Collapsed;
-            panelKeyword.Visibility = Visibility.Collapsed;
-            panelRules.Visibility = Visibility.Collapsed;
-
-            switch (panelName)
-            {
-                case "language": panelLanguage.Visibility = Visibility.Visible; break;
-                case "science": panelScience.Visibility = Visibility.Visible; break;
-                case "repairs":
-                    panelRepairs.Visibility = Visibility.Visible;
-                    RefreshRepairPage();
-                    break;
-                case "submission":
-                    panelSubmission.Visibility = Visibility.Visible;
-                    break;
-                case "journal":
-                    if (!ReferenceEquals(journalPicker.ItemsSource, SettingsManager.Current.JournalStandards))
-                        RefreshJournalPage();
-                    panelJournal.Visibility = Visibility.Visible;
-                    break;
-                case "format":
-                    panelFormat.Visibility = Visibility.Visible;
-                    break;
-                case "overview":
-                    panelOverview.Visibility = Visibility.Visible;
-                    txtTitleText.Text = "论文校对";
-                    break;
-                case "active":
-                    panelActiveScan.Visibility = Visibility.Visible;
-                    break;
-                case "keyword":
-                    RefreshKeywordColor();
-                    panelKeyword.Visibility = Visibility.Visible;
-                    txtTitleText.Text = "关键词标记";
-                    break;
-                case "rules":
-                    LoadSettingsToUI();
-                    panelRules.Visibility = Visibility.Visible;
-                    txtTitleText.Text = "高级设置";
-                    break;
-            }
-        }
-
         private void ClosePane_Click(object sender, RoutedEventArgs e)
         {
             operations.Cancel(false);
@@ -485,6 +428,7 @@ namespace Manuscript_guide.UI
             ignoredSuggestions.Clear();
             ResetIssueProgress();
             displayedReview = null;
+            batchPicker.Display(null, "");
             lastSingleEdit = null;
             itemsIssueList.ItemsSource = null;
             currentSnapshot = null;

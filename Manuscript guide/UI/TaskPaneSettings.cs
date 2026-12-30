@@ -70,6 +70,7 @@ namespace Manuscript_guide.UI
                         ClearCurrentDocumentView("检查规则已改变，请重新扫描。", false);
                 }
                 LoadReviewOptions(settings);
+                if (panelRepairs.Visibility == Visibility.Visible) RefreshRepairPage();
                 RefreshSettingsWarning();
                 RefreshJournalBadge();
                 RefreshJournalFormats();

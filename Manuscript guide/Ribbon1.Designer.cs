@@ -49,7 +49,7 @@ namespace Manuscript_guide
             this.btnKeyword = this.Factory.CreateRibbonButton();
             this.btnPrevious = this.Factory.CreateRibbonButton();
             this.btnNext = this.Factory.CreateRibbonButton();
-            this.btnAutoOnly = this.Factory.CreateRibbonButton();
+            this.btnAutoOnly = this.Factory.CreateRibbonToggleButton();
             this.groupCorrections = this.Factory.CreateRibbonGroup();
             this.btnFixVisible = this.Factory.CreateRibbonButton();
             this.btnFixAll = this.Factory.CreateRibbonButton();
@@ -102,7 +102,7 @@ namespace Manuscript_guide
             this.btnDetectAll.KeyTip = "A";
             this.btnDetectAll.Label = "全文检测";
             this.btnDetectAll.Name = "btnDetectAll";
-            this.btnDetectAll.ScreenTip = "检测全部专项";
+            this.btnDetectAll.ScreenTip = "检查全文";
             this.btnDetectAll.ShowImage = true;
             this.btnDetectAll.SuperTip = "按已启用的规则检查全文，在校对面板中列出建议。检测不会自动应用修复。";
             this.btnDetectAll.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.BtnDetectAll_Click);
@@ -114,7 +114,7 @@ namespace Manuscript_guide
             this.btnReview.KeyTip = "R";
             this.btnReview.Label = "校对结果";
             this.btnReview.Name = "btnReview";
-            this.btnReview.ScreenTip = "打开校对面板";
+            this.btnReview.ScreenTip = "查看校对结果";
             this.btnReview.ShowImage = true;
             this.btnReview.SuperTip = "查看当前进度和校对建议，在原文中定位、核对或逐条处理。";
             this.btnReview.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
@@ -124,11 +124,11 @@ namespace Manuscript_guide
             this.btnRescan.Enabled = false;
             this.btnRescan.Image = ((System.Drawing.Image)(resources.GetObject("btnRescan.Image")));
             this.btnRescan.KeyTip = "S";
-            this.btnRescan.Label = "重新扫描";
+            this.btnRescan.Label = "重新检查";
             this.btnRescan.Name = "btnRescan";
-            this.btnRescan.ScreenTip = "重新扫描当前范围";
+            this.btnRescan.ScreenTip = "重新检查当前范围";
             this.btnRescan.ShowImage = true;
-            this.btnRescan.SuperTip = "沿用上次选择的专项或全文范围，按当前文档和规则更新建议。";
+            this.btnRescan.SuperTip = "沿用上次的检查范围和筛选条件，更新校对建议。";
             this.btnRescan.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnExport
@@ -214,7 +214,7 @@ namespace Manuscript_guide
             //
             this.btnCap.Image = ((System.Drawing.Image)(resources.GetObject("btnCap.Image")));
             this.btnCap.KeyTip = "C";
-            this.btnCap.Label = "大小写";
+            this.btnCap.Label = "大小写与缩写";
             this.btnCap.Name = "btnCap";
             this.btnCap.ScreenTip = "检查大小写与缩写";
             this.btnCap.ShowImage = true;
@@ -225,7 +225,7 @@ namespace Manuscript_guide
             //
             this.btnDash.Image = ((System.Drawing.Image)(resources.GetObject("btnDash.Image")));
             this.btnDash.KeyTip = "D";
-            this.btnDash.Label = "横线混排";
+            this.btnDash.Label = "横线与间距";
             this.btnDash.Name = "btnDash";
             this.btnDash.ScreenTip = "检查横线与中英文混排";
             this.btnDash.ShowImage = true;
@@ -236,7 +236,7 @@ namespace Manuscript_guide
             //
             this.btnWord.Image = ((System.Drawing.Image)(resources.GetObject("btnWord.Image")));
             this.btnWord.KeyTip = "W";
-            this.btnWord.Label = "语病措辞";
+            this.btnWord.Label = "措辞检查";
             this.btnWord.Name = "btnWord";
             this.btnWord.ScreenTip = "检查语病与措辞";
             this.btnWord.ShowImage = true;
@@ -246,8 +246,8 @@ namespace Manuscript_guide
             // groupScience
             //
             this.groupScience.Items.Add(this.btnData);
-            this.groupScience.Items.Add(this.btnItal);
             this.groupScience.Items.Add(this.btnSub);
+            this.groupScience.Items.Add(this.btnItal);
             this.groupScience.KeyTip = "G3";
             this.groupScience.Label = "科学排版";
             this.groupScience.Name = "groupScience";
@@ -255,10 +255,9 @@ namespace Manuscript_guide
             //
             // btnData
             //
-            this.btnData.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
             this.btnData.Image = ((System.Drawing.Image)(resources.GetObject("btnData.Image")));
             this.btnData.KeyTip = "U";
-            this.btnData.Label = "数值单位";
+            this.btnData.Label = "数值与单位";
             this.btnData.Name = "btnData";
             this.btnData.ScreenTip = "检查数值与单位";
             this.btnData.ShowImage = true;
@@ -280,7 +279,7 @@ namespace Manuscript_guide
             //
             this.btnSub.Image = ((System.Drawing.Image)(resources.GetObject("btnSub.Image")));
             this.btnSub.KeyTip = "T";
-            this.btnSub.Label = "角标改写";
+            this.btnSub.Label = "上下标";
             this.btnSub.Name = "btnSub";
             this.btnSub.ScreenTip = "检查上下标与化学式";
             this.btnSub.ShowImage = true;
@@ -305,7 +304,7 @@ namespace Manuscript_guide
             this.btnKeyword.KeyTip = "K";
             this.btnKeyword.Label = "术语检索";
             this.btnKeyword.Name = "btnKeyword";
-            this.btnKeyword.ScreenTip = "打开关键词检索";
+            this.btnKeyword.ScreenTip = "检索并标记术语";
             this.btnKeyword.ShowImage = true;
             this.btnKeyword.SuperTip = "输入需要查找的术语，设置大小写和整词匹配方式，在文档中标记命中位置。";
             this.btnKeyword.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.BtnKeyword_Click);
@@ -319,7 +318,7 @@ namespace Manuscript_guide
             this.btnPrevious.Name = "btnPrevious";
             this.btnPrevious.ScreenTip = "定位上一处建议";
             this.btnPrevious.ShowImage = true;
-            this.btnPrevious.SuperTip = "按当前列表顺序跳到上一处建议，并在 Word 中定位原文。";
+            this.btnPrevious.SuperTip = "定位当前列表中的上一条建议。侧栏快捷键为 Shift+F8。";
             this.btnPrevious.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnNext
@@ -331,7 +330,7 @@ namespace Manuscript_guide
             this.btnNext.Name = "btnNext";
             this.btnNext.ScreenTip = "定位下一处建议";
             this.btnNext.ShowImage = true;
-            this.btnNext.SuperTip = "按当前列表顺序跳到下一处建议，并在 Word 中定位原文。";
+            this.btnNext.SuperTip = "定位当前列表中的下一条建议。侧栏快捷键为 F8。";
             this.btnNext.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnAutoOnly
@@ -343,8 +342,8 @@ namespace Manuscript_guide
             this.btnAutoOnly.Name = "btnAutoOnly";
             this.btnAutoOnly.ScreenTip = "仅显示可修复建议";
             this.btnAutoOnly.ShowImage = true;
-            this.btnAutoOnly.SuperTip = "筛选出支持自动修复的建议。再次单击可恢复全部建议。";
-            this.btnAutoOnly.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            this.btnAutoOnly.SuperTip = "按下时只显示可自动修复的建议。再次单击恢复全部状态，保留关键词和规则筛选。";
+            this.btnAutoOnly.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.AutoOnly_Click);
             //
             // groupCorrections
             //
@@ -367,7 +366,7 @@ namespace Manuscript_guide
             this.btnFixVisible.Name = "btnFixVisible";
             this.btnFixVisible.ScreenTip = "修复当前列表";
             this.btnFixVisible.ShowImage = true;
-            this.btnFixVisible.SuperTip = "只处理当前列表中可自动修复的建议，保留需要人工判断的项目。";
+            this.btnFixVisible.SuperTip = "仅修复当前列表中可自动处理的建议。要先挑选规则，请点击本组右下角的箭头。";
             this.btnFixVisible.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnFixAll
@@ -378,7 +377,7 @@ namespace Manuscript_guide
             this.btnFixAll.Name = "btnFixAll";
             this.btnFixAll.ScreenTip = "重新检测并修复全文";
             this.btnFixAll.ShowImage = true;
-            this.btnFixAll.SuperTip = "先重新扫描全部专项，再请你确认是否批量应用可修复的建议。当前列表的筛选条件不限制全文修复。";
+            this.btnFixAll.SuperTip = "重新检查全文，确认后批量修复。此操作忽略当前列表筛选。";
             this.btnFixAll.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.BtnFixAll_Click);
             //
             // btnRestoreIgnored
@@ -406,10 +405,10 @@ namespace Manuscript_guide
             //
             // groupToolsSetup
             //
+            this.groupToolsSetup.Items.Add(this.btnSettings);
             this.groupToolsSetup.Items.Add(this.btnBackup);
             this.groupToolsSetup.Items.Add(this.btnBackups);
             this.groupToolsSetup.Items.Add(this.btnExportSettings);
-            this.groupToolsSetup.Items.Add(this.btnSettings);
             this.groupToolsSetup.KeyTip = "G6";
             this.groupToolsSetup.Label = "备份与设置";
             this.groupToolsSetup.Name = "groupToolsSetup";
@@ -419,7 +418,7 @@ namespace Manuscript_guide
             //
             this.btnBackup.Image = ((System.Drawing.Image)(resources.GetObject("btnBackup.Image")));
             this.btnBackup.KeyTip = "M";
-            this.btnBackup.Label = "手动备份";
+            this.btnBackup.Label = "保存副本";
             this.btnBackup.Name = "btnBackup";
             this.btnBackup.ScreenTip = "备份当前文档";
             this.btnBackup.ShowImage = true;
@@ -441,7 +440,7 @@ namespace Manuscript_guide
             //
             this.btnExportSettings.Image = ((System.Drawing.Image)(resources.GetObject("btnExportSettings.Image")));
             this.btnExportSettings.KeyTip = "Q";
-            this.btnExportSettings.Label = "导出配置";
+            this.btnExportSettings.Label = "导出设置";
             this.btnExportSettings.Name = "btnExportSettings";
             this.btnExportSettings.ScreenTip = "导出当前校对配置";
             this.btnExportSettings.ShowImage = true;
@@ -455,7 +454,7 @@ namespace Manuscript_guide
             this.btnSettings.KeyTip = "Z";
             this.btnSettings.Label = "校对设置";
             this.btnSettings.Name = "btnSettings";
-            this.btnSettings.ScreenTip = "打开高级设置";
+            this.btnSettings.ScreenTip = "打开校对设置";
             this.btnSettings.ShowImage = true;
             this.btnSettings.SuperTip = "选择要启用的校对规则，调整白名单、判断阈值、标记颜色和备份选项。";
             this.btnSettings.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.BtnSettings_Click);
@@ -513,7 +512,7 @@ namespace Manuscript_guide
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnKeyword;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnPrevious;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnNext;
-        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnAutoOnly;
+        internal Microsoft.Office.Tools.Ribbon.RibbonToggleButton btnAutoOnly;
         internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupCorrections;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnFixVisible;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnFixAll;

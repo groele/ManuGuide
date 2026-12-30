@@ -54,7 +54,7 @@ namespace ManuscriptGuide.RegressionTests
                         query.Text = "check 12";
                         AssertTrue(list.Items.Count == 1 && note.Text == "draft", "search discarded pending work");
                         query.Clear();
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         Click("btnJournal");
                         AssertTrue(list.Items.Count == 20 && list.SelectedIndex == 0 && note.Text == "draft", "lost draft on return");
                     }

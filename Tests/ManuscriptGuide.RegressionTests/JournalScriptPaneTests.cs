@@ -164,7 +164,7 @@ namespace ManuscriptGuide.RegressionTests
                         picker.SelectedIndex = 1;
                         CheckBackup(picker.SelectedIndex == 0 && notices.Count == 1 && source.Text == local + " word",
                             "declined switch leaked the draft");
-                        Click("btnHome");
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         CheckBackup(SettingsManager.TrySaveReviewPreferences(true, false, out _), "independent change");
                         Click("btnJournal");
                         CheckBackup(source.Text == local + " word" && tabs.SelectedIndex == 2, "navigation discarded script draft");

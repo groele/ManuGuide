@@ -29,7 +29,7 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunReviewTests()
         {
-            Run("All ribbon images exist and match runtime icon sizes", () =>
+            Run("Embedded ribbon images match the custom artwork and command sizes", () =>
             {
                 var resources = new System.Resources.ResourceManager("Manuscript_guide.Ribbon1", typeof(ReviewPlan).Assembly);
                 int large = 0, small = 0;
@@ -49,13 +49,16 @@ namespace ManuscriptGuide.RegressionTests
                         for (int y = 0; y < bitmap.Height; y++)
                             for (int x = 0; x < bitmap.Width; x++)
                             {
-                                if (bitmap.GetPixel(x, y).A > 16) ink++;
-                                AssertTrue(bitmap.GetPixel(x, y).A == drawn.GetPixel(x, y).A, "stale resource " + key);
+                                var pixel = bitmap.GetPixel(x, y);
+                                if (pixel.A > 16) ink++;
+                                AssertTrue(pixel.ToArgb() == drawn.GetPixel(x, y).ToArgb(), "stale resource " + key);
+                                if (x == 0 || y == 0 || x == bitmap.Width - 1 || y == bitmap.Height - 1)
+                                    AssertTrue(pixel.A <= 16, "clipped icon " + key);
                             }
                         AssertTrue(ink >= 18, "empty icon " + key);
                     }
                 }
-                AssertTrue(large == 9 && small == 18, "wrong number of images");
+                AssertTrue(large == 6 && small == 21, "wrong number of custom images");
             });
             Run("Filtered batch excludes hidden rows, manual rows and conflicts", () =>
             {
@@ -76,6 +79,46 @@ namespace ManuscriptGuide.RegressionTests
                 var plan = ReviewPlan.Create(rows, "", ReviewFilter.All);
                 AssertTrue(plan.Changes.SequenceEqual(new[] { hidden, original }), "descending order or manual masking");
                 AssertEqual(0, ReviewPlan.Create(rows, "no such text", ReviewFilter.All).Changes.Count, "empty search widened");
+            });
+            Run("Batch rule choices only narrow the current review and preserve write order", () =>
+            {
+                var first = Row(0, "A₂", "A2");
+                var second = Row(4, "B₂", "B2");
+                second.RuleId = "second";
+                var last = Row(8, "C₂", "C2");
+                var conflict = Row(12, "D₂", "D2");
+                var hidden = Row(13, "₂", "2");
+                hidden.RuleId = "hidden";
+                var outside = Row(16, "E₂", "E2");
+                var manual = Row(20, "F₂", "F2", false);
+                var rows = new[] { first, second, last, conflict, hidden, outside, manual };
+                var plan = ReviewPlan.Create(rows, "", ReviewFilter.All, null, new ReviewScope(0, 15));
+                var selected = new HashSet<string> { first.RuleId };
+                AssertTrue(plan.ChangesForRules(selected).SequenceEqual(new[] { last, first }), "hidden overlap or scope");
+                selected.Clear();
+                AssertTrue(plan.ChangesForRules(selected).Count == 0, "empty selection widened");
+                var picker = new BatchRulePicker();
+                picker.Display(plan, "选区校对");
+                var apply = (Button)picker.FindName("applyRules");
+                AssertTrue(apply.IsEnabled && picker.SelectedRules(plan).Count == 2 &&
+                    apply.Content.ToString().Contains("3 处"), "batch preview count");
+                RenderProfileElement(picker, 284, 520, "batch-options");
+                var rules = (ItemsControl)picker.FindName("rules");
+                var presenter = (ContentPresenter)rules.ItemContainerGenerator.ContainerFromIndex(0);
+                var check = (CheckBox)((Border)VisualTreeHelper.GetChild(presenter, 0)).Child;
+                check.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(plan.ChangesForRules(picker.SelectedRules(plan)).Single() == second &&
+                    apply.Content.ToString().Contains("1 处"), "individual choice failed");
+                ((Button)picker.FindName("clearRules")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(!apply.IsEnabled && picker.SelectedRules(plan).Count == 0, "cleared rules enabled");
+                ((Button)picker.FindName("allRules")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(apply.IsEnabled && plan.ChangesForRules(picker.SelectedRules(plan)).SequenceEqual(plan.Changes),
+                    "select all changed scope");
+                var filtered = ReviewPlan.Create(rows, "B₂", ReviewFilter.Automatic);
+                AssertTrue(picker.SelectedRules(filtered).Count == 0, "stale batch accepted after filter change");
+                picker.Display(filtered, "全文校对");
+                AssertTrue(filtered.ChangesForRules(picker.SelectedRules(filtered)).Single() == second, "filtered batch");
             });
             Run("HTML review escapes manuscript fragments and respects selection", () =>
             {
@@ -261,6 +304,14 @@ namespace ManuscriptGuide.RegressionTests
                 var export = (Button)pane.FindName("btnExportReview");
                 var list = (ListBox)pane.FindName("itemsIssueList");
                 AssertTrue(fix.IsEnabled && list.Items.Count == 3 && fix.Content.ToString().Contains("(2)"), "initial state");
+                ((Button)pane.FindName("btnChooseBatch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var picker = (BatchRulePicker)pane.FindName("batchPicker");
+                AssertTrue(picker.Visibility == Visibility.Visible &&
+                    ((Grid)pane.FindName("panelRepairs")).Visibility == Visibility.Visible, "rule chooser not opened");
+                RenderProfilePage(pane, "batch-rules", "batchPicker");
+                ((Button)pane.FindName("btnQuickResults")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(((Grid)pane.FindName("panelActiveScan")).Visibility == Visibility.Visible &&
+                    list.Items.Count == 3, "results shortcut lost list");
                 if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1" && Directory.Exists("work"))
                 {
                     foreach (string panel in new[] { "overview", "keyword", "rules", "rule-search", "format", "compact", "active" })
@@ -275,11 +326,21 @@ namespace ManuscriptGuide.RegressionTests
                         pane.Measure(new Size(width, 780));
                         pane.Arrange(new Rect(0, 0, width, 780));
                         pane.UpdateLayout();
+                        if (panel == "active")
+                        {
+                            var label = (TextBlock)pane.FindName("rescanLabel");
+                            AssertTrue((label.Visibility == Visibility.Visible) == (width >= 376),
+                                "review action label at " + width);
+                            var rescan = (Button)pane.FindName("btnRescan");
+                            var choose = (Button)pane.FindName("btnChooseBatch");
+                            AssertTrue(choose.TranslatePoint(new Point(), pane).Y == rescan.TranslatePoint(new Point(), pane).Y,
+                                "review actions wrapped at " + width);
+                        }
                         if (panel == "format")
                         {
                             AssertTrue(((ComboBox)pane.FindName("formatPreset")).SelectedIndex == 2 &&
                                 pane.ReadFormatOptions().FirstLineChars == 2, "layout lost preset at " + width);
-                            foreach (string name in new[] { "btnSample", "btnFormatPreview", "btnFormatApply", "btnFormatting", "formatPreset", "fmtLatin" })
+                            foreach (string name in new[] { "btnSample", "btnFormatPreview", "btnFormatApply", "currentFunction", "formatPreset", "fmtLatin" })
                             {
                                 var control = (FrameworkElement)pane.FindName(name);
                                 Point left = control.TranslatePoint(new Point(), pane);
@@ -362,7 +423,7 @@ namespace ManuscriptGuide.RegressionTests
                         query.Text = "MoSe";
                         CheckBackup(button.IsEnabled && list.Items.Count == 2, "scope");
                         var resume = (Button)pane.FindName("btnResume");
-                        ((Button)pane.FindName("btnHome")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        EventBus.TriggerReview(ReviewCommand.OpenReview);
                         CheckBackup(resume.Visibility == Visibility.Visible &&
                             ((Grid)pane.FindName("panelOverview")).Visibility == Visibility.Visible, "home or resume unavailable");
                         resume.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -438,29 +499,29 @@ namespace ManuscriptGuide.RegressionTests
                             var acronyms = (TextBox)pane.FindName("txtWhitelistAcronyms");
                             var lag = (TextBox)pane.FindName("txtAcronymLag");
                             var settings = (FrameworkElement)pane.FindName("panelRules");
-                            void Navigate(string name) => ((Button)pane.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            void ReturnToResults() => ((Button)pane.FindName("btnQuickResults")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                             void Exclude(IssueItem row) =>
                                 typeof(TaskPaneWPFControl).GetMethod("AddExclusion_Click", BindingFlags.Instance | BindingFlags.NonPublic)
                                     .Invoke(pane, new object[] { new Button { DataContext = row, Tag = row }, null });
-                            Navigate("btnSettings");
+                            EventBus.TriggerReview(ReviewCommand.OpenTools);
                             casing.Text = "provisional";
                             acronyms.Text = "ABC";
                             lag.Text = "1250";
-                            Navigate("btnResults");
+                            ReturnToResults();
                             string before = doc.Content.Text, published = SettingsManager.Current.WhitelistAcronyms;
                             Exclude(abbreviation);
                             CheckBackup(settings.Visibility == Visibility.Visible && acronyms.Text == "ABC, QRS" &&
                                 acronyms.SelectedText == "QRS" && lag.Text == "1250" && casing.Text == "provisional" &&
                                 SettingsManager.Current.WhitelistAcronyms == published && !abbreviation.IsIgnored && !abbreviation.IsFixed &&
                                 doc.Content.Text == before, "exception did not preserve draft, issue or document");
-                            Navigate("btnResults");
+                            ReturnToResults();
                             Exclude(abbreviation);
                             CheckBackup(acronyms.Text == "ABC, QRS", "duplicate exception");
                             bool undoReady = acronyms.CanUndo;
                             acronyms.Undo();
                             CheckBackup(undoReady && acronyms.Text == "ABC" && lag.Text == "1250",
                                 $"cancel changed older drafts (undo={undoReady}, length={acronyms.Text.Length}, loaded={acronyms.IsLoaded}, visible={acronyms.IsVisible})");
-                            Navigate("btnResults");
+                            ReturnToResults();
                             doc.Range(0, 1).Text = "Z";
                             Exclude(abbreviation);
                             CheckBackup(acronyms.Text == "ABC" && settings.Visibility != Visibility.Visible,

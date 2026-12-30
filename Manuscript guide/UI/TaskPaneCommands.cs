@@ -380,36 +380,21 @@ namespace Manuscript_guide.UI
             AddHomeTile(languageList, "word", "语病与措辞", "btnWord", "常见英文措辞和冗余表达");
         }
 
-        private bool OpenGroup(ReviewCommand command)
-        {
-            if (operations.IsClosed) return true;
-            string target;
-            switch (command)
-            {
-                case ReviewCommand.OpenReview: target = "overview"; break;
-                case ReviewCommand.OpenManuscript: target = "format"; break;
-                case ReviewCommand.OpenLanguage: target = "language"; break;
-                case ReviewCommand.OpenScience: target = "science"; break;
-                case ReviewCommand.OpenSearch: target = "keyword"; break;
-                case ReviewCommand.OpenRepairs: target = "repairs"; break;
-                case ReviewCommand.OpenTools: target = "rules"; break;
-                default: return false;
-            }
-            Visibility = Visibility.Visible;
-            if (!IsIdle) return true;
-            if (target == "rules" && panelRules.Visibility == Visibility.Visible) return true;
-            ShowPanel(target);
-            return true;
-        }
-
         private void RefreshRepairPage()
         {
             bool ready = displayedReview != null;
-            repairSummary.Text = ready ? txtReviewSummary.Text : "还没有校对结果。先检测，再逐条确认或批量修复。";
+            batchPicker.Display(CanBatchRepair ? displayedReview : null, ReviewTitle);
+            repairHeading.Visibility = repairSummary.Visibility = CanBatchRepair ? Visibility.Collapsed : Visibility.Visible;
+            btnInspectReview.Visibility = CanBatchRepair ? Visibility.Collapsed : Visibility.Visible;
+            btnInspectReview.SetResourceReference(StyleProperty, ready ? "SoftButton" : "PrimaryButton");
+            repairSummary.Text = !ready ? "还没有校对结果。先检测，再逐条确认或批量修复。" :
+                !string.IsNullOrEmpty(txtReviewSummary.Text) ? txtReviewSummary.Text :
+                $"共 {displayedReview.Visible.Count} 条建议，{displayedReview.ManualCount} 条需人工确认。";
             btnInspectReview.Content = ready ? "继续核对建议" : "开始全文检测";
             repairFilters.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
             btnShowFixable.IsEnabled = ready;
             btnRestoreReview.IsEnabled = ready && btnRestoreIgnored.Visibility == Visibility.Visible;
+            btnRestoreReview.Visibility = btnRestoreReview.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ClearOwnedMarks_Click(object sender, RoutedEventArgs e)

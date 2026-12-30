@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.10.0-rc.1 - 2026-12-30
+
+### Added
+
+- Select multiple rules from the current Word review, inspect examples and counts, and apply only the chosen changes. Conflicting and manual suggestions remain excluded.
+- Show reasons for skipped suggestions and disable the batch action when the selection is empty.
+
+### Changed
+
+- Open each of the seven task pane pages from its ribbon group. Keep one return shortcut and remove duplicate navigation.
+- Share one icon family across all 27 ribbon commands and the task pane. Show the repairable-only filter as a toggle.
+- This candidate contains Word add-in source. The signed Windows installer and offline tools remain at 3.9.0.
+
 ## v3.9.0 - 2026-12-29
 
 ### Added
