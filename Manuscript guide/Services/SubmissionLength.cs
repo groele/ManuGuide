@@ -326,7 +326,11 @@ namespace Manuscript_guide.Services
         private static bool Latin(char c) => c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' ||
             (c >= '\u00c0' && c <= '\u024f' || c >= '\u1e00' && c <= '\u1eff') && char.IsLetter(c);
 
-        private static void Count(string text, int from, int end, CancellationToken token, out int words, out int han)
+        internal static bool IsCaptionHeading(string key) => Recognize(key) == Heading.Captions;
+
+        internal static bool IsKnownHeading(string key) => Recognize(key) != Heading.None;
+
+        internal static void Count(string text, int from, int end, CancellationToken token, out int words, out int han)
         {
             words = han = 0;
             bool inWord = false;

@@ -12,7 +12,7 @@ namespace ManuscriptGuide.RegressionTests
         {
             Run("Word cleanup reports live removal counts on cancellation and resume", CheckMarkerProgress);
             Run("Word cleanup respects the originating module and mixed fills during recovery", CheckMarkerOwnership);
-            Run("Word orphan fill recovery remains scoped and preserves selection", CheckDenseOrphanFills);
+            Run("Word cleanup preserves unowned fills and selection", CheckDenseOrphanFills);
             Run("Word bulk bookmark listing, cancellation and mixed ownership", () =>
             {
                 var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
@@ -124,7 +124,7 @@ namespace ManuscriptGuide.RegressionTests
                     var observer = new MarkerObserver();
                     RunDispatcherOperation(async () =>
                     {
-                        int removed = await ShadingManager.ClearPluginTracesAsync(doc, "all", CancellationToken.None, true, observer);
+                        int removed = await ShadingManager.ClearPluginTracesAsync(doc, "all", CancellationToken.None, observer);
                         AssertTrue(removed == 2 && observer.Last.PreservedShading == 3 &&
                             observer.Last.RetainedBookmarks == 2, $"incorrect mixed ownership progress {removed}/{observer.Last.PreservedShading}/{observer.Last.RetainedBookmarks}");
                     });
@@ -202,7 +202,7 @@ namespace ManuscriptGuide.RegressionTests
         {
             private readonly int owner = Thread.CurrentThread.ManagedThreadId;
             internal CleanupProgress Last;
-            internal bool SawBookmarks, SawComments, SawOrphans;
+            internal bool SawBookmarks;
             internal CancellationTokenSource StopAfterDeletion;
             internal int Notifications;
 
@@ -212,15 +212,13 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(value.Processed >= 0 && value.Processed <= value.Total, "invalid stage progress");
                 if (Last != null)
                 {
-                    AssertTrue(value.RemovedBookmarks >= Last.RemovedBookmarks && value.RemovedComments >= Last.RemovedComments,
+                    AssertTrue(value.RemovedBookmarks >= Last.RemovedBookmarks,
                         "removal totals regressed");
                     if (Last.Stage == value.Stage) AssertTrue(value.Processed >= Last.Processed, "stage regressed");
                 }
                 Last = value;
                 Notifications++;
                 SawBookmarks |= value.Stage == "清理书签";
-                SawComments |= value.Stage == "检查批注";
-                SawOrphans |= value.Stage == "检查旧底纹";
                 if (value.RemovedBookmarks > 0) StopAfterDeletion?.Cancel();
             }
         }
@@ -258,7 +256,7 @@ namespace ManuscriptGuide.RegressionTests
                             partial.StopAfterDeletion = cancel;
                             try
                             {
-                                await ShadingManager.ClearPluginTracesAsync(doc, "sub", cancel.Token, false, partial);
+                                await ShadingManager.ClearPluginTracesAsync(doc, "sub", cancel.Token, partial);
                                 throw new InvalidOperationException("progress cancellation ignored");
                             }
                             catch (OperationCanceledException) { }
@@ -266,11 +264,11 @@ namespace ManuscriptGuide.RegressionTests
                         int removed = count + 1 - marks.Count;
                         AssertTrue(removed > 0 && removed < count && partial.Last.Stage == "清理书签", "cancellation stage");
                         AssertEqual(removed, partial.Last.RemovedBookmarks, "partial removal count");
-                        int finished = await ShadingManager.ClearPluginTracesAsync(doc, "all", CancellationToken.None, true, resumed);
+                        int finished = await ShadingManager.ClearPluginTracesAsync(doc, "all", CancellationToken.None, resumed);
                         AssertEqual(count - removed, finished, "resumed removal count");
                         AssertEqual(finished, resumed.Last.RemovedBookmarks, "final event count");
-                        AssertTrue(resumed.SawBookmarks && resumed.SawComments && resumed.SawOrphans &&
-                            resumed.Last.Stage == "完成" && resumed.Last.RemovedComments == 0, "missing or inaccurate stage");
+                        AssertTrue(resumed.SawBookmarks &&
+                            resumed.Last.Stage == "完成", "missing or inaccurate stage");
                     });
                     Console.WriteLine("      Word progress " + count + " markers: " + clock.ElapsedMilliseconds +
                         " ms, " + (partial.Notifications + resumed.Notifications) + " notifications, first stop after " +
@@ -318,15 +316,11 @@ namespace ManuscriptGuide.RegressionTests
 
                     RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(doc, "sub", CancellationToken.None));
                     AssertTrue(doc.Range(0, 1).Shading.BackgroundPatternColor != Word.WdColor.wdColorAutomatic,
-                        "ordinary cleanup removed untracked color without opting in");
-                    var elapsed = Stopwatch.StartNew();
-                    RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(doc, "sub",
-                        CancellationToken.None, recoverOrphanShading: true));
-                    elapsed.Stop();
-                    Console.WriteLine("      Word orphan fills " + count + ": " + elapsed.ElapsedMilliseconds + " ms");
+                        "cleanup removed untracked color");
+                    RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(doc, "all", CancellationToken.None));
                     for (int i = 0; i < count; i++)
-                        AssertEqual(Word.WdColor.wdColorAutomatic, doc.Range(i * 10, i * 10 + 1).Shading.BackgroundPatternColor,
-                            "stale tracked-palette shade at " + i);
+                        AssertTrue(doc.Range(i * 10, i * 10 + 1).Shading.BackgroundPatternColor != Word.WdColor.wdColorAutomatic,
+                            "unowned shade removed at " + i);
                     AssertEqual(Word.WdColorIndex.wdYellow, doc.Range(0, 1).HighlightColorIndex, "manual highlight removed");
                     AssertEqual(Word.WdColor.wdColorRed, doc.Range(1, 2).Shading.BackgroundPatternColor, "author fill removed");
                     AssertEqual(otherColor, other.Shading.BackgroundPatternColor, "another module's color removed");

@@ -173,6 +173,7 @@ namespace Manuscript_guide.UI
                         ClearCurrentDocumentView("检查规则已改变，请重新扫描。", false);
                 }
                 LoadReviewOptions(settings);
+                RefreshScienceOptions();
                 if (panelRepairs.Visibility == Visibility.Visible) RefreshRepairPage();
                 RefreshSettingsWarning();
                 RefreshJournalBadge();
@@ -378,7 +379,8 @@ namespace Manuscript_guide.UI
             foreach (Expander group in panelRuleToggles.Children)
             {
                 var rows = (StackPanel)group.Content;
-                bool all = term.Length == 0 || group.Header.ToString().IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+                bool all = term.Length == 0 || group.Header.ToString().IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (term == "科学排版" && DiagnosticModuleRegistry.IsScienceModule(group.Tag as string));
                 int visible = 0;
                 foreach (Border row in rows.Children)
                 {
@@ -412,6 +414,7 @@ namespace Manuscript_guide.UI
             Expander expander = new Expander
             {
                 Header = displayName,
+                Tag = moduleType,
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Margin = new Thickness(0, 0, 0, 8),

@@ -41,7 +41,7 @@ namespace Manuscript_guide.Scanners
         public List<IssueItem> Scan(Document doc)
         {
             List<IssueItem> issues = new List<IssueItem>();
-            string text = DocumentScanContext.GetText(doc);
+            string text = DocumentScanContext.RequireSnapshot().FullText;
             if (string.IsNullOrEmpty(text)) return issues;
             DocumentScanContext.CheckCancellation();
             // These literal characters are necessary, never sufficient. Keep the

@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace Manuscript_guide.Services
 {
-    internal enum OperationKind { Scan, FormatPreview, FormatApply, Backup, Repair, Keywords, Cleanup, Submission, CompareFiles, TermStats }
+    internal enum OperationKind { Scan, FormatPreview, FormatApply, Backup, Repair, Keywords, Cleanup, Submission, CompareFiles, TermStats, Insights }
 
     // All state transitions run on the pane's owning STA. Worker threads receive
     // only a CancellationToken. No queued operation retains a Word COM object.

@@ -83,7 +83,8 @@ namespace Manuscript_guide.Services
             string hash = DocumentStateManager.ComputeSettingsHash(settings);
             string module = (moduleType ?? string.Empty).ToLowerInvariant();
             if (doc == null) throw new ArgumentNullException(nameof(doc));
-            if (module != "all" && DiagnosticModuleRegistry.Find(module)?.IncludeInFullScan != true)
+            if (module != "all" && module != DiagnosticModuleRegistry.Science &&
+                DiagnosticModuleRegistry.Find(module)?.IncludeInFullScan != true)
                 throw new ArgumentException("无法识别检测模块。", nameof(moduleType));
             var epoch = DocumentStateManager.GetScanEpoch(doc);
             using (SettingsManager.UseReadSnapshot(settings))
@@ -122,7 +123,7 @@ namespace Manuscript_guide.Services
                 var deferred = new List<ISpecializedScanner>();
                 foreach (var definition in DiagnosticModuleRegistry.FullScanModules)
                 {
-                    if (module != "all" && module != definition.ModuleType) continue;
+                    if (!DiagnosticModuleRegistry.Includes(module, definition.ModuleType)) continue;
                     var needs = DiagnosticModuleRegistry.GetRequiredSnapshotFeatures(definition.ModuleType);
                     var group = (snapshot.Features & needs) == needs ? ready : deferred;
                     group.Add(definition.CreateScanner());

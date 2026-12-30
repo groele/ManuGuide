@@ -40,7 +40,6 @@ namespace Manuscript_guide.UI
                 {
                     if (Last == null) return "";
                     string result = $"已移除 {Last.RemovedBookmarks} 个书签";
-                    if (Last.RemovedComments > 0) result += $"、{Last.RemovedComments} 条批注";
                     if (Last.PreservedShading > 0) result += $"，保留 {Last.PreservedShading} 处无法确认归属的底纹";
                     if (Last.RetainedBookmarks > 0) result += $"，保留 {Last.RetainedBookmarks} 个书签";
                     return result;
@@ -60,8 +59,7 @@ namespace Manuscript_guide.UI
                 ResetIssueProgress();
                 Visibility = Visibility.Visible;
                 if (openModule != null) ShowPanel("repairs");
-                bool recover = SettingsManager.IsRuleEnabled("global", "recover_orphan_shading");
-                txtFooterStatus.Text = recover ? "正在查找书签和旧版底纹…" : "正在查找校对标记…";
+                txtFooterStatus.Text = "正在查找校对标记…";
                 progressAudit.IsIndeterminate = true;
                 progressAudit.Value = 0;
                 reporter = new CleanupReporter(value =>
@@ -75,7 +73,7 @@ namespace Manuscript_guide.UI
                 await YieldToWordUiAsync(operation.Token);
                 try
                 {
-                    await ShadingManager.ClearPluginTracesAsync(doc, moduleType, operation.Token, recover, reporter);
+                    await ShadingManager.ClearPluginTracesAsync(doc, moduleType, operation.Token, reporter);
                 }
                 finally
                 {

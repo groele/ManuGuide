@@ -77,6 +77,8 @@ namespace Manuscript_guide.Services
 
         public Document Document { get; private set; }
         public DocumentSnapshot Snapshot { get; private set; }
+        internal static DocumentSnapshot RequireSnapshot() =>
+            Current?.Snapshot ?? throw new InvalidOperationException("请通过扫描任务读取文档快照。");
         public int ContentStart { get; private set; }
         public string RawText { get; private set; }
         // Most scanners query the snapshot's shared immutable interval index.

@@ -28,15 +28,18 @@ namespace Manuscript_guide
             private readonly Word.Window frame;
             internal readonly Word.Document Document;
             private readonly Dictionary<string, HostedPane> panes = new Dictionary<string, HostedPane>();
+            private readonly WindowPaneSelection selection;
             private DispatcherTimer layoutTimer;
             internal readonly int Handle;
             internal TaskPaneWPFControl Controller { get; private set; }
 
-            private sealed class HostedPane
+            private sealed class HostedPane : IWindowPane
             {
                 internal readonly CustomTaskPane Pane;
                 internal readonly TaskPaneHost Host;
                 internal readonly PaneWidthPreferences Width;
+                internal EventHandler VisibilityChanged;
+                public bool Visible { get => Pane.Visible; set => Pane.Visible = value; }
                 internal bool Pending;
 
                 internal HostedPane(CustomTaskPane pane, TaskPaneHost host, string module)
@@ -60,6 +63,7 @@ namespace Manuscript_guide
                 frame = window;
                 Handle = handle;
                 Document = document;
+                selection = new WindowPaneSelection(panes.Values);
             }
 
             internal bool IsCurrent() => !owner.stopped && owner.active == this &&
@@ -93,11 +97,24 @@ namespace Manuscript_guide
                     }
                     // Only a new pane gets a default. Word owns the size and docking
                     // of every existing pane, including one hidden by the user.
-                    try { TrackWidth(view); }
+                    view.VisibilityChanged = (sender, args) => NativeVisibilityChanged(view);
+                    try
+                    {
+                        view.Pane.VisibleChanged += view.VisibilityChanged;
+                        TrackWidth(view);
+                    }
                     catch (Exception ex) when (ex is COMException || ex is InvalidOperationException ||
                         ex is System.Security.SecurityException) { Debug.WriteLine(ex); }
                 }
-                if (!view.Host.Visible || !view.Pane.Visible) view.Pane.Visible = true;
+                if (IsCurrent()) selection.Show(view);
+            }
+
+            private void NativeVisibilityChanged(HostedPane view)
+            {
+                if (owner.stopped || view.Host.IsDisposed) return;
+                try { selection.VisibilityChanged(view); }
+                catch (Exception ex) when (ex is COMException || ex is InvalidOperationException)
+                { Debug.WriteLine(ex); }
             }
 
             private void TrackWidth(HostedPane view)
@@ -174,6 +191,7 @@ namespace Manuscript_guide
                 }
                 foreach (var view in panes.Values)
                     HostCleanup.Run(
+                        () => view.Pane.VisibleChanged -= view.VisibilityChanged,
                         () => view.Host.SizeChanged -= HostResized,
                         () => view.Host.VisibleChanged -= LayoutChanged,
                         () => view.Host.DpiChangedAfterParent -= LayoutChanged,

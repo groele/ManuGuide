@@ -408,14 +408,14 @@ namespace Manuscript_guide.UI
             WithStorage(() =>
             {
                 store.Verify(selected);
-                if (!BatchRuleProfiles.MatchesJournal(selected, choices.Select(c => c.ProfileKey)))
+                if (!BatchRuleProfiles.MatchesJournal(selected))
                 {
                     Report("期刊与方案不符或规则无法核实。已清空勾选，请切换期刊后重新扫描。", true);
                     return;
                 }
                 var remaining = new HashSet<string>(selected.Keys, StringComparer.Ordinal);
                 foreach (var choice in choices)
-                    choice.Selected = BatchRuleProfiles.TakeKey(remaining, choice.ProfileKey);
+                    choice.Selected = choice.ProfileKey != null && remaining.Remove(choice.ProfileKey);
                 appliedProfile = selected;
                 RememberDraft();
                 rules.Items.Refresh();
@@ -515,7 +515,7 @@ namespace Manuscript_guide.UI
             WithStorage(() =>
             {
                 store.Verify(appliedProfile);
-                valid = BatchRuleProfiles.MatchesJournal(appliedProfile, choices.Select(c => c.ProfileKey));
+                valid = BatchRuleProfiles.MatchesJournal(appliedProfile);
             });
             if (!valid)
             {

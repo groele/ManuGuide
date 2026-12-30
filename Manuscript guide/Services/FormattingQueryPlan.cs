@@ -27,17 +27,19 @@ namespace Manuscript_guide.Services
         {
             token.ThrowIfCancellationRequested();
             var plan = new FormattingQueryPlan(source.ScannableRanges.Count);
-            bool all = module == "all";
+            bool checkItalics = DiagnosticModuleRegistry.Includes(module, "ital");
+            bool checkSubscripts = DiagnosticModuleRegistry.Includes(module, "sub");
+            bool custom = DiagnosticModuleRegistry.Includes(module, "custom");
             using (DocumentScanContext.Begin(null, source, token))
             {
                 try
                 {
-                    if (all || module == "ital") ItalicsScanner.PlanFormatting(source.FullText, plan);
+                    if (checkItalics) ItalicsScanner.PlanFormatting(source.FullText, plan);
                     token.ThrowIfCancellationRequested();
-                    if (!plan.FullIndex && (all || module == "sub"))
+                    if (!plan.FullIndex && checkSubscripts)
                         SubscriptScanner.PlanFormatting(source.FullText, plan);
                     token.ThrowIfCancellationRequested();
-                    if (!plan.FullIndex && (all || module == "custom"))
+                    if (!plan.FullIndex && custom)
                     {
                         // Use the scanner's matcher for both source and recommended phrases.
                         // A recommended phrase can contain up to 256 UTF-16 code units.
@@ -48,7 +50,7 @@ namespace Manuscript_guide.Services
                             if (!plan.Add(plan.italics, span.Start, span.End - span.Start, 256)) break;
                         }
                     }
-                    if (!all && module != "ital" && module != "sub" && module != "custom") plan.RequireFullIndex();
+                    if (!checkItalics && !checkSubscripts && !custom) plan.RequireFullIndex();
                 }
                 catch (RegexMatchTimeoutException)
                 {

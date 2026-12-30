@@ -243,6 +243,7 @@
     <Compile Include="UI\TaskPaneOperations.cs" />
     <Compile Include="UI\TaskPaneCommands.cs" />
     <Compile Include="UI\TaskPaneNavigation.cs" />
+    <Compile Include="UI\WindowPaneSelection.cs" />
     <Compile Include="UI\ModulePane.xaml.cs">
       <DependentUpon>ModulePane.xaml</DependentUpon>
     </Compile>
@@ -310,6 +311,7 @@
     <Compile Include="Services\SubmissionAuthorYear.cs" />
     <Compile Include="Services\SubmissionSections.cs" />
     <Compile Include="Services\SubmissionLength.cs" />
+    <Compile Include="Services\ManuscriptInsights.cs" />
     <Compile Include="Services\SubmissionProviders.cs" />
     <Compile Include="UI\ManuscriptProfileForm.cs" />
     <Compile Include="UI\TaskPanePolicy.cs" />
@@ -319,6 +321,7 @@
     <Compile Include="Services\SubmissionStructure.cs" />
     <Compile Include="Services\SubmissionReport.cs" />
     <Compile Include="UI\TaskPaneSubmission.cs" />
+    <Compile Include="UI\TaskPaneInsights.cs" />
     <Compile Include="UI\TaskPaneSubmissionQueue.cs" />
     <Compile Include="Services\JournalScriptCompiler.cs" />
     <Compile Include="Services\JournalScriptFile.cs" />
@@ -405,7 +408,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>4.0.0.0</ApplicationVersion>
+    <ApplicationVersion>4.0.1.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

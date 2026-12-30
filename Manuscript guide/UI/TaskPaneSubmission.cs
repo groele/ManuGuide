@@ -407,16 +407,19 @@ namespace Manuscript_guide.UI
             if (!TryLocateSubmission(target)) ShowToast("无法唯一定位，或文字已变化。请重新核验并对照原文。");
         }
 
-        internal bool TryLocateSubmission(string target)
+        internal bool TryLocateSubmission(string target) => TryLocateVisibleText(target, CurrentSubmission, null);
+
+        private bool TryLocateVisibleText(string target, Func<Word.Document, bool> isCurrent, string snapshot)
         {
             try
             {
                 var doc = GetActiveDocument();
-                if (!IsIdle || !CurrentSubmission(doc) || string.IsNullOrWhiteSpace(target) || target.Length > 100) return false;
+                if (!IsIdle || !isCurrent(doc) || string.IsNullOrWhiteSpace(target) || target.Length > 100) return false;
                 var body = doc.Content.Duplicate;
                 body.TextRetrievalMode.IncludeFieldCodes = false;
                 body.TextRetrievalMode.IncludeHiddenText = false;
                 string text = body.Text;
+                if (snapshot != null && !string.Equals(snapshot, text, StringComparison.Ordinal)) return false;
                 int offset = SubmissionReport.UniqueOffset(text, target);
                 if (offset < 0) return false;
                 int first = body.Start, last = body.End;
@@ -429,7 +432,7 @@ namespace Manuscript_guide.UI
                     range.TextRetrievalMode.IncludeFieldCodes = false;
                     range.TextRetrievalMode.IncludeHiddenText = false;
                     if (!InsideLiveScope(range) || !string.Equals(range.Text, target, StringComparison.Ordinal) ||
-                        !CurrentSubmission(GetActiveDocument())) return false;
+                        !isCurrent(GetActiveDocument())) return false;
                     range.Select();
                     return true;
                 }

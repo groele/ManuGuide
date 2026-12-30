@@ -128,6 +128,11 @@ namespace ManuscriptGuide.RegressionTests
                 RunWordJournalTests();
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Length > 0 && args[0] == "--insights-word")
+            {
+                RunWordInsightsTests();
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--manuscript-word")
             {
                 RunWordSelectionFormattingTests();
@@ -633,7 +638,7 @@ namespace ManuscriptGuide.RegressionTests
                     foreach (var issue in issues)
                         CheckBackup(tracker.ExecuteUndo(doc, issue.IssueId, issue.Type, true), "undo failed");
                     CheckBackup(doc.Content.Text == before, "undo text mismatch");
-                    await ShadingManager.ClearPluginTracesAsync(doc, "all", token, false);
+                    await ShadingManager.ClearPluginTracesAsync(doc, "all", token);
                     doc.TrackRevisions = true;
                     doc.Range(0, 0).InsertBefore("Pending revision. ");
                     doc.Comments.Add(doc.Range(0, 7), "review");
@@ -835,7 +840,6 @@ namespace ManuscriptGuide.RegressionTests
         {
             var settings = new PluginSettings
             {
-                DetectExistingItalics = false,
                 EnabledRules = DiagnosticRuleRegistry.AllRules.ToDictionary(rule => rule.Key, rule => rule.DefaultEnabled)
             };
 
@@ -868,7 +872,6 @@ namespace ManuscriptGuide.RegressionTests
         {
             var settings = new PluginSettings
             {
-                DetectExistingItalics = false,
                 EnabledRules = DiagnosticRuleRegistry.AllRules.ToDictionary(rule => rule.Key, rule => rule.DefaultEnabled)
             };
 
@@ -1018,7 +1021,7 @@ namespace ManuscriptGuide.RegressionTests
         {
             using (SettingsManager.UseReadSnapshot(new PluginSettings()))
             {
-                AssertTrue(!SettingsManager.IsRuleEnabled("global", "recover_orphan_shading"), "orphan cleanup must be opt-in");
+                AssertTrue(DiagnosticRuleRegistry.Find("global", "recover_orphan_shading") == null, "unsafe colour-based cleanup exposed");
                 foreach (var item in new[] { (1500, 501, 500, 1), (1500, 500, 500, 0), (600, 501, 0, 0) })
                 {
                     string text = "Lead " + string.Concat(Enumerable.Repeat("alpha ", item.Item1)) +
@@ -1443,35 +1446,11 @@ namespace ManuscriptGuide.RegressionTests
                 var last = document.Range(12000, 12001);
                 ShadingManager.ApplyActiveShading(last, "sub", true);
                 document.Range(0, 1).Shading.BackgroundPatternColor = Word.WdColor.wdColorRed;
-                var clock = Stopwatch.StartNew();
+                var untracked = last.Shading.BackgroundPatternColor;
                 RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(
-                    document, "sub", System.Threading.CancellationToken.None, true));
-                AssertEqual(Word.WdColor.wdColorAutomatic, last.Shading.BackgroundPatternColor, "last marker survived");
+                    document, "sub", System.Threading.CancellationToken.None));
+                AssertEqual(untracked, last.Shading.BackgroundPatternColor, "unowned shade was cleared");
                 AssertEqual(Word.WdColor.wdColorRed, document.Range(0, 1).Shading.BackgroundPatternColor, "user fill lost");
-                Console.WriteLine($"      One orphan among 6001 repeated tokens: {clock.ElapsedMilliseconds} ms");
-                document.Range(0, 1).Shading.BackgroundPatternColor = Word.WdColor.wdColorAutomatic;
-
-                // Simulate legacy/interrupted builds where Word has removed the
-                // plugin bookmark but the colored runs remain in the document.
-                document.Content.Text = "WSe2 and MoS2 WSe2";
-                ShadingManager.ApplyActiveShading(document.Range(0, 4), "sub", true);
-                ShadingManager.ApplyActiveShading(document.Range(9, 13), "sub", true);
-                ShadingManager.ApplyActiveShading(document.Range(14, 18), "sub", true);
-                AssertEqual(0, document.Bookmarks.Count,
-                    "orphan shading fixture unexpectedly created bookmarks");
-                RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(
-                    document,
-                    "all",
-                    System.Threading.CancellationToken.None,
-                    recoverOrphanShading: true));
-
-                for (int i = 1; i <= document.Content.Characters.Count; i++)
-                {
-                    int background = (int)document.Content.Characters[i].Shading.BackgroundPatternColor;
-                    AssertTrue(
-                        background == (int)Word.WdColor.wdColorAutomatic || background == 0,
-                        "orphan character " + i + " retained shading color " + background);
-                }
             }
             finally
             {
@@ -1575,8 +1554,7 @@ namespace ManuscriptGuide.RegressionTests
                 RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(
                     document,
                     "sub",
-                    System.Threading.CancellationToken.None,
-                    recoverOrphanShading: false));
+                    System.Threading.CancellationToken.None));
                 watch.Stop();
                 heartbeat.Stop();
 

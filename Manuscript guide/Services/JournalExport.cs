@@ -24,7 +24,7 @@ namespace Manuscript_guide.Services
             JournalStandards.Validate(value, false);
             var payload = new
             {
-                Schema, Version = PortableVersion(value.RuleScript.Length != 0, value.HasProvenance),
+                Schema, Version = PortableVersion,
                 Journal = Definition(value)
             };
             string json = new JavaScriptSerializer { MaxJsonLength = Limit, RecursionLimit = 12 }.Serialize(payload);

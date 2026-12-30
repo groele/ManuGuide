@@ -17,22 +17,22 @@ namespace ManuscriptGuide.RegressionTests
                 Category = "SECRET_TYPE", Source = "Secret_Name", Replacement = target, MatchCase = false,
                 Note = "SECRET_NOTE", Italic = italic, WholeWord = true
             };
-            Run("Profile preflight distinguishes schema version from required scope support", () =>
+            Run("Profile preflight uses a single schema for every scope", () =>
             {
                 var plain = Profile();
                 var empty = JournalPreflight.Inspect(plain);
-                AssertTrue(empty.FileVersion == 1 && empty.WarningCount == 1, "empty plan looked active");
+                AssertTrue(empty.FileVersion == 4 && empty.WarningCount == 1, "empty plan looked active");
                 var plan = Profile("limit body_words 4000\n# scope exclude_methods");
                 var data = JournalPreflight.Inspect(plan);
-                AssertTrue(data.FileVersion == 2 && data.Compatibility == "3.0+" && data.Requirements == 1,
+                AssertTrue(data.FileVersion == 4 && data.Requirements == 1,
                     "comment treated as a directive");
                 plan.RuleScript += "\nscope exclude_methods";
                 data = JournalPreflight.Inspect(plan);
-                AssertTrue(data.FileVersion == 2 && data.Compatibility == "3.4+" && data.Requirements == 2,
+                AssertTrue(data.FileVersion == 4 && data.Requirements == 2,
                     "v2 is not a capability check");
                 plain.GuidelineSource = "SECRET_URL";
                 data = JournalPreflight.Inspect(plain);
-                AssertTrue(data.FileVersion == 3 && data.Compatibility == "3.4+" &&
+                AssertTrue(data.FileVersion == 4 &&
                     !(data.Summary + data.Details).Contains("SECRET"), "provenance exposed or misclassified");
             });
             Run("Disabled invalid script stays disabled, localized and private in diagnostics", () =>
@@ -40,7 +40,7 @@ namespace ManuscriptGuide.RegressionTests
                 var plan = Profile("# unrelated\n\nNOT_VALID SECRET_PAYLOAD");
                 plan.ScriptEnabled = false;
                 var data = JournalPreflight.Inspect(plan);
-                AssertTrue(!plan.ScriptEnabled && data.Compatibility == "待核实" && data.WarningCount > 0 &&
+                AssertTrue(!plan.ScriptEnabled && data.WarningCount > 0 &&
                     data.Details.Contains("第 3 行") && !data.Details.Contains("SECRET") &&
                     data.ActiveRules == 0 && data.Requirements == 0, "disabled draft changed or leaked");
                 plan.RuleScript = "# SECRET_COMMENT";
@@ -49,7 +49,7 @@ namespace ManuscriptGuide.RegressionTests
                     !data.Details.Contains("可生成"), "empty draft offered for activation");
                 plan.RuleScript = "scope include_captions";
                 data = JournalPreflight.Inspect(plan);
-                AssertTrue(data.Compatibility == "3.4+" && data.Requirements == 0 &&
+                AssertTrue(data.Requirements == 0 &&
                     data.Details.Contains("本次未执行"), "disabled scope executed or lost");
             });
             Run("Profile preflight matches manual and generated duplicates without conflating case or boundaries", () =>

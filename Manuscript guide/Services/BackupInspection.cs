@@ -12,8 +12,7 @@ namespace Manuscript_guide.Services
     {
         internal int Count { get; private set; }
         internal int Verified { get; private set; }
-        internal int Legacy { get; private set; }
-        internal int Failed => Count - Verified - Legacy;
+        internal int Failed => Count - Verified;
         internal int Protected { get; private set; }
         internal string Location { get; private set; }
         internal string Explanation { get; private set; }
@@ -40,12 +39,6 @@ namespace Manuscript_guide.Services
                 {
                     report.Protected++;
                     issues.Add(title + "　备注不可读，已保护");
-                }
-                if (!entry.HasDigest)
-                {
-                    report.Legacy++;
-                    issues.Add(title + "　旧版副本缺少校验值");
-                    continue;
                 }
                 try
                 {

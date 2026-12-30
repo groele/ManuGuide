@@ -372,8 +372,7 @@ namespace Manuscript_guide.UI
             compareBackup.IsEnabled = selected != null && compareTarget.SelectedIndex >= 0;
             historyFolder.IsEnabled = !LookingUp || selected != null;
             historyTarget.Visibility = selected == null || compareTarget.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            historyStatus.Text = selected == null ? "" : selected.Kind == "旧版备份" ?
-                "旧版副本按文件名匹配，缺少原始校验信息，请先比较。" :
+            historyStatus.Text = selected == null ? "" :
                 LookingUp ? "跨盘移动后可点“检查与接续”。恢复时另存为新稿。" : "双击可预览正文，恢复时另存为新稿。";
             UpdateVersionActions();
         }

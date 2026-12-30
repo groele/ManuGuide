@@ -72,15 +72,15 @@ namespace ManuscriptGuide.RegressionTests
                 return Task.CompletedTask;
             });
 
-            RunBackupTest("Settings use one typed, bounded UTF-8 codec and normalize legacy rules without a pane", root =>
+            RunBackupTest("Settings use one typed, bounded UTF-8 codec and normalize rule keys without a pane", root =>
             {
                 string path = Path.Combine(root, "import.json");
                 var previous = new PluginSettings { AdvanceReview = true, OpenPaneOnStartup = false };
-                File.WriteAllText(path, "{\"AutoBackup\":true,\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false," +
+                File.WriteAllText(path, "{\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false," +
                     "\"sub.element_formula_subscript\":false},\"WhitelistCasing\":\"/Date(0)/ μm\"}", new UTF8Encoding(true));
                 var read = SettingsManager.ReadImport(path, previous);
-                CheckBackup(!read.AutoBackup && !read.EnableElementSubscriptConversion && read.AdvanceReview &&
-                    !read.OpenPaneOnStartup && read.WhitelistCasing == "/Date(0)/ μm" && previous.AutoBackup,
+                CheckBackup(!read.EnabledRules["global.auto_backup_before_bulk_fix"] && !read.EnabledRules["sub.element_formula_subscript"] && read.AdvanceReview &&
+                    !read.OpenPaneOnStartup && read.WhitelistCasing == "/Date(0)/ μm" && previous.EnabledRules.Count == 0,
                     "headless migration changed a literal or ignored explicit switches");
                 void Reject()
                 {
@@ -201,7 +201,7 @@ namespace ManuscriptGuide.RegressionTests
                         "a late file was overwritten by initial defaults");
                     SettingsManager.Load();
                     CheckBackup(!string.IsNullOrEmpty(SettingsManager.LoadWarning), "bad syntax ignored");
-                    const string repaired = "{\"AutoBackup\":false}";
+                    const string repaired = "{\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false}}";
                     File.WriteAllText(path, repaired, new UTF8Encoding(false));
                     CheckBackup(!SettingsManager.TrySaveReviewPreferences(true, true, out _) &&
                         File.ReadAllText(path) == repaired && Directory.GetFiles(root).Length == 1, "external repair lost");
@@ -209,7 +209,7 @@ namespace ManuscriptGuide.RegressionTests
                     using (File.Open(path + ".lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
                         CheckBackup(!SettingsManager.TrySaveReviewPreferences(true, true, out _), "saved while another writer owns the lock");
                     CheckBackup(File.ReadAllText(path) == repaired && File.Exists(path + ".lock") &&
-                        !SettingsManager.Current.AutoBackup, "busy writer lost ownership or state");
+                        !SettingsManager.Current.EnabledRules["global.auto_backup_before_bulk_fix"], "busy writer lost ownership or state");
                 }
                 return Task.CompletedTask;
             });

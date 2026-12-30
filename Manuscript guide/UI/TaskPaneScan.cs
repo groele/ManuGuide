@@ -207,6 +207,8 @@ namespace Manuscript_guide.UI
             var settings = SettingsManager.Current;
             txtModuleHint.Text = moduleType == SelectionCleanupModule
                 ? "仅整理原选区。· 表示普通空格，建议保留有意留白的标题和姓名。"
+                : moduleType == DiagnosticModuleRegistry.Science
+                ? "数值与单位、上下标、变量斜体 · " + (settings.UseNativeSubscript ? "Word 原生角标" : "Unicode 角标")
                 : moduleType == "sub"
                 ? (settings.UseNativeSubscript ? "将 Unicode 角标转为 Word 原生上下标，外观可能相同。" : "使用 Unicode 角标，跳过已符合要求的字符。")
                 : moduleType == "custom" ? "期刊规范 · " + (JournalStandards.Active(settings)?.Name ?? "未启用")

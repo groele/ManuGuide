@@ -8,8 +8,8 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Core")]
-[assembly: AssemblyVersion("3.9.0.0")]
-[assembly: AssemblyFileVersion("3.9.0.0")]
+[assembly: AssemblyVersion("4.0.1.0")]
+[assembly: AssemblyFileVersion("4.0.1.0")]
 
 namespace ManuGuide
 {
@@ -153,7 +153,6 @@ namespace ManuGuide
     public sealed class ProfileInspection
     {
         public int FormatVersion { get; }
-        public string Compatibility { get; }
         public int WarningCount { get; }
         public int ReviewCount { get; }
         public int UnknownCount { get; }
@@ -171,7 +170,6 @@ namespace ManuGuide
         internal ProfileInspection(JournalPreflight profile, JournalTrialResult trial, DocumentEvidence evidence)
         {
             FormatVersion = profile.FileVersion;
-            Compatibility = profile.Compatibility;
             WarningCount = profile.WarningCount;
             TrialPerformed = trial != null;
             Compared = trial?.Delta != null;

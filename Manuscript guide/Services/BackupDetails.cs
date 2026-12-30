@@ -153,7 +153,7 @@ namespace Manuscript_guide.Services
                 Entry = entry;
                 Reason = entry.FileName.Equals(activePath, StringComparison.OrdinalIgnoreCase) ? "正在使用" :
                     entry.Details.Unavailable ? "版本信息不可用" : entry.Pinned ? "已固定" :
-                    !entry.HasDigest ? "旧版副本" : latest ? "最新备份" : "";
+                    !entry.HasDigest ? "缺少校验值" : latest ? "最新备份" : "";
             }
         }
 

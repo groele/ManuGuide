@@ -107,7 +107,7 @@ namespace ManuscriptGuide.RegressionTests
                 return Task.CompletedTask;
             });
 
-            RunBackupTest("Journal settings preserve explicit flags, legacy imports and independent snapshots", root =>
+            RunBackupTest("Journal settings preserve explicit flags, partial imports and independent snapshots", root =>
             {
                 var candidate = JournalSettingsFixture();
                 var current = new PluginSettings();
@@ -129,10 +129,10 @@ namespace ManuscriptGuide.RegressionTests
                 original.Formats["Body"]["FontSize"] = 17;
                 CheckBackup(saved.Rules[0].Replacement == "XRD" && FormattingProfiles.Read(saved.Formats, "Body").FontSize == 10.5f,
                     "commit aliased the editor draft");
-                var legacy = SettingsManager.ParseSettings("{\"AutoBackup\":false}", loaded);
+                var legacy = SettingsManager.ParseSettings("{\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false}}", loaded);
                 var retained = JournalStandards.Active(legacy);
                 CheckBackup(retained != null && retained.Id == journal.Id && legacy.JournalStandards.Count == 2 &&
-                    !legacy.AutoBackup && !legacy.OpenPaneOnStartup, "older settings removed the active journal");
+                    !legacy.EnabledRules["global.auto_backup_before_bulk_fix"] && !legacy.OpenPaneOnStartup, "partial settings removed the active journal");
                 retained.Rules[0].Source = "changed";
                 retained.Formats["Body"]["KeepTogether"] = true;
                 legacy.JournalStandards.RemoveAt(1);
@@ -145,10 +145,15 @@ namespace ManuscriptGuide.RegressionTests
                 }
                 CheckBackup(loaded.JournalStandards.Count == 2 && journal.Rules[0].Source == "xrd" &&
                     journal.Rules[1].Italic == true && FormattingProfiles.Read(journal.Formats, "Body").KeepTogether == false,
-                    "legacy import or scan snapshot shared a nested value");
+                    "partial import or scan snapshot shared a nested value");
                 string oldRule = json.Replace(",\"Italic\":null", "");
-                CheckBackup(oldRule != json && JournalStandards.Active(SettingsManager.ParseSettings(oldRule, loaded))
-                    .Rules.Select(r => r.Italic).SequenceEqual(new bool?[] { null, true, false }), "legacy rule font default");
+                CheckBackup(oldRule != json, "missing field fixture");
+                try
+                {
+                    SettingsManager.ParseSettings(oldRule, loaded);
+                    throw new BackupCheckException("journal rule missing its italic field was accepted");
+                }
+                catch (System.IO.InvalidDataException) { }
                 var off = SettingsManager.ParseSettings("{\"ActiveJournalId\":\"\"}", loaded);
                 CheckBackup(JournalStandards.Active(off) == null && off.JournalStandards.Count == 2 &&
                     JournalStandards.Active(loaded) == journal, "explicit deactivation removed saved standards");

@@ -10,21 +10,18 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunSettingsRoundTripTests()
         {
-            Run("Legacy settings retain startup choice and fill only missing rules", () =>
+            Run("Rules have one source of truth and reject former stand-alone switches", () =>
             {
                 var prior = new PluginSettings { OpenPaneOnStartup = false, CompactReview = true, AdvanceReview = true };
-                var legacy = SettingsManager.ParseSettings(
-                    "{\"AutoBackup\":false,\"PreserveUserHighlights\":false,\"EquationPunctuation\":false," +
-                    "\"EnabledRules\":{\"punc.equation_spacing\":true},\"Colors\":{\"cap\":\"#112233\"}}", prior);
-                AssertTrue(!legacy.OpenPaneOnStartup && legacy.AdvanceReview && legacy.CompactReview && !legacy.EnabledRules["global.auto_backup_before_bulk_fix"] &&
-                    !legacy.EnabledRules["global.preserve_user_highlights"] &&
-                    legacy.EnabledRules["punc.equation_spacing"] && !legacy.EnabledRules["punc.equation_terminal_punctuation"] &&
-                    legacy.Colors["cap"] == "#112233" && legacy.Colors.ContainsKey("cleanup") &&
-                    legacy.Colors.ContainsKey("consistency"), "migration overwrote explicit or legacy preferences");
-                var minimal = SettingsManager.ParseSettings("{\"VariableLock\":false}", prior);
-                AssertTrue(!minimal.EnabledRules["cap.physical_variable_casing_lock"] &&
-                    !prior.OpenPaneOnStartup && prior.EnabledRules.Count == 0, "legacy import changed active settings");
-                foreach (var text in new[] { "null", "{}", "{\"unrelated\":true}", "{\"OpenPaneOnStartup\":null}", "{\"CompactReview\":1}", "{\"AdvanceReview\":\"false\"}" })
+                var parsed = SettingsManager.ParseSettings(
+                    "{\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false,\"global.preserve_user_highlights\":false," +
+                    "\"punc.equation_terminal_punctuation\":false,\"punc.equation_spacing\":true},\"Colors\":{\"cap\":\"#112233\"}}", prior);
+                AssertTrue(!parsed.OpenPaneOnStartup && parsed.AdvanceReview && parsed.CompactReview &&
+                    !parsed.EnabledRules["global.auto_backup_before_bulk_fix"] && !parsed.EnabledRules["global.preserve_user_highlights"] &&
+                    parsed.EnabledRules["punc.equation_spacing"] && !parsed.EnabledRules["punc.equation_terminal_punctuation"] &&
+                    parsed.Colors["cap"] == "#112233" && parsed.Colors.ContainsKey("cleanup") &&
+                    parsed.Colors.ContainsKey("consistency") && prior.EnabledRules.Count == 0, "settings changed explicit choices");
+                foreach (var text in new[] { "null", "{}", "{\"VariableLock\":false}", "{\"AutoBackup\":true}", "{\"unrelated\":true}", "{\"OpenPaneOnStartup\":null}", "{\"CompactReview\":1}", "{\"AdvanceReview\":\"false\"}" })
                 {
                     try { SettingsManager.ParseSettings(text, prior); }
                     catch (InvalidDataException) { continue; }

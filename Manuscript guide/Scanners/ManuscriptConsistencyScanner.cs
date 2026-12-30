@@ -61,12 +61,12 @@ namespace Manuscript_guide.Scanners
             return (draft, error, label, pair);
         }
 
-        private sealed class Marker
+        internal sealed class Marker
         {
             public int Start, Length, Number;
         }
 
-        private sealed class Series
+        internal sealed class Series
         {
             public readonly Dictionary<int, Marker> Captions = new Dictionary<int, Marker>();
             public readonly Dictionary<int, Marker> References = new Dictionary<int, Marker>();
@@ -74,6 +74,7 @@ namespace Manuscript_guide.Scanners
             public readonly HashSet<int> Languages = new HashSet<int>();
             public readonly HashSet<int> VisibleCaptions = new HashSet<int>();
             public readonly HashSet<int> VisibleReferences = new HashSet<int>();
+            public readonly List<Marker> Duplicates = new List<Marker>();
             public bool AmbiguousRange;
         }
 
@@ -313,6 +314,44 @@ namespace Manuscript_guide.Scanners
             }
         }
 
+        // The inventory is read-only, so it can use the visible results of SEQ and REF
+        // fields directly. The editable scan above still respects protected spans.
+        internal static Series[] ReadCaptionSeries(string text, System.Threading.CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            int end = ProtectedRangeService.FindReferencesSectionInText(text, 0, token)?.Start ?? text.Length;
+            IEnumerable<Match> Matches()
+            {
+                for (var match = Labels.Match(text, 0, end); match.Success; match = match.NextMatch())
+                {
+                    token.ThrowIfCancellationRequested();
+                    yield return match;
+                }
+                // Many journals put the legends after the bibliography. Only
+                // resume after an explicit caption heading, never inside a title.
+                for (int line = end; line < text.Length;)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int stop = text.IndexOfAny(LineEnds, line);
+                    if (stop < 0) break;
+                    if (stop - line <= 100 && SubmissionLength.IsCaptionHeading(
+                        SubmissionSections.HeadingKey(text.Substring(line, stop - line))))
+                    {
+                        for (var match = Labels.Match(text, stop + 1); match.Success; match = match.NextMatch())
+                        {
+                            token.ThrowIfCancellationRequested();
+                            yield return match;
+                        }
+                        break;
+                    }
+                    line = stop + 1;
+                }
+            }
+            var groups = new[] { new Series(), new Series(), new Series(), new Series() };
+            Index(text, Matches(), groups, false, null);
+            return groups;
+        }
+
         private static void Index(string text, IEnumerable<Match> matches, Series[] groups,
             bool evidenceOnly, Action<Marker> repeated)
         {
@@ -347,7 +386,11 @@ namespace Manuscript_guide.Scanners
                         if (evidenceOnly) { group.VisibleCaptions.Add(number); continue; }
                         var marker = new Marker { Start = match.Index, Length = match.Length, Number = number };
                         // A bilingual caption pair with the same number counts only once.
-                        if (!group.Languages.Add(number * 2 + (chinese ? 1 : 0))) repeated(marker);
+                        if (!group.Languages.Add(number * 2 + (chinese ? 1 : 0)))
+                        {
+                            if (repeated == null) group.Duplicates.Add(marker);
+                            else repeated(marker);
+                        }
                         if (!group.Captions.ContainsKey(number))
                         {
                             group.Captions.Add(number, marker);

@@ -129,8 +129,15 @@ namespace Manuscript_guide.Services
 
             private static void RequireIndependentDestination(BackupIdentity target, CancellationToken token)
             {
+                token.ThrowIfCancellationRequested();
+                // Do not claim a destination with unowned files. A matching name blocks
+                // a transfer, but never authorizes importing or changing those files.
+                string directory = Path.GetDirectoryName(target.path);
+                string prefix = Path.GetFileNameWithoutExtension(target.path) + "_backup_";
                 if (target.Registered || !target.OriginalAddress || target.Folders.IsAvailable() ||
-                    Directory.Exists(target.Folders.LegacyTimed) || BackupTimeline.HasIndependentHistory(target.path, target, token))
+                    Directory.Exists(Path.Combine(target.Folders.Root, "Timed", target.Key)) ||
+                    Directory.Exists(Path.Combine(target.Folders.Root, "Points", target.Key)) ||
+                    Directory.EnumerateFiles(directory, prefix + "*.docx").Any())
                     throw new IOException("当前稿件已有独立历史或计划。为避免混合，请单独查看或恢复旧副本。");
             }
 

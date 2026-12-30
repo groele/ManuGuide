@@ -43,7 +43,7 @@ namespace Manuscript_guide.UI
             bool available = transfer != null;
             inspectionSummary.Text = $"已通过校验 {result.Verified} / {result.Count} 份";
             inspectionSummary.ToolTip = result.Location;
-            inspectionCounts.Text = $"未通过 {result.Failed} · 旧版 {result.Legacy} · 备注不可读 {result.Protected}";
+            inspectionCounts.Text = $"未通过 {result.Failed} · 备注不可读 {result.Protected}";
             inspectionNotes = result.Issues;
             ShowIssuePage(0);
             inspectionMessage.Text = result.Explanation;

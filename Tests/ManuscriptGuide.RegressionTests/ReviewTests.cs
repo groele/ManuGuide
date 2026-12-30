@@ -69,7 +69,36 @@ namespace ManuscriptGuide.RegressionTests
                         AssertTrue(ink >= 18, "empty icon " + key);
                     }
                 }
-                AssertTrue(large == 6 && small == 21, "wrong number of custom images");
+                AssertTrue(large == 9 && small == 27, "wrong number of custom images");
+            });
+            Run("Ribbon artwork is distinct and unclipped at Word display scales", () =>
+            {
+                var resources = new System.Resources.ResourceManager("Manuscript_guide.Ribbon1", typeof(ReviewPlan).Assembly);
+                var icons = resources.GetResourceSet(System.Globalization.CultureInfo.InvariantCulture, true, true);
+                foreach (var dpi in new[] { 96, 120, 144, 168, 192 })
+                {
+                    var images = new HashSet<string>();
+                    foreach (System.Collections.DictionaryEntry item in icons)
+                    {
+                        var key = (string)item.Key;
+                        if (!key.EndsWith(".Image", StringComparison.Ordinal)) continue;
+                        var source = (System.Drawing.Bitmap)item.Value;
+                        int size = RibbonIcons.PixelSize(source.Width == 32, dpi);
+                        AssertTrue(size == source.Width * dpi / 96, "wrong scaled size " + key);
+                        using (var icon = RibbonIcons.Create(key.Substring(0, key.Length - 6), size))
+                        using (var stream = new MemoryStream())
+                        {
+                            AssertTrue(icon.Width == size && icon.Height == size, "unexpected raster size");
+                            for (int i = 0; i < size; i++)
+                                AssertTrue(icon.GetPixel(0, i).A <= 16 && icon.GetPixel(size - 1, i).A <= 16 &&
+                                    icon.GetPixel(i, 0).A <= 16 && icon.GetPixel(i, size - 1).A <= 16,
+                                    "clipped edge " + key + " at " + dpi);
+                            icon.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                            AssertTrue(images.Add(Convert.ToBase64String(stream.ToArray())), "duplicate artwork " + key);
+                        }
+                    }
+                    AssertTrue(images.Count == 36, "incomplete scaled icon set");
+                }
             });
             Run("Filtered batch excludes hidden rows, manual rows and conflicts", () =>
             {

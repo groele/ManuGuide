@@ -63,21 +63,11 @@ namespace Manuscript_guide.Services
 
         // A mixed profile may also contain common built-in rules. Do not
         // silently select those if its journal ownership cannot be established.
-        internal static bool MatchesJournal(Profile profile, IEnumerable<string> available)
+        internal static bool MatchesJournal(Profile profile)
         {
             string prefix = "journal." + Digest(SettingsManager.Current.ActiveJournalId ?? "") + ".";
-            var legacy = new HashSet<string>(available.Where(k => k?.StartsWith(prefix, StringComparison.Ordinal) == true)
-                .Select(k => "journal." + k.Substring(prefix.Length)), StringComparer.Ordinal);
             return profile.Keys.All(key => !key.StartsWith("journal.", StringComparison.Ordinal) ||
-                key.StartsWith(prefix, StringComparison.Ordinal) || legacy.Contains(key));
-        }
-
-        internal static bool TakeKey(HashSet<string> remaining, string key)
-        {
-            if (key == null) return false;
-            if (remaining.Remove(key)) return true;
-            return key.StartsWith("journal.", StringComparison.Ordinal) &&
-                remaining.Remove("journal." + key.Substring(key.LastIndexOf('.') + 1));
+                key.StartsWith(prefix, StringComparison.Ordinal));
         }
 
         internal static string UnmatchedReason(string key)

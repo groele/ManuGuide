@@ -39,7 +39,6 @@ namespace Manuscript_guide.Services
         internal BackupFolders Folders => identity.Folders;
         internal string Folder => Folders.Timed;
         private string Preference => Path.Combine(Folder, "interval.txt");
-        private string LegacyPreference => Path.Combine(Folders.LegacyTimed, "interval.txt");
         internal int Minutes { get; private set; }
         internal DateTime DueUtc { get; private set; }
         internal string Status { get; private set; }
@@ -93,7 +92,7 @@ namespace Manuscript_guide.Services
                 throw new IOException("请使用本地 DOCX 原稿。");
             identity = BackupIdentity.Resolve(source, recovery);
             Folders.IsAvailable();
-            if (!File.Exists(Preference) && !File.Exists(LegacyPreference)) return;
+            if (!File.Exists(Preference)) return;
             Minutes = ReadMinutes(out bool tiered);
             Tiered = tiered;
             if (Enabled) identity.Remember();
@@ -109,18 +108,13 @@ namespace Manuscript_guide.Services
 
         private int ReadMinutes(out bool tiered)
         {
-            string file = Preference;
-            try { File.GetAttributes(file); }
-            catch (FileNotFoundException) { file = LegacyPreference; }
-            catch (DirectoryNotFoundException) { file = LegacyPreference; }
-            if (file == Preference) Folders.RequireOwner();
-            return ParsePreference(file, out tiered);
+            Folders.RequireOwner();
+            return ParsePreference(Preference, out tiered);
         }
 
         internal static string DescribePolicy(BackupFolders folders)
         {
             string file = Path.Combine(folders.Timed, "interval.txt");
-            if (!File.Exists(file)) file = Path.Combine(folders.LegacyTimed, "interval.txt");
             if (!File.Exists(file)) return "定时备份已关闭";
             int minutes = ParsePreference(file, out bool tiered);
             if (minutes == 0) return "定时备份已关闭";

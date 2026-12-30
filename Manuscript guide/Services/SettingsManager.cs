@@ -13,19 +13,11 @@ namespace Manuscript_guide.Services
 
         // 🔬 Subscript formatting
         public bool UseNativeSubscript { get; set; } = true;
-        public bool EnableElementSubscriptConversion { get; set; } = true;
 
         // 🛡️ Academic Safety & Advanced Typography Tuning
-        public bool UnifyGreekMu { get; set; } = true;
-        public bool PreserveUserHighlights { get; set; } = true;
-        public bool EquationPunctuation { get; set; } = true;
-        public bool CrossRefCapitalization { get; set; } = true;
         public bool OpenPaneOnStartup { get; set; } = true;
         public bool CompactReview { get; set; }
         public bool AdvanceReview { get; set; }
-        public bool AutoBackup { get; set; } = true;
-        public bool VariableLock { get; set; } = true;
-        public bool DetectExistingItalics { get; set; } = false;
 
         // ⚙️ Diagnosis Thresholds
         public int CasingRatioThreshold { get; set; } = 70; // 50% - 95%
@@ -66,7 +58,7 @@ namespace Manuscript_guide.Services
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "ManuscriptGuide"
         );
-        private static readonly string DefaultFile = Path.Combine(SettingsDir, "settings.json");
+        private static readonly string DefaultFile = Path.Combine(SettingsDir, "settings-v4.json");
         private static string SettingsFile => isolated?.PathName ?? DefaultFile;
         private static IsolatedFile isolated;
 
@@ -251,7 +243,6 @@ namespace Manuscript_guide.Services
                 if (FormattingProfiles.Name(entry.Key) != entry.Key) throw new InvalidDataException("排版方案名称无效。");
                 FormattingProfiles.Read(settings.FormattingProfiles, entry.Key, false);
             }
-            ClearLegacySampleWhitelists(settings);
             EnsureColorDefaults(settings);
             EnsureRuleDefaults(settings);
             ValidateKeys(settings.Colors.Keys);
@@ -262,16 +253,6 @@ namespace Manuscript_guide.Services
                 if (hex == null || hex.Length != 6 || !hex.All(Uri.IsHexDigit))
                     throw new InvalidDataException("标记颜色应为六位十六进制色值，例如 #00E5E5。");
             }
-            // Keep the old fields consistent on every load/import/commit, including headless scans.
-            var rules = settings.EnabledRules;
-            settings.PreserveUserHighlights = rules["global.preserve_user_highlights"];
-            settings.AutoBackup = rules["global.auto_backup_before_bulk_fix"];
-            settings.UnifyGreekMu = rules["punc.greek_mu_encoding"];
-            settings.EquationPunctuation = rules["punc.equation_spacing"] || rules["punc.equation_terminal_punctuation"];
-            settings.CrossRefCapitalization = rules["cap.crossref_capitalization"];
-            settings.VariableLock = rules["cap.physical_variable_casing_lock"];
-            settings.DetectExistingItalics = rules["ital.existing_italics_review"];
-            settings.EnableElementSubscriptConversion = rules["sub.element_formula_subscript"];
         }
 
         private static void ValidateKeys(IEnumerable<string> keys)
@@ -281,19 +262,6 @@ namespace Manuscript_guide.Services
                 if (string.IsNullOrWhiteSpace(key) || key.Any(char.IsControl) || !distinct.Add(key) ||
                     string.Equals(key, "__type", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("配置字段名称无效或重复。");
-        }
-
-        private static void ClearLegacySampleWhitelists(PluginSettings settings)
-        {
-            if (settings.WhitelistCasing == "GaAs, SrTiO3, LaTeX, iPhone, macOS, raman")
-            {
-                settings.WhitelistCasing = "";
-            }
-
-            if (settings.WhitelistAcronyms == "DNA, RNA, MOSFET, STEM, TEM, AFM")
-            {
-                settings.WhitelistAcronyms = "";
-            }
         }
 
         private static void EnsureColorDefaults(PluginSettings settings)
@@ -325,41 +293,10 @@ namespace Manuscript_guide.Services
             {
                 if (!settings.EnabledRules.ContainsKey(rule.Key))
                 {
-                    settings.EnabledRules[rule.Key] = GetLegacyRuleDefault(settings, rule);
+                    settings.EnabledRules[rule.Key] = rule.DefaultEnabled;
                 }
             }
 
-        }
-
-        private static bool GetLegacyRuleDefault(PluginSettings settings, DiagnosticRuleDefinition rule)
-        {
-            switch (rule.Key)
-            {
-                case "global.filter_references_and_citations":
-                case "global.skip_latex_formula_regions":
-                    return true;
-                case "global.mark_skipped_formula_regions":
-                    return false;
-                case "global.preserve_user_highlights":
-                    return settings.PreserveUserHighlights;
-                case "global.auto_backup_before_bulk_fix":
-                    return settings.AutoBackup;
-                case "punc.greek_mu_encoding":
-                    return settings.UnifyGreekMu;
-                case "punc.equation_spacing":
-                case "punc.equation_terminal_punctuation":
-                    return settings.EquationPunctuation;
-                case "cap.crossref_capitalization":
-                    return settings.CrossRefCapitalization;
-                case "cap.physical_variable_casing_lock":
-                    return settings.VariableLock;
-                case "ital.existing_italics_review":
-                    return settings.DetectExistingItalics;
-                case "sub.element_formula_subscript":
-                    return settings.EnableElementSubscriptConversion;
-                default:
-                    return rule.DefaultEnabled;
-            }
         }
 
         public static bool IsRuleEnabled(string moduleType, string ruleId)
@@ -407,17 +344,9 @@ namespace Manuscript_guide.Services
                 ActiveJournalId = source.ActiveJournalId,
                 FormattingProfiles = FormattingProfiles.Copy(source.FormattingProfiles),
                 UseNativeSubscript = source.UseNativeSubscript,
-                EnableElementSubscriptConversion = source.EnableElementSubscriptConversion,
-                UnifyGreekMu = source.UnifyGreekMu,
-                PreserveUserHighlights = source.PreserveUserHighlights,
-                EquationPunctuation = source.EquationPunctuation,
-                CrossRefCapitalization = source.CrossRefCapitalization,
                 OpenPaneOnStartup = source.OpenPaneOnStartup,
                 CompactReview = source.CompactReview,
                 AdvanceReview = source.AdvanceReview,
-                AutoBackup = source.AutoBackup,
-                VariableLock = source.VariableLock,
-                DetectExistingItalics = source.DetectExistingItalics,
                 CasingRatioThreshold = source.CasingRatioThreshold,
                 MaxAcronymLagCharacters = source.MaxAcronymLagCharacters,
                 WhitelistCasing = source.WhitelistCasing,

@@ -214,7 +214,7 @@ namespace Manuscript_guide.UI
                 int undoDelta = 0;
                 if (selectionSession != null)
                 {
-                    string name = CorrectionTracker.Instance.FindBookmarkName(doc, issueId, moduleType);
+                    string name = CorrectionTracker.CreateBookmarkName(issueId, moduleType);
                     if (!doc.Bookmarks.Exists(name) || !InsideLiveScope(doc.Bookmarks[name].Range))
                     {
                         ShowToast("当前撤销位置超出选区，请重新检查。");
@@ -233,7 +233,7 @@ namespace Manuscript_guide.UI
                 }
                 if (hasCurrentProtectionSnapshot)
                 {
-                    string bookmarkName = CorrectionTracker.Instance.FindBookmarkName(doc, issueId, moduleType);
+                    string bookmarkName = CorrectionTracker.CreateBookmarkName(issueId, moduleType);
                     if (!doc.Bookmarks.Exists(bookmarkName))
                     {
                         ShowNotice("撤销定位书签已失效，请重新扫描。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);

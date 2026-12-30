@@ -3,13 +3,15 @@ using Manuscript_guide.Services;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Threading;
 
 namespace Manuscript_guide
 {
     public partial class Ribbon1
     {
-        private readonly List<Bitmap> ribbonImages = new List<Bitmap>();
+        private readonly Dictionary<(string, int), Bitmap> ribbonImages = new Dictionary<(string, int), Bitmap>();
+        private int ribbonDpi;
         private Dispatcher ribbonDispatcher;
 
         // Office renders the standard corner glyph and owns its focus,
@@ -35,32 +37,56 @@ namespace Manuscript_guide
             if (ribbonDispatcher == null)
             {
                 ribbonDispatcher = Dispatcher.CurrentDispatcher;
-                foreach (RibbonGroup group in ManuCheck.Groups)
-                {
-                    foreach (RibbonControl control in group.Items)
-                    {
-                        if (!(control is RibbonButton button) || button.Image != null ||
-                            !string.IsNullOrEmpty(button.OfficeImageId)) continue;
-                        int size = button.ControlSize == Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge
-                            ? 32 : 16;
-                        Bitmap image = null;
-                        try
-                        {
-                            image = UI.RibbonIcons.Create(button.Name, size);
-                            button.Image = image;
-                            ribbonImages.Add(image);
-                        }
-                        catch (Exception error)
-                        {
-                            // A failed glyph should leave the labeled command usable.
-                            image?.Dispose();
-                            System.Diagnostics.Debug.WriteLine("Ribbon image " + button.Name + " " + error.Message);
-                        }
-                    }
-                }
                 EventBus.ReviewStateChanged += OnReviewStateChanged;
             }
             OnReviewStateChanged(EventBus.CurrentReviewState);
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetActiveWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        // Designer resources are the 96-DPI fallback. Resolve the active Office
+        // window on its UI thread, including when review state switches frames.
+        private void RefreshRibbonImages()
+        {
+            int dpi;
+            try { dpi = (int)GetDpiForWindow(GetActiveWindow()); }
+            catch (EntryPointNotFoundException) { dpi = 96; }
+            if (dpi == 0) dpi = ribbonDpi == 0 ? 96 : ribbonDpi;
+            if (ribbonDpi == dpi) return;
+            bool useEmbedded = ribbonDpi == 0 && dpi == 96;
+            ribbonDpi = dpi;
+            foreach (RibbonGroup group in ManuCheck.Groups)
+            foreach (RibbonControl control in group.Items)
+            {
+                try
+                {
+                    var button = control as RibbonButton;
+                    var toggle = control as RibbonToggleButton;
+                    if (button == null && toggle == null) continue;
+                    if (!string.IsNullOrEmpty(button != null ? button.OfficeImageId : toggle.OfficeImageId)) continue;
+                    if (useEmbedded && (button != null ? button.Image : toggle.Image) != null) continue;
+                    bool large = (button != null ? button.ControlSize : toggle.ControlSize) ==
+                        Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
+                    int size = UI.RibbonIcons.PixelSize(large, dpi);
+                    var key = (control.Name, size);
+                    if (!ribbonImages.TryGetValue(key, out var image))
+                    {
+                        image = UI.RibbonIcons.Create(control.Name, size);
+                        ribbonImages.Add(key, image);
+                    }
+                    if (button != null) button.Image = image;
+                    else toggle.Image = image;
+                }
+                catch (Exception error)
+                {
+                    // Keep the designer image if Office rejects a replacement.
+                    System.Diagnostics.Debug.WriteLine("Ribbon image " + control.Name + " " + error.Message);
+                }
+            }
         }
 
         private void Ribbon1_Close(object sender, EventArgs e)
@@ -74,7 +100,8 @@ namespace Manuscript_guide
             EventBus.ReviewStateChanged -= OnReviewStateChanged;
             ribbonDispatcher = null;
             // Office can request the bitmaps repeatedly while the ribbon is open.
-            foreach (Bitmap image in ribbonImages) image.Dispose();
+            ribbonDpi = 0;
+            foreach (Bitmap image in ribbonImages.Values) image.Dispose();
             ribbonImages.Clear();
         }
 
@@ -93,6 +120,7 @@ namespace Manuscript_guide
                 return;
             }
 
+            RefreshRibbonImages();
             state = state ?? new ReviewState();
             bool available = !state.Busy;
             SetEnabled(btnReview, true);
@@ -107,9 +135,18 @@ namespace Manuscript_guide
             SetEnabled(btnCap, available);
             SetEnabled(btnDash, available);
             SetEnabled(btnWord, available);
+            SetEnabled(btnScience, available);
             SetEnabled(btnData, available);
             SetEnabled(btnItal, available);
             SetEnabled(btnSub, available);
+            SetEnabled(btnStatistics, available);
+            SetEnabled(btnFigures, available);
+            SetEnabled(btnSelectionStats, available);
+            SetEnabled(btnChapterStats, available);
+            SetEnabled(btnLengthGoal, available);
+            SetEnabled(btnCaptionIndex, available);
+            SetEnabled(btnCrossLinks, available);
+            SetEnabled(btnLiterature, available);
             SetEnabled(btnKeyword, available);
             SetEnabled(btnPrevious, available && state.CanNavigate);
             SetEnabled(btnNext, available && state.CanNavigate);
@@ -145,6 +182,14 @@ namespace Manuscript_guide
             if (!(sender is RibbonButton button) || !button.Enabled) return;
             switch (button.Name)
             {
+                case "btnStatistics": EventBus.TriggerReview(ReviewCommand.RefreshStatistics); break;
+                case "btnFigures": EventBus.TriggerReview(ReviewCommand.RefreshFigures); break;
+                case "btnSelectionStats": EventBus.TriggerReview(ReviewCommand.SelectionStats); break;
+                case "btnChapterStats": EventBus.TriggerReview(ReviewCommand.ChapterStats); break;
+                case "btnLengthGoal": EventBus.TriggerReview(ReviewCommand.LengthGoal); break;
+                case "btnCaptionIndex": EventBus.TriggerReview(ReviewCommand.CaptionIndex); break;
+                case "btnCrossLinks": EventBus.TriggerReview(ReviewCommand.CrossLinks); break;
+                case "btnLiterature": EventBus.TriggerReview(ReviewCommand.Literature); break;
                 case "btnFormatting": EventBus.TriggerReview(ReviewCommand.Formatting); break;
                 case "btnReview": EventBus.TriggerReview(ReviewCommand.Panel); break;
                 case "btnRescan": EventBus.TriggerReview(ReviewCommand.Rescan); break;
@@ -163,7 +208,7 @@ namespace Manuscript_guide
         private void DiagnosticButton_Click(object sender, RibbonControlEventArgs e)
         {
             RibbonButton button = sender as RibbonButton;
-            if (button == null)
+            if (button == null || !button.Enabled)
             {
                 return;
             }
@@ -181,6 +226,7 @@ namespace Manuscript_guide
                 case "btnDash":
                     EventBus.TriggerScan("dash");
                     break;
+                case "btnScience": EventBus.TriggerScan(DiagnosticModuleRegistry.Science); break;
                 case "btnData":
                     EventBus.TriggerScan("data");
                     break;

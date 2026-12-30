@@ -10,7 +10,6 @@ namespace Manuscript_guide.Services
     internal sealed class JournalPreflight
     {
         internal int FileVersion { get; private set; }
-        internal string Compatibility { get; private set; }
         internal int DuplicateCount { get; private set; }
         internal int ConflictCount { get; private set; }
         internal int WarningCount { get; private set; }
@@ -37,11 +36,10 @@ namespace Manuscript_guide.Services
         private void Build(JournalStandard copy, int? fileVersion)
         {
             bool hasSource = !string.IsNullOrEmpty(copy.RuleScript);
-            FileVersion = fileVersion ?? JournalFile.PortableVersion(hasSource, copy.HasProvenance);
+            FileVersion = fileVersion ?? JournalFile.PortableVersion;
             var rules = copy.ForScan().Rules;
             var policy = copy.PolicyForSubmission();
             Requirements = policy.Entries.Count(item => item.Key != "checks");
-            bool scope = policy.HasBodyScope, modern = policy.NeedsSubmission37, draftError = false;
             var notes = new List<string>();
             void Warn(string text)
             {
@@ -54,8 +52,6 @@ namespace Manuscript_guide.Services
                 try
                 {
                     var generated = JournalScriptCompiler.CompilePlan(copy.RuleScript, false, out var draft);
-                    scope = draft.HasBodyScope;
-                    modern = draft.NeedsSubmission37;
                     if (generated.Count + copy.Rules.Count > JournalStandards.RuleLimit)
                         Warn("启用脚本后规则总数会超过 " + JournalStandards.RuleLimit + " 条，请先精简。");
                     if (generated.Count == 0 && draft.Entries.Count == 0)
@@ -66,14 +62,10 @@ namespace Manuscript_guide.Services
                 }
                 catch (InvalidDataException error)
                 {
-                    draftError = true;
                     string line = error.Data["ScriptLine"] is int at ? "第 " + at + " 行" : "";
                     Warn("停用的脚本" + line + "未通过编译，请在脚本编辑器核对。");
                 }
             }
-            // Compatibility is reported for the supported 3.x line. JSON v2 can
-            // include newer directives, so the envelope alone is insufficient.
-            Compatibility = draftError ? "待核实" : modern ? "3.7+" : copy.HasProvenance || scope ? "3.4+" : "3.0+";
             var seen = new Dictionary<string, int>(StringComparer.Ordinal);
             var words = new Dictionary<string, int>(StringComparer.Ordinal);
             var styles = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -116,15 +108,13 @@ namespace Manuscript_guide.Services
             if (ActiveRules + Requirements == 0 && copy.Formats.Count == 0)
                 Warn("当前没有生效的规则、投稿要求或版式，请核对启用状态。");
             string status = !hasSource ? "无脚本" : copy.ScriptEnabled ? "脚本已启用" : "脚本已停用";
-            Summary = (fileVersion.HasValue ? "文件格式 v" : "副本格式 v") + FileVersion + " · 3.x 兼容 " + Compatibility + " · " + status +
+            Summary = (fileVersion.HasValue ? "文件格式 v" : "副本格式 v") + FileVersion + " · " + status +
                 (WarningCount > 0 ? " · " + WarningCount + " 项提示" : "");
             var lines = new List<string>
             {
                 "生效规则 " + ActiveRules + " 条 · 投稿要求 " + Requirements + " 项 · 版式 " + copy.Formats.Count + " 套",
                 "匹配与建议重复 " + DuplicateCount + " 条 · 同条件目标冲突 " + ConflictCount + " 条"
             };
-            if (modern) lines.Add("材料份数、文章类型及研究条件需要 3.7 及以上版本。请按本次稿件确认适用性。");
-            else if (scope || copy.HasProvenance) lines.Add("来源资料或篇幅范围指令需要 3.4 及以上版本。");
             lines.AddRange(notes);
             if (notes.Count < WarningCount) lines.Add("另有 " + (WarningCount - notes.Count) + " 项提示未逐条显示。");
             Details = string.Join(Environment.NewLine, lines);

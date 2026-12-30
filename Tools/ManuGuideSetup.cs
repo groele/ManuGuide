@@ -51,7 +51,7 @@ namespace ManuscriptGuideInstaller
                     if (!unattended && MessageBox.Show(remove
                         ? "确认卸载本机 ManuCheck 插件？文稿、备份与校对设置将保留。"
                         : "将为当前用户安装或修复 " + Title + "，并让 Word 使用安装目录中的插件。\n\n" + folder +
-                          "\n\n旧版或开发目录的加载入口会切换到此版本。是否继续？",
+                          "\n\n安装后只启用此版本的加载入口。是否继续？",
                         Title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 2;
                     if (remove) Remove(Registry.CurrentUser, folder);
                     else Install(Registry.CurrentUser, folder, null);
@@ -182,7 +182,6 @@ namespace ManuscriptGuideInstaller
                 if (!existed || values.Count == 0) return;
                 string path = ManifestFile(Value("Manifest"));
                 if (path != null && (Same(path, Path.Combine(folder, Manifest)) ||
-                    Same(path, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ManuscriptGuide", Manifest)) ||
                     IdentifiesProduct(Path.GetDirectoryName(path)))) return;
                 throw new IOException("无法确认已有加载项的归属，未覆盖。请检查 Word 加载项路径。\n" + name);
             }

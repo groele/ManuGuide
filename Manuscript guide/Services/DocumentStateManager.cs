@@ -299,12 +299,6 @@ namespace Manuscript_guide.Services
             settings = settings ?? new PluginSettings();
             var sb = new StringBuilder();
             sb.Append("UseNativeSubscript=").Append(settings.UseNativeSubscript).Append(';');
-            sb.Append("EnableElementSubscriptConversion=").Append(settings.EnableElementSubscriptConversion).Append(';');
-            sb.Append("UnifyGreekMu=").Append(settings.UnifyGreekMu).Append(';');
-            sb.Append("EquationPunctuation=").Append(settings.EquationPunctuation).Append(';');
-            sb.Append("CrossRefCapitalization=").Append(settings.CrossRefCapitalization).Append(';');
-            sb.Append("VariableLock=").Append(settings.VariableLock).Append(';');
-            sb.Append("DetectExistingItalics=").Append(settings.DetectExistingItalics).Append(';');
             sb.Append("CasingThreshold=").Append(settings.CasingRatioThreshold).Append(';');
             sb.Append("MaxAcronymLag=").Append(settings.MaxAcronymLagCharacters).Append(';');
             // Whitelist entries may contain semicolons or field labels.
@@ -336,7 +330,7 @@ namespace Manuscript_guide.Services
                     // Cleanup and backup preferences are checked when invoked.
                     // They cannot affect scanner candidates or cached positions.
                     if (entry.Key == "global.point_before_format" || entry.Key == "global.point_before_restore" ||
-                        entry.Key == "global.auto_backup_before_bulk_fix" || entry.Key == "global.recover_orphan_shading" ||
+                        entry.Key == "global.auto_backup_before_bulk_fix" ||
                         entry.Key == "global.preserve_user_highlights") continue;
                     AppendString(sb, entry.Key);
                     sb.Append(entry.Value).Append(';');

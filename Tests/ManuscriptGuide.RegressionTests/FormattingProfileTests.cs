@@ -13,7 +13,7 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunFormattingProfileTests()
         {
-            RunBackupTest("Personal presets keep only checked fields, persist and survive legacy imports", root =>
+            RunBackupTest("Personal presets keep only checked fields, persist and survive partial imports", root =>
             {
                 var settings = new PluginSettings { OpenPaneOnStartup = false };
                 var options = new SelectionFormatOptions
@@ -30,7 +30,7 @@ namespace ManuscriptGuide.RegressionTests
                 var saved = SettingsManager.ParseSettings(File.ReadAllText(path), new PluginSettings());
                 CheckBackup(FormattingProfiles.Read(saved.FormattingProfiles, "图注 a").Matches(options),
                     "profile round trip lost unchecked, zero, false or alignment");
-                var legacy = SettingsManager.ParseSettings("{\"AutoBackup\":false}", saved);
+                var legacy = SettingsManager.ParseSettings("{\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false}}", saved);
                 FormattingProfiles.Save(legacy.FormattingProfiles, "图注 A", new SelectionFormatOptions { SpaceAfter = 8 }, true);
                 CheckBackup(FormattingProfiles.Read(saved.FormattingProfiles, "图注 A").Matches(options) &&
                     legacy.FormattingProfiles.Count == 1 && legacy.FormattingProfiles["图注 A"].Count == 1 &&

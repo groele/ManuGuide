@@ -64,6 +64,8 @@ namespace Manuscript_guide.UI
                 case ReviewCommand.OpenManuscript: destination = "format"; break;
                 case ReviewCommand.OpenLanguage: destination = "language"; break;
                 case ReviewCommand.OpenScience: destination = "science"; break;
+                case ReviewCommand.OpenStatistics: destination = "statistics"; break;
+                case ReviewCommand.OpenFigures: destination = "figures"; break;
                 case ReviewCommand.OpenSearch: destination = "keyword"; break;
                 case ReviewCommand.OpenRepairs: destination = "repairs"; break;
                 case ReviewCommand.OpenTools: destination = "rules"; break;
@@ -82,6 +84,8 @@ namespace Manuscript_guide.UI
                 case "format": return panelFormat;
                 case "language": return panelLanguage;
                 case "science": return panelScience;
+                case "statistics": return panelStatistics;
+                case "figures": return panelFigures;
                 case "keyword": return panelKeyword;
                 case "repairs": return panelRepairs;
                 case "rules": return panelRules;
@@ -132,6 +136,9 @@ namespace Manuscript_guide.UI
             if (panelName == "rules" || panelName == "overview") RefreshSettingsWarning();
             switch (panelName)
             {
+                case "science":
+                    RefreshScienceOptions();
+                    break;
                 case "repairs":
                     RefreshRepairPage();
                     break;

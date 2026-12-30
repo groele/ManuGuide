@@ -20,7 +20,6 @@ class SetupTests
     const string uninstall = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ManuscriptGuide";
     const string manifest = "Manuscript guide.vsto", dll = "Manuscript guide.dll";
     const string utility = "Microsoft.Office.Tools.Common.v4.0.Utilities.dll", setup = "ManuGuide.Setup.exe";
-    const string baselineHash = "909FAC8EB71BA9C6667A98B18BB41824C4C7C45835B596FB6BF6858DDE5064A6";
     const string releaseSigner = "8010A97506A6992D01525878C4FDC77BBA755FA8";
     static readonly string[] files = { dll, dll + ".manifest", manifest, utility };
 
@@ -54,7 +53,7 @@ class SetupTests
     [DllImport("wintrust.dll", ExactSpelling = true)]
     static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
 
-    static string VerifyRelease(string file, string expected, bool baseline)
+    static string VerifyRelease(string file, string expected)
     {
         using (var hash = SHA256.Create())
         using (var stream = File.OpenRead(file))
@@ -83,7 +82,7 @@ class SetupTests
         {
             bool selfIssued = signer.IssuerName.RawData.SequenceEqual(signer.SubjectName.RawData);
             bool pinned = signer.Thumbprint == releaseSigner && selfIssued;
-            if ((baseline || selfIssued) && !pinned) throw new InvalidDataException("Unexpected self-signed release identity");
+            if (selfIssued && !pinned) throw new InvalidDataException("Unexpected self-signed release identity");
             if (status != 0 && !(status == untrustedRoot && pinned &&
                 signer.NotBefore <= DateTime.Now && signer.NotAfter >= DateTime.Now))
                 throw new InvalidDataException("Windows signature verification failed (0x" + status.ToString("X8") + ")");
@@ -101,13 +100,12 @@ class SetupTests
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
         readonly Type type;
         readonly MethodInfo install, remove;
-        public Release(string file, string hash, bool baseline)
+        public Release(string file, string hash)
         {
             file = Path.GetFullPath(file);
-            string signer = VerifyRelease(file, hash, baseline);
+            string signer = VerifyRelease(file, hash);
             var assembly = Assembly.LoadFile(file);
             Version = assembly.GetName().Version;
-            if (baseline && Version != new Version(3, 10, 0, 0)) throw new InvalidDataException("Unexpected baseline version");
             type = assembly.GetType("ManuscriptGuideInstaller.Program", true);
             install = type.GetMethod("Install", flags);
             remove = type.GetMethod("Remove", flags);
@@ -272,7 +270,7 @@ class SetupTests
                 "original cleanup helper removes only owned registration values");
     }
 
-    static void Exercise(RegistryKey root, string work, Release previous, Release target)
+    static void Exercise(RegistryKey root, string work, Release target)
     {
         string dir = Path.Combine(work, "Local", "ManuscriptGuide");
         string dev = Path.Combine(work, "development copy");
@@ -310,8 +308,8 @@ class SetupTests
         }
         Func<bool> preserved = () => sentinels.All(item => File.ReadAllText(item.Key) == item.Value) &&
             !Directory.EnumerateDirectories(dir, ".stage-*").Any();
-        previous.Install(root, dir);
-        Require(installed(previous) && preserved(), "baseline payload, manifests, uninstall copy and escaped URI");
+        target.Install(root, dir);
+        Require(installed(target) && preserved(), "installed payload, manifests, uninstall copy and escaped URI");
         Directory.CreateDirectory(dev);
         foreach (string name in files) File.Copy(Path.Combine(dir, name), Path.Combine(dev, name));
         point(active, oldUrl);
@@ -329,8 +327,8 @@ class SetupTests
             });
         }
         catch (TargetInvocationException ex) { injected = ex.InnerException is ApplicationException && ex.InnerException.Message == "injected"; }
-        Require(injected && previous.Matches(dir) && registry.SequenceEqual(RegistrySnapshot(root)) && preserved(),
-            "rollback restores actual baseline bytes, both add-in registrations and uninstall metadata");
+        Require(injected && target.Matches(dir) && registry.SequenceEqual(RegistrySnapshot(root)) && preserved(),
+            "rollback restores original installed files, both add-in registrations and uninstall metadata");
 
         // With one release the bytes above are identical. Make absence and actual
         // replacement observable as well, without manufacturing a deployment package.
@@ -348,18 +346,8 @@ class SetupTests
         File.Copy(Path.Combine(dev, utility), Path.Combine(dir, utility));
         target.Install(root, dir);
         Require(installed(target) && get(legacy, "Manifest") == null && Object.Equals(get(legacy, "KeepMe"), 47) &&
-            Object.Equals(get(active, "KeepMe"), 47) && preserved(), previous == target ?
-            "same-release migration from duplicate legacy and developer registrations" :
-            "upgrade from " + previous.Version + " to " + target.Version + " and concurrent legacy registration cleanup");
-        if (previous != target)
-        {
-            bool refused = false;
-            registry = RegistrySnapshot(root);
-            try { previous.Remove(root, dir); }
-            catch (TargetInvocationException ex) { refused = ex.InnerException is IOException; }
-            Require(refused && installed(target) && registry.SequenceEqual(RegistrySnapshot(root)) && preserved(),
-                "the old uninstaller cannot remove the newer deployment");
-        }
+            Object.Equals(get(active, "KeepMe"), 47) && preserved(),
+            "repair leaves only the current add-in enabled and preserves unrelated registry values");
 
         File.Delete(Path.Combine(dir, manifest));
         File.WriteAllText(Path.Combine(dir, utility), "fixture damaged dependency");
@@ -391,22 +379,19 @@ class SetupTests
     {
         try
         {
-            if ((args.Length != 3 && args.Length != 5) || (args[2] != "verify" && args[2] != "exercise"))
+            if (args.Length != 4 || (args[2] != "verify" && args[2] != "exercise"))
                 throw new ArgumentException("Use Tests/Test-SetupUpgrade.ps1");
             var parent = new DirectoryInfo(Path.GetFullPath(args[1]));
             if (!parent.Exists || parent.Parent.Name != "Setup4pre" || parent.Parent.Parent.Name != "obj" ||
                 (parent.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Invalid test folder");
-            var previous = new Release(args[0], baselineHash, true);
-            var target = args.Length == 3 ? previous : new Release(args[3], args[4], false);
-            if (target != previous && target.Version <= previous.Version) throw new InvalidDataException("Target must be newer");
+            var target = new Release(args[0], args[3]);
             if (args[2] == "verify")
             {
                 Console.WriteLine("INFO  Artifact verification only. No setup methods invoked or registry keys created.");
                 return 0;
             }
-            bool blocked = previous.WordBlocksSetup();
-            if (target != previous) blocked |= target.WordBlocksSetup();
+            bool blocked = target.WordBlocksSetup();
             string id = Guid.NewGuid().ToString("N");
             string path = @"Software\ManuGuide.SetupTests." + id;
             string work = Path.Combine(parent.FullName, "check " + id);
@@ -425,10 +410,9 @@ class SetupTests
                     {
                         Console.WriteLine("PASS  Original RequireClosed guard blocked setup because Word is running.");
                         Console.WriteLine("SKIP  Install/Remove, integrated rollback, settings and backup preservation require Word to exit.");
-                        CheckComponents(root, work, previous);
-                        if (target != previous) CheckComponents(root, work, target);
+                        CheckComponents(root, work, target);
                     }
-                    else Exercise(root, work, previous, target);
+                    else Exercise(root, work, target);
                 }
             }
             finally

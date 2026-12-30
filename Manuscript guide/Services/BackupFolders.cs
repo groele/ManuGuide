@@ -21,7 +21,6 @@ namespace Manuscript_guide.Services
         internal string Timed => Path.Combine(Home, "定时备份");
         internal string Manual => Path.Combine(Home, "手动备份");
         internal string Points => Path.Combine(Home, "操作恢复点");
-        internal string LegacyTimed => Path.Combine(Root, "Timed", key);
         private string Owner => Path.Combine(Home, ".mg-id");
 
         internal BackupFolders(string root, string path, string key, string label, string generation = null)

@@ -81,14 +81,9 @@ namespace Manuscript_guide.UI
         private static string DescribeRuntimeSource(string path)
         {
             if (string.IsNullOrEmpty(path)) return "来源未知";
-            foreach (var folder in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData })
-            {
-                string root = Environment.GetFolderPath(folder);
-                if (string.IsNullOrEmpty(root)) continue;
-                string directory = Path.Combine(root, "ManuscriptGuide") + Path.DirectorySeparatorChar;
-                if (path.StartsWith(directory, StringComparison.OrdinalIgnoreCase))
-                    return folder == Environment.SpecialFolder.LocalApplicationData ? "本机安装" : "旧版安装目录";
-            }
+            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(root) && path.StartsWith(Path.Combine(root, "ManuscriptGuide") +
+                Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return "本机安装";
             string normalized = path.Replace('\\', '/');
             if (normalized.IndexOf("/bin/Debug/", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 normalized.IndexOf("/bin/Release/", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -219,6 +214,8 @@ namespace Manuscript_guide.UI
             bool retire = Retired(currentResultDocumentIdentity) ||
                 (ActiveOperation?.Kind == OperationKind.Scan && Retired(ActiveOperation.DocumentId));
             operations.DocumentChanged(identity, closing);
+            if (Retired(statisticsDocument)) ClearInsights(false);
+            if (Retired(figuresDocument)) ClearInsights(true);
             if (Retired(submissionIdentity) || Retired(deferredDocument)) ClearSubmission("文档已切换或关闭，请重新核验。");
             InvalidateFormattingPreview();
             if (!retire || Dispatcher.HasShutdownStarted) return;
@@ -257,6 +254,12 @@ namespace Manuscript_guide.UI
             {
                 this.Visibility = Visibility.Visible;
                 if (!operations.CanStartScan || (moduleType == "keyword" && !IsIdle)) return;
+                if (ScienceRulesDisabled(moduleType))
+                {
+                    ShowPanel("science");
+                    ShowToast(DiagnosticModuleRegistry.GetDisplayName(moduleType) + "规则已关闭，请先在「管理规则」中启用。");
+                    return;
+                }
                 if (moduleType == "keyword")
                 {
                     ShowPanel("keyword");

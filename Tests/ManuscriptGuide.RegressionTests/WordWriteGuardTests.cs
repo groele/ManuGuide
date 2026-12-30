@@ -81,7 +81,7 @@ namespace ManuscriptGuide.RegressionTests
                 {
                     var journal = new JournalStandard { Name = "Structure" };
                     journal.Rules.Add(new JournalRule { Category = "Heading", Source = "List", Replacement = "erences", AllowFix = true });
-                    var settings = new PluginSettings { ActiveJournalId = journal.Id, AutoBackup = false };
+                    var settings = new PluginSettings { ActiveJournalId = journal.Id, EnabledRules = { ["global.auto_backup_before_bulk_fix"] = false } };
                     settings.JournalStandards.Add(journal);
                     settings.EnabledRules["global.auto_backup_before_bulk_fix"] = false;
                     using (SettingsManager.UseReadSnapshot(settings))

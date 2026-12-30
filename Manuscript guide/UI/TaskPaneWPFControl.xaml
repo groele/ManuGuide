@@ -286,17 +286,125 @@
                 </ScrollViewer>
             </Grid>
             <Grid x:Name="panelScience" AutomationProperties.Name="科学排版" Tag="science" Visibility="Collapsed">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
-                    <StackPanel>
-                        <TextBlock Text="逐项检查数值和字形，保留公式及受保护内容。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,0,0,12"/>
-                        <Separator Background="{DynamicResource PaneLine}" Margin="0,0,0,7"/>
+                <ScrollViewer Focusable="False" IsTabStop="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="16,15,16,16">
+                        <TextBlock Text="科学核对" FontSize="17" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="scienceSummary" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,5,0,12"/>
+                        <UniformGrid Columns="2" Margin="-4,0">
+                            <Button x:Name="btnScienceFull" Content="核对全文" Style="{StaticResource PrimaryButton}" Click="ScienceScan_Click"
+                                    ToolTip="一起检查数值与单位、上下标和变量斜体" Margin="4,0" MinHeight="34"/>
+                            <Button x:Name="btnScienceSelection" Content="核对选区" Click="ScienceScan_Click"
+                                    ToolTip="仅列出完全落在选中正文内的建议" Margin="4,0" MinHeight="34"/>
+                        </UniformGrid>
+                        <TextBlock Text="单项检查" FontSize="15" FontWeight="SemiBold" Margin="0,19,0,4"/>
                         <StackPanel x:Name="scienceList"/>
-                        <Separator Background="{DynamicResource PaneLine}" Margin="0,12,0,10"/>
-                        <Button Click="OpenJournal_Click" HorizontalContentAlignment="Left" Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}" Padding="6,8" Content="自定义期刊规范…"/>
-                        <Button Click="GotoSettings_Click" HorizontalContentAlignment="Left" Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}" Padding="6,8" Content="管理检测规则和排除词…"/>
+                        <Separator Background="{DynamicResource PaneLine}" Margin="0,9,0,9"/>
+                        <DockPanel>
+                            <Button x:Name="btnScienceRules" DockPanel.Dock="Right" Click="ScienceRules_Click" Style="{StaticResource GhostButton}"
+                                    Foreground="{DynamicResource PaneAccent}" Padding="5,5" Content="管理规则" AutomationProperties.Name="管理科学排版规则"/>
+                            <TextBlock Text="当前设置" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="scienceOptions" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="21" Margin="0,3,0,12"/>
+                        <Button Click="OpenJournal_Click" Style="{StaticResource SoftButton}" Content="自定义期刊规范…"/>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
+            <Grid x:Name="panelStatistics" AutomationProperties.Name="文档统计" Tag="statistics" Visibility="Collapsed">
+                <ScrollViewer x:Name="statisticsScroller" Focusable="False" IsTabStop="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="16,15,16,16">
+                        <TextBlock Text="篇幅概览" FontSize="17" FontWeight="SemiBold"/>
+                        <TextBlock Text="包含当前未保存的编辑。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,5,0,12"/>
+                        <UniformGrid Columns="2" Margin="-4,0">
+                            <Button Content="统计全文" Tag="full" Style="{StaticResource PrimaryButton}" Click="Insights_Click" Margin="4,0" MinHeight="34"/>
+                            <Button Content="统计选区" Tag="selection" Click="Insights_Click" Margin="4,0" MinHeight="34"/>
+                        </UniformGrid>
+                        <Expander x:Name="lengthOptions" Foreground="{DynamicResource PaneText}" Header="篇幅目标" Margin="0,12,0,0">
+                            <StackPanel Margin="0,7,0,0">
+                                <TextBlock Text="目标上限（本窗口）" Foreground="{DynamicResource PaneSecondary}" Margin="0,0,0,4"/>
+                                <DockPanel>
+                                    <ComboBox x:Name="lengthUnit" DockPanel.Dock="Right" SelectedIndex="0" Width="98" Margin="6,0,0,0"
+                                              AutomationProperties.Name="篇幅上限单位" SelectionChanged="LengthUnit_Changed">
+                                        <ComboBoxItem Content="英文词"/>
+                                        <ComboBoxItem Content="汉字"/>
+                                    </ComboBox>
+                                    <TextBox x:Name="lengthLimit" AutomationProperties.Name="目标上限" MaxLength="8" MinHeight="30"
+                                             VerticalContentAlignment="Center" TextChanged="LengthLimit_Changed"/>
+                                </DockPanel>
+                                <TextBlock x:Name="lengthStatus" TextWrapping="Wrap" Margin="0,6,0,4" AutomationProperties.LiveSetting="Polite"/>
+                                <ProgressBar x:Name="lengthProgress" Height="5" Maximum="100" Visibility="Collapsed"
+                                             Foreground="{DynamicResource PanePrimary}" Background="{DynamicResource PaneHover}"
+                                             AutomationProperties.Name="篇幅目标完成比例"/>
+                            </StackPanel>
+                        </Expander>
+                        <TextBlock x:Name="statisticsStatus" TextWrapping="Wrap" LineHeight="19" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneSecondary}" Margin="0,12,0,8"/>
+                        <StackPanel x:Name="statisticsResult" Visibility="Collapsed">
+                            <Border Background="{DynamicResource PaneHover}" CornerRadius="5" Padding="12,10" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock x:Name="statisticsTotal" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PaneAccent}"/>
+                                    <TextBlock x:Name="statisticsDetail" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="21"/>
+                                </StackPanel>
+                            </Border>
+                            <DockPanel x:Name="chapterHeader" Margin="0,0,0,5">
+                                <ComboBox x:Name="chapterUnit" DockPanel.Dock="Right" SelectedIndex="0" MinHeight="30" Width="101"
+                                          AutomationProperties.Name="章节占比单位" SelectionChanged="ChapterUnit_Changed">
+                                    <ComboBoxItem Content="英文词"/>
+                                    <ComboBoxItem Content="汉字"/>
+                                </ComboBox>
+                                <TextBlock Text="章节分布" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <StackPanel x:Name="statisticsRows"/>
+                            <DockPanel x:Name="statisticsPages" Margin="0,8,0,4">
+                                <Button Content="上一页" x:Name="statisticsPrev" Padding="7,4" Tag="statistics" Click="InsightsPage_Click"/>
+                                <Button Content="下一页" x:Name="statisticsNext" Padding="7,4" Tag="statistics" Click="InsightsPage_Click" DockPanel.Dock="Right"/>
+                                <TextBlock x:Name="statisticsPage" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Button Content="复制摘要" Click="InsightsCopy_Click" Tag="statistics" Style="{StaticResource SoftButton}" Margin="0,12,0,5"/>
+                        </StackPanel>
+                        <Separator Margin="0,9,0,10" Background="{DynamicResource PaneLine}"/>
+                        <TextBlock Text="章节按常见中英文独立标题划分，不含标题本身。总量包含标题。纯数字不计入英文词。" FontSize="12" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource PaneSecondary}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <Grid x:Name="panelFigures" AutomationProperties.Name="图表与引用" Tag="figures" Visibility="Collapsed">
+                <ScrollViewer x:Name="figuresScroller" Focusable="False" IsTabStop="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="16,15,16,16">
+                        <TextBlock Text="题注与引用核对" FontSize="17" FontWeight="SemiBold"/>
+                        <TextBlock Text="检查题注编号、交叉引用和参考文献。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,5,0,12"/>
+                        <TextBlock x:Name="citationFormatLabel" Text="文献引文格式" Margin="0,0,0,5"/>
+                        <ComboBox x:Name="citationFormat" SelectedIndex="0" MinHeight="32" AutomationProperties.LabeledBy="{Binding ElementName=citationFormatLabel}" SelectionChanged="CitationFormat_Changed">
+                            <ComboBoxItem Content="编号制 · [1]"/>
+                            <ComboBoxItem Content="作者年份制 · (Smith, 2025)"/>
+                        </ComboBox>
+                        <Button Content="核对全文" Tag="figures" Style="{StaticResource PrimaryButton}" Click="Insights_Click" Margin="0,10,0,0" MinHeight="34"/>
+                        <TextBlock x:Name="figuresStatus" TextWrapping="Wrap" LineHeight="19" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneSecondary}" Margin="0,12,0,8"/>
+                        <StackPanel x:Name="figuresResult" Visibility="Collapsed">
+                            <Border Background="{DynamicResource PaneHover}" CornerRadius="5" Padding="12,10" Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock x:Name="figuresTotal" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PaneAccent}"/>
+                                    <TextBlock x:Name="figuresDetail" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="21"/>
+                                </StackPanel>
+                            </Border>
+                            <ComboBox x:Name="figureFilter" AutomationProperties.Name="筛选核对结果" MinHeight="32" SelectedIndex="0" SelectionChanged="FigureFilter_Changed">
+                                <ComboBoxItem Content="待核对"/>
+                                <ComboBoxItem Content="题注目录"/>
+                                <ComboBoxItem Content="文献引用"/>
+                                <ComboBoxItem Content="交叉引用"/>
+                            </ComboBox>
+                            <StackPanel x:Name="figuresRows"/>
+                            <DockPanel x:Name="figuresPages" Margin="0,8,0,4">
+                                <Button Content="上一页" x:Name="figuresPrev" Padding="7,4" Tag="figures" Click="InsightsPage_Click"/>
+                                <Button Content="下一页" x:Name="figuresNext" Padding="7,4" Tag="figures" Click="InsightsPage_Click" DockPanel.Dock="Right"/>
+                                <TextBlock x:Name="figuresPage" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Button Content="复制摘要" Click="InsightsCopy_Click" Tag="figures" Style="{StaticResource SoftButton}" Margin="0,12,0,5"/>
+                        </StackPanel>
+                        <Separator Margin="0,9,0,10" Background="{DynamicResource PaneLine}"/>
+                        <TextBlock Text="主稿与补充图表分别编号。只核对可见文字，不更新域。另附图表及非标准编号请人工复核。" FontSize="12" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource PaneSecondary}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
             <Grid x:Name="panelRepairs" AutomationProperties.Name="修复与清理" Tag="repairs" Visibility="Collapsed">
                 <ScrollViewer x:Name="repairScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
                     <StackPanel>

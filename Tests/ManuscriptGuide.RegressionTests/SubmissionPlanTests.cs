@@ -69,11 +69,11 @@ namespace ManuscriptGuide.RegressionTests
                 {
                     var journal = new JournalStandard { Name = "PRIVATE", RuleScript = source, ScriptEnabled = true };
                     var info = JournalPreflight.Inspect(journal);
-                    AssertTrue(info.Compatibility == "3.7+" && info.ActiveRules == 0 && info.Requirements > 0 &&
+                    AssertTrue(info.ActiveRules == 0 && info.Requirements > 0 &&
                         !info.Details.Contains("SECRET"), "wrong compatibility");
                     journal.ScriptEnabled = false;
                     info = JournalPreflight.Inspect(journal);
-                    AssertTrue(info.Compatibility == "3.7+" && info.Requirements == 0 &&
+                    AssertTrue(info.Requirements == 0 &&
                         !journal.PolicyForSubmission().NeedsSubmission37, "disabled plan was applied");
                 }
             });

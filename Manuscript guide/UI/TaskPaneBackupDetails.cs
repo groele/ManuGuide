@@ -150,7 +150,7 @@ namespace Manuscript_guide.UI
             if (space == null) return;
             var items = space.Items.Where(i => i.CanRemove && i.Selected).ToArray();
             applyManagement.IsEnabled = items.Length != 0;
-            historyStatus.Text = items.Length == 0 ? "已固定、最新和旧版副本不参与清理。" :
+            historyStatus.Text = items.Length == 0 ? "已固定和最新的副本不参与清理。" :
                 $"已选 {items.Length} 份 · 可清理 {BackupEntry.FormatSize(items.Sum(i => i.Entry.Length))}。清理后无法撤销。";
         }
 

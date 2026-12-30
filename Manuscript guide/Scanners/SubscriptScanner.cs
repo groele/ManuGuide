@@ -148,12 +148,10 @@ namespace Manuscript_guide.Scanners
         public List<IssueItem> Scan(Document doc)
         {
             List<IssueItem> issues = new List<IssueItem>();
-            string text = DocumentScanContext.GetText(doc);
+            var snapshot = DocumentScanContext.RequireSnapshot();
+            string text = snapshot.FullText;
             if (string.IsNullOrEmpty(text)) return issues;
             PluginSettings settings = SettingsManager.Current;
-
-            var context = DocumentScanContext.Current;
-            var snapshot = context?.Snapshot;
 
             // --- 1. Unicode Subscript/Superscript Detection ---
             if (settings.UseNativeSubscript && SettingsManager.IsRuleEnabled(ModuleType, "unicode_subsup_to_native"))
@@ -181,28 +179,8 @@ namespace Manuscript_guide.Scanners
                         continue;
                     }
 
-                    bool hasUnformattedDigit = false;
-                    if (!settings.UseNativeSubscript)
-                    {
-                        // In Unicode subscript mode, any ASCII digits in the formula are considered incorrect and need conversion
-                        hasUnformattedDigit = true;
-                    }
-                    else if (snapshot != null)
-                    {
-                        hasUnformattedDigit = HasUnformattedFormulaDigit(snapshot, match.Index, match.Length);
-                    }
-                    else
-                    {
-                        Range r = DocumentScanContext.CreateRangeFromTextSpan(doc, match.Index, match.Length, formula);
-                        if (r == null)
-                        {
-                            DocumentScanContext.RecordCandidate(ModuleType, "ChemicalSubscriptMissing");
-                            DocumentScanContext.RecordSkip(ModuleType, "ChemicalSubscriptMissing", ScannerSkipReason.RangeMismatch);
-                            continue;
-                        }
-                        hasUnformattedDigit = HasUnformattedFormulaDigitFallback(r);
-                    }
-
+                    bool hasUnformattedDigit = !settings.UseNativeSubscript ||
+                        HasUnformattedFormulaDigit(snapshot, match.Index, match.Length);
                     if (hasUnformattedDigit)
                     {
                         string recommendation = settings.UseNativeSubscript ? formula : SubscriptFormatter.ConvertToUnicodeSubSup(formula, "chemical");
@@ -232,41 +210,9 @@ namespace Manuscript_guide.Scanners
                         continue;
                     }
 
-                    bool needFormatting = true;
-                    if (snapshot != null)
-                    {
-                        int start = match.Index;
-                        int length = match.Length;
-                        if (length > 1)
-                        {
-                            bool isSubscript = snapshot.Subscripts.IsSpanFullyCovered(start + 1, start + length);
-                            bool isItalic = snapshot.Italics.HasAnyFormatting(start + 1, start + length);
-                            if (isSubscript && !isItalic)
-                            {
-                                needFormatting = false;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        Range r = DocumentScanContext.CreateRangeFromTextSpan(doc, match.Index, match.Length, word);
-                        if (r == null)
-                        {
-                            DocumentScanContext.RecordCandidate(ModuleType, "DescriptiveSubscript");
-                            DocumentScanContext.RecordSkip(ModuleType, "DescriptiveSubscript", ScannerSkipReason.RangeMismatch);
-                            continue;
-                        }
-
-                        if (word.Length > 1)
-                        {
-                            Range subPart = doc.Range(r.Start + 1, r.End);
-                            if (subPart.Font.Subscript == 1 && subPart.Font.Italic == 0)
-                            {
-                                needFormatting = false;
-                            }
-                        }
-                    }
-
+                    int start = match.Index + 1, end = match.Index + match.Length;
+                    bool needFormatting = end <= start || !snapshot.Subscripts.IsSpanFullyCovered(start, end) ||
+                        snapshot.Italics.HasAnyFormatting(start, end);
                     if (needFormatting)
                     {
                         AddIssue(doc, text, "DescriptiveSubscript", match.Index, match.Length, word, word,
@@ -393,34 +339,6 @@ namespace Manuscript_guide.Scanners
                         return true;
                     }
                 }
-            }
-            return false;
-        }
-
-        private static bool HasUnformattedFormulaDigitFallback(Range range)
-        {
-            try
-            {
-                Range findRange = range.Duplicate;
-                Find find = findRange.Find;
-                find.ClearFormatting();
-                find.Text = "^#"; // Any digit
-                find.Forward = true;
-                find.Wrap = WdFindWrap.wdFindStop;
-
-                while (find.Execute())
-                {
-                    if (findRange.Start >= range.End) break;
-                    if (findRange.Font.Subscript != 1)
-                    {
-                        return true;
-                    }
-                    findRange.Collapse(WdCollapseDirection.wdCollapseEnd);
-                    findRange.End = range.End;
-                }
-            }
-            catch
-            {
             }
             return false;
         }

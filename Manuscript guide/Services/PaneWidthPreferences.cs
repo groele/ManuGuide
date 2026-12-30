@@ -14,7 +14,7 @@ namespace Manuscript_guide.Services
         internal const int Default = 376;
         private const int Minimum = 260, Maximum = 640;
         private static readonly string[] Modules =
-            { "overview", "format", "language", "science", "keyword", "repairs", "rules" };
+            { "overview", "format", "language", "science", "statistics", "figures", "keyword", "repairs", "rules" };
         private readonly string file;
         private int lastFrame, lastWidth, lastDpi;
         private string lastDisplay;

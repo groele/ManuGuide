@@ -19,14 +19,136 @@ namespace ManuscriptGuide.RegressionTests
 {
     internal static partial class Program
     {
+        private sealed class TestWindowPane : IWindowPane
+        {
+            private bool visible;
+            internal Action<TestWindowPane> Changed;
+            public bool Visible
+            {
+                get => visible;
+                set
+                {
+                    if (visible == value) throw new Exception("redundant native visibility write");
+                    visible = value;
+                    Changed?.Invoke(this);
+                }
+            }
+        }
+
         private static void RunManuscriptPaneTests()
         {
-            RunBackupTest("3.10 settings keep existing switches and default only the new recovery points", root =>
+            Run("Science uses exactly three scanners, honours settings and opens only its own rules", () =>
+            {
+                var settings = new PluginSettings();
+                using (SettingsManager.UseReadSnapshot(settings))
+                {
+                    const string scope = DiagnosticModuleRegistry.Science;
+                    var modules = DiagnosticModuleRegistry.FullScanModules.Where(m =>
+                        DiagnosticModuleRegistry.Includes(scope, m.ModuleType)).Select(m => m.ModuleType).ToArray();
+                    CheckBackup(modules.OrderBy(x => x).SequenceEqual(new[] { "data", "ital", "sub" }) &&
+                        DiagnosticModuleRegistry.Find(scope) == null, "duplicate scanner or wrong scope");
+                    var features = DiagnosticModuleRegistry.GetRequiredSnapshotFeatures(scope);
+                    CheckBackup(features.HasFlag(SnapshotFeatures.Subscripts) && features.HasFlag(SnapshotFeatures.Italics),
+                        "science missing font queries");
+                    var pane = new TaskPaneWPFControl(null, _ => { });
+                    try
+                    {
+                        T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
+                        pane.OnReviewRequested(ReviewCommand.OpenScience);
+                        CheckBackup(Find<Button>("btnScienceFull").IsEnabled && Find<Button>("btnScienceSelection").IsEnabled &&
+                            Find<TextBlock>("scienceSummary").Text.Contains("13 / 14"), "rule count");
+                        Find<Button>("btnScienceRules").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        var groups = Find<StackPanel>("panelRuleToggles").Children.OfType<Expander>()
+                            .Where(g => g.Visibility == Visibility.Visible && g.IsExpanded).Select(g => (string)g.Tag);
+                        CheckBackup(Find<Grid>("panelRules").Visibility == Visibility.Visible &&
+                            groups.OrderBy(x => x).SequenceEqual(modules.OrderBy(x => x)), "incorrect science filter");
+                        foreach (string module in modules)
+                            foreach (var rule in DiagnosticRuleRegistry.GetRulesForModule(module))
+                                settings.EnabledRules[rule.Key] = false;
+                        pane.OnScanTriggered(scope);
+                        CheckBackup(Find<Grid>("panelScience").Visibility == Visibility.Visible &&
+                            !Find<Button>("btnScienceFull").IsEnabled && !Find<Button>("btnScienceSelection").IsEnabled &&
+                            DiagnosticModuleRegistry.GetRequiredSnapshotFeatures(scope) == SnapshotFeatures.StandardText,
+                            "empty science rules should lead to settings");
+                    }
+                    finally { pane.Shutdown(); }
+                }
+            });
+            Run("Document statistics share word rules and recognise sections without counting headings twice", () =>
+            {
+                var token = System.Threading.CancellationToken.None;
+                var data = ManuscriptInsights.Read("1. Introduction\rHigh-quality samples 123.\r方法\r测试样品\rReferences\r[1] Smith.\r", false, false, token);
+                AssertTrue(data.Sections.Count == 3 && data.Words == 5 && data.Han == 6 &&
+                    data.Sections[0].Detail.Contains("英文词 2") && data.Sections[1].Detail.Contains("汉字 4"), "count or section scope");
+                data = ManuscriptInsights.Read("A B\t图\u3000😀\r", false, false, token);
+                AssertTrue(data.Characters == 4 && data.Words == 2 && data.Han == 1, "spaces or surrogate pairs");
+                using (var stop = new System.Threading.CancellationTokenSource())
+                {
+                    stop.Cancel();
+                    try { ManuscriptInsights.Read("Body", false, false, stop.Token); throw new Exception("ignored cancellation"); }
+                    catch (OperationCanceledException) { }
+                }
+            });
+            Run("Figure inventory separates supplementary series, pairs bilingual captions and flags missing references", () =>
+            {
+                const string text = "See Figs. 1–3 and Table S1. See also [1].\rFigure 1. Data\r图 1. 数据\rFigure 3. More\r" +
+                    "Figure 3. Duplicate\rTable S1. Supplement\rTable 1. No callout\rError! Reference source not found.\r" +
+                    "References\r[1] Smith A. 2020. Title. Journal.\r[2] Other A. 2010. Study. Journal.\r";
+                var data = ManuscriptInsights.Read(text, true, false, System.Threading.CancellationToken.None);
+                AssertTrue(data.Figures == 2 && data.Tables == 2 && data.CitedFigures == 3 && data.CitedTables == 1 &&
+                    data.Inventory.Count == 4, "wrong series totals or bilingual duplication");
+                foreach (string term in new[] { "编号重复", "编号跳跃", "图 2 · 未找到对应题注", "表 1 · 未识别到正文引用", "交叉引用报错" })
+                    AssertTrue(data.Problems.Any(row => row.Title.Contains(term)), "missing " + term);
+                AssertTrue(!data.Problems.Any(row => row.Title.Contains("表 S1")) &&
+                    data.Citations.Any(row => row.RuleId.StartsWith("numbered.")), "lost unambiguous reference");
+                var legends = ManuscriptInsights.Read("See Fig. 1.\rReferences\r[1] The role of Figure 99.\rFigure Legends\rFigure 1. Summary.\r",
+                    true, false, System.Threading.CancellationToken.None);
+                AssertTrue(legends.Figures == 1 && legends.CitedFigures == 1 && legends.Problems.Count == 0,
+                    "reference title leaked or trailing caption section omitted");
+                var alternate = ManuscriptInsights.Read(text, true, true, System.Threading.CancellationToken.None);
+                AssertTrue(alternate.Citations.Count > 0 && alternate.Citations.All(c => !c.RuleId.StartsWith("numbered.")), "wrong citation format");
+            });
+            Run("Switching modules hides every previous pane only in the requested Word window", () =>
+            {
+                var panes = new List<TestWindowPane>();
+                var selection = new WindowPaneSelection(panes);
+                var other = new TestWindowPane();
+                new WindowPaneSelection(new[] { other }).Show(other);
+                var format = new TestWindowPane();
+                var repairs = new TestWindowPane();
+                panes.AddRange(new[] { format, repairs });
+                foreach (var pane in panes)
+                    pane.Changed = changed =>
+                    {
+                        AssertTrue(panes.Count(p => p.Visible) <= 1, "old and new pane shown together");
+                        selection.VisibilityChanged(changed);
+                    };
+                selection.Show(format);
+                selection.Show(repairs);
+                selection.Show(repairs);
+                AssertTrue(!format.Visible && repairs.Visible && other.Visible, "wrong pane after repeated request");
+                repairs.Visible = false;
+                AssertTrue(!panes.Any(p => p.Visible), "close reopened a pane");
+                selection.Show(format);
+                repairs.Changed = selection.VisibilityChanged;
+                repairs.Visible = true;
+                AssertTrue(repairs.Visible && !format.Visible && other.Visible, "native reveal bypassed selection");
+                var tools = new TestWindowPane();
+                panes.Add(tools);
+                repairs.Changed = changed =>
+                {
+                    selection.VisibilityChanged(changed);
+                    if (!changed.Visible) selection.Show(tools);
+                };
+                selection.Show(format);
+                AssertTrue(tools.Visible && !repairs.Visible && !format.Visible, "newest nested command lost");
+            });
+            RunBackupTest("Explicit rule settings keep existing switches and default only the new recovery points", root =>
             {
                 string path = Path.Combine(root, "settings.json");
                 using (SettingsManager.UseIsolatedFile(path))
                 {
-                    const string legacy = "{\"OpenPaneOnStartup\":false,\"CompactReview\":true,\"AutoBackup\":false," +
+                    const string legacy = "{\"OpenPaneOnStartup\":false,\"CompactReview\":true," +
                         "\"WhitelistCasing\":\"MoS₂, 稿件\",\"Colors\":{\"cap\":\"#315AB3\"}," +
                         "\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false," +
                         "\"punc.fullwidth_punctuation\":false,\"cleanup.unit_nbsp\":true}}";
@@ -37,7 +159,7 @@ namespace ManuscriptGuide.RegressionTests
                         var value = SettingsManager.Current;
                         var rules = value.EnabledRules;
                         CheckBackup(string.IsNullOrEmpty(SettingsManager.LoadWarning) && !value.OpenPaneOnStartup &&
-                            value.CompactReview && !value.AutoBackup && !rules["global.auto_backup_before_bulk_fix"] &&
+                            value.CompactReview && !rules["global.auto_backup_before_bulk_fix"] &&
                             !rules["punc.fullwidth_punctuation"] && rules["cleanup.unit_nbsp"] &&
                             value.WhitelistCasing == "MoS₂, 稿件" && value.Colors["cap"] == "#315AB3",
                             "upgrade changed the stored review, backup or rule preferences");
@@ -85,7 +207,7 @@ namespace ManuscriptGuide.RegressionTests
                 older.Observe(1400, 420, 144, "B");
                 CheckBackup(Open("rules").InitialWidth(1400) == 420, "failed to resume tracking after redock");
                 older.Observe(1400, 460, 144, "B");
-                foreach (var module in new[] { "overview", "keyword", "format", "language", "science", "repairs" })
+                foreach (var module in new[] { "overview", "keyword", "format", "language", "science", "repairs", "statistics", "figures" })
                 {
                     var view = Open(module);
                     CheckBackup(view.InitialWidth(1400) == 376, "leaked another module's width");
@@ -102,7 +224,7 @@ namespace ManuscriptGuide.RegressionTests
                 newer.Observe(1400, 398);
                 newer.Observe(820, 420);
                 newer.Observe(820, 360);
-                CheckBackup(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 7 &&
+                CheckBackup(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 9 &&
                     Open("rules").InitialWidth(1400) == 460, "unexpected layout files or unsafe width");
                 string file = Path.Combine(folder, "rules.width");
                 newer.Observe(1400, 460);
@@ -127,11 +249,13 @@ namespace ManuscriptGuide.RegressionTests
             });
             Run("Floating pane passes wheel input at form edges and reveals keyboard targets", TestFloatingPaneInput);
             Run("Manuscript page render fixtures", RenderManuscriptPages);
-            Run("Native module roots coexist, retain drafts and share only their window's commands", () =>
+            Run("Nine independent module roots switch one at a time and retain drafts", () =>
             {
                 using (SettingsManager.UseReadSnapshot(new PluginSettings()))
                 {
                     var views = new Dictionary<string, FrameworkElement>();
+                    var hosts = new Dictionary<string, TestWindowPane>();
+                    var selection = new WindowPaneSelection(hosts.Values);
                     var titles = new HashSet<string>();
                     bool active = true;
                     int opens = 0;
@@ -140,6 +264,9 @@ namespace ManuscriptGuide.RegressionTests
                         if (views.TryGetValue(key, out var old))
                             AssertTrue(ReferenceEquals(old, root), "replaced host " + key);
                         views[key] = root;
+                        if (!hosts.TryGetValue(key, out var host)) hosts[key] = host = new TestWindowPane();
+                        selection.Show(host);
+                        AssertTrue(host.Visible && hosts.Values.Count(p => p.Visible) == 1, "multiple visible panes at " + key);
                         titles.Add(title);
                         opens++;
                     }, () => active);
@@ -148,13 +275,13 @@ namespace ManuscriptGuide.RegressionTests
                     {
                         AssertTrue(views.Count == 0, "created hidden hosts eagerly");
                         foreach (var command in new[] { ReviewCommand.OpenSearch, ReviewCommand.OpenLanguage,
-                            ReviewCommand.OpenManuscript, ReviewCommand.OpenScience, ReviewCommand.OpenTools,
+                            ReviewCommand.OpenManuscript, ReviewCommand.OpenScience, ReviewCommand.OpenStatistics, ReviewCommand.OpenFigures, ReviewCommand.OpenTools,
                             ReviewCommand.OpenRepairs, ReviewCommand.OpenReview })
                             pane.RunReviewCommandAsync(command).GetAwaiter().GetResult();
-                        AssertTrue(views.Count == 7 && titles.Count == 7 && views.Values.Distinct().Count() == 7 &&
-                            views["overview"] == pane && views.Values.OfType<ModulePane>().Count() == 6,
+                        AssertTrue(views.Count == 9 && titles.Count == 9 && views.Values.Distinct().Count() == 9 &&
+                            views["overview"] == pane && views.Values.OfType<ModulePane>().Count() == 8,
                             "module host collision");
-                        var panels = new[] { "Overview", "Format", "Language", "Science", "Keyword", "Repairs", "Rules" };
+                        var panels = new[] { "Overview", "Format", "Language", "Science", "Keyword", "Repairs", "Rules", "Statistics", "Figures" };
                         foreach (var name in panels)
                         {
                             var page = (Grid)pane.FindName("panel" + name);
@@ -196,7 +323,7 @@ namespace ManuscriptGuide.RegressionTests
                         draft.Text = "draft";
                         pane.RunReviewCommandAsync(ReviewCommand.OpenSearch).GetAwaiter().GetResult();
                         pane.RunReviewCommandAsync(ReviewCommand.OpenTools).GetAwaiter().GetResult();
-                        AssertTrue(opens == 9 && input.Text == "MoS2" && draft.Text == "draft" &&
+                        AssertTrue(opens == 11 && input.Text == "MoS2" && draft.Text == "draft" &&
                             ((TextBox)other.FindName("txtKeywordInput")).Text != input.Text, "lost or leaked draft");
                         var status = (TextBlock)pane.FindName("txtFooterStatus");
                         status.Text = "working";
@@ -207,13 +334,13 @@ namespace ManuscriptGuide.RegressionTests
                         pane.RunReviewCommandAsync(ReviewCommand.OpenSearch).GetAwaiter().GetResult();
                         EventBus.TriggerReview(ReviewCommand.OpenSearch);
                         pane.Shutdown();
-                        AssertTrue(opens == 9 && ReferenceEquals(EventBus.CurrentReviewState, state),
+                        AssertTrue(opens == 11 && ReferenceEquals(EventBus.CurrentReviewState, state),
                             "inactive window handled a command or reset the ribbon");
                     }
                     finally { pane.Shutdown(); other.Shutdown(); }
                 }
             });
-            RunBackupTest("Ribbon opens seven pages directly, preserves drafts and respects busy state", async root =>
+            RunBackupTest("Ribbon opens nine pages directly, preserves drafts and respects busy state", async root =>
             {
                 using (SettingsManager.UseReadSnapshot(new PluginSettings()))
                 {
@@ -221,11 +348,11 @@ namespace ManuscriptGuide.RegressionTests
                     try
                     {
                         T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
-                        string[] names = { "Overview", "Format", "Language", "Science", "Keyword", "Repairs", "Rules" };
+                        string[] names = { "Overview", "Format", "Language", "Science", "Keyword", "Repairs", "Rules", "Statistics", "Figures" };
                         ReviewCommand[] commands = { ReviewCommand.OpenReview, ReviewCommand.OpenManuscript,
                             ReviewCommand.OpenLanguage, ReviewCommand.OpenScience, ReviewCommand.OpenSearch,
-                            ReviewCommand.OpenRepairs, ReviewCommand.OpenTools };
-                        string[] titles = { "全文校对", "稿件调整", "文字规范", "科学排版", "检索与定位", "修复与清理", "备份与设置" };
+                            ReviewCommand.OpenRepairs, ReviewCommand.OpenTools, ReviewCommand.OpenStatistics, ReviewCommand.OpenFigures };
+                        string[] titles = { "全文校对", "稿件调整", "文字规范", "科学排版", "检索与定位", "修复与清理", "备份与设置", "文档统计", "图表与引用" };
                         CheckBackup(pane.FindName("functionMenu") == null && pane.FindName("paneNavigation") == null,
                             "duplicate sidebar menu");
                         var gate = (OperationCoordinator)pane.GetType().GetField("operations", BindingFlags.Instance |
@@ -499,7 +626,7 @@ namespace ManuscriptGuide.RegressionTests
                 var modules = new Dictionary<string, FrameworkElement>();
                 var commands = new[] { ReviewCommand.OpenReview, ReviewCommand.OpenManuscript,
                     ReviewCommand.OpenLanguage, ReviewCommand.OpenScience, ReviewCommand.OpenSearch,
-                    ReviewCommand.OpenRepairs, ReviewCommand.OpenTools };
+                    ReviewCommand.OpenRepairs, ReviewCommand.OpenTools, ReviewCommand.OpenStatistics, ReviewCommand.OpenFigures };
                 int theme = FluentPalette.Mode;
                 bool high = FluentPalette.HighContrast;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -546,9 +673,9 @@ namespace ManuscriptGuide.RegressionTests
                     warm.Sort();
                     AssertTrue(ReferenceEquals(installed, latin.ItemsSource), "rebuilt installed fonts on module switch");
                     Console.WriteLine($"WORKSPACE {(app == null ? "WPF" : "Word+WPF")} first={first:F1}ms " +
-                        $"all7={all:F1}ms switches={warm.Count} median={warm[warm.Count / 2]:F2}ms " +
+                        $"all9={all:F1}ms switches={warm.Count} median={warm[warm.Count / 2]:F2}ms " +
                         $"p95={warm[(int)Math.Ceiling(warm.Count * 0.95) - 1]:F2}ms hosts={views.Count}");
-                    AssertTrue(views.Count == 7 && views.Values.Distinct().Count() == 7, "host churn during switches");
+                    AssertTrue(views.Count == 9 && views.Values.Distinct().Count() == 9, "host churn during switches");
                     if (app != null) return;
 
                     foreach (var field in new[] { input, (TextBox)pane.FindName("ruleSearch") })
@@ -621,8 +748,129 @@ namespace ManuscriptGuide.RegressionTests
             }
         }
 
+        private static void RunWordInsightsTests()
+        {
+            RunBackupTest("Word statistics, figure navigation and science checks preserve edits and isolate the selection", async root =>
+            {
+                // Word may reject the first automation call while opening a blank
+                // document. Only retry rejected fixture operations, never assertions.
+                void WordFixture(Action action)
+                {
+                    for (int attempt = 0; ; attempt++)
+                    {
+                        try { action(); return; }
+                        catch (System.Runtime.InteropServices.COMException ex) when (attempt < 15 &&
+                            (ex.ErrorCode == unchecked((int)0x80010001) || ex.ErrorCode == unchecked((int)0x8001010A)))
+                        { System.Threading.Thread.Sleep(200); }
+                    }
+                }
+                var app = new Word.Application();
+                Word.Document doc = null;
+                TaskPaneWPFControl pane = null;
+                try
+                {
+                    using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                    {
+                        WordFixture(() => app.Visible = false);
+                        WordFixture(() => app.DisplayAlerts = Word.WdAlertLevel.wdAlertsNone);
+                        WordFixture(() => app.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable);
+                        WordFixture(() => doc = app.Documents.Add());
+                        WordFixture(() => doc.Content.Text = "Introduction\rAlpha beta. See Fig. 1 and Fig. 2 [1].\rMethods\rMethods text.\rFigure 1. Sample\rReferences\r[1] Smith. Example.\r");
+                        string original = null;
+                        WordFixture(() => original = doc.Content.Text);
+                        int at = original.IndexOf("Alpha beta", StringComparison.Ordinal);
+                        WordFixture(() => doc.Range(at, at + 10).Select());
+                        pane = new TaskPaneWPFControl(app, _ => { });
+                        T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
+                        await pane.RunReviewCommandAsync(ReviewCommand.SelectionStats);
+                        RenderProfilePage(pane, "stats-selection", "statisticsTotal");
+                        CheckBackup(Find<TextBlock>("statisticsTotal").Text.Contains("英文词 2") && app.Selection.Start == at &&
+                            app.Selection.End == at + 10, "selection changed or wrong scope " + Find<TextBlock>("statisticsStatus").Text);
+                        await pane.RunReviewCommandAsync(ReviewCommand.LengthGoal);
+                        var limit = Find<TextBox>("lengthLimit");
+                        limit.Text = "20";
+                        CheckBackup(Find<TextBlock>("lengthStatus").Text.Contains("剩余 5"), "wrong goal");
+                        limit.Text = "10";
+                        CheckBackup(Find<TextBlock>("lengthStatus").Text.Contains("超出 5"), "expected over-limit hint");
+                        limit.Text = "0";
+                        CheckBackup(Find<ProgressBar>("lengthProgress").Visibility == Visibility.Collapsed, "invalid limit");
+                        limit.Text = "20";
+                        RenderProfilePage(pane, "stats-goal", "lengthLimit");
+                        await pane.RunReviewCommandAsync(ReviewCommand.ChapterStats);
+                        CheckBackup(Find<StackPanel>("statisticsRows").Children.OfType<ProgressBar>().Count() == 3,
+                            "missing chapter proportions");
+                        CheckBackup(Find<StackPanel>("statisticsRows").Children.Count >= 4, "no sections");
+                        RenderProfilePage(pane, "stats-live", "statisticsRows");
+                        await pane.RunReviewCommandAsync(ReviewCommand.RefreshFigures);
+                        CheckBackup(Find<TextBlock>("figuresTotal").Text.Contains("图题 1") &&
+                            Find<StackPanel>("figuresRows").Children.Count >= 2, "no figures " + Find<TextBlock>("figuresStatus").Text);
+                        RenderProfilePage(pane, "figures-live", "figuresRows");
+                        await pane.RunReviewCommandAsync(ReviewCommand.CaptionIndex);
+                        CheckBackup(Find<ComboBox>("figureFilter").SelectedIndex == 1, "directory route");
+                        RenderProfilePage(pane, "figures-index", "figureFilter");
+                        await pane.RunReviewCommandAsync(ReviewCommand.Literature);
+                        CheckBackup(Find<ComboBox>("figureFilter").SelectedIndex == 2, "literature route");
+                        RenderProfilePage(pane, "figures-citations", "figureFilter");
+                        await pane.RunReviewCommandAsync(ReviewCommand.CrossLinks);
+                        CheckBackup(Find<ComboBox>("figureFilter").SelectedIndex == 3, "cross-link route");
+                        RenderProfilePage(pane, "figures-links", "figureFilter");
+                        var links = Find<StackPanel>("figuresRows").Children.OfType<DockPanel>().First()
+                            .Children.OfType<Button>().ToList();
+                        links.Single(b => (string)b.Content == "原文").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        CheckBackup(app.Selection.Text.Contains("Fig. 1 and Fig. 2"), "wrong reference destination");
+                        links.Single(b => (string)b.Content == "题注").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        CheckBackup(app.Selection.Text == "Figure 1. Sample", "wrong caption destination");
+                        CheckBackup(pane.TryLocateInsight(true, "Figure 1. Sample") && app.Selection.Text == "Figure 1. Sample" &&
+                            doc.Content.Text == original && !doc.Saved, "failed to locate or changed live text");
+                        doc.Range(0, 1).Text = "X";
+                        CheckBackup(!pane.TryLocateInsight(true, "Figure 1. Sample"), "accepted stale coordinates");
+                        Find<ComboBox>("citationFormat").SelectedIndex = 1;
+                        CheckBackup(Find<StackPanel>("figuresResult").Visibility == Visibility.Collapsed, "outdated citation format");
+                        const string segment = "At 300K, x = 5 in MoS2.";
+                        const string body = segment + " Another 600K.  Extra space. $800K$\rReferences\r900K\r";
+                        doc.Content.Text = body;
+                        doc.Content.Font.Italic = 0;
+                        doc.Content.Font.Subscript = 0;
+                        // Word supplies its own terminal paragraph mark when assigning a story.
+                        string baseline = doc.Content.Text;
+                        CheckBackup(baseline.TrimEnd('\r') == body.TrimEnd('\r'), "science fixture mismatch");
+                        var results = Find<ListBox>("itemsIssueList");
+                        async System.Threading.Tasks.Task ClickAndWait(string name)
+                        {
+                            Find<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            for (int n = 0; pane.BusyForBackup && n < 500; n++)
+                                await System.Threading.Tasks.Task.Delay(20);
+                            CheckBackup(!pane.BusyForBackup, "science timed out " + name);
+                        }
+                        await pane.RunReviewCommandAsync(ReviewCommand.OpenScience);
+                        doc.Range(0, segment.Length).Select();
+                        await ClickAndWait("btnScienceSelection");
+                        var selected = results.Items.Cast<IssueItem>().ToArray();
+                        CheckBackup(selected.Select(i => i.Type).Distinct().OrderBy(x => x)
+                            .SequenceEqual(new[] { "data", "ital", "sub" }) &&
+                            selected.All(i => i.End <= segment.Length) && Find<TextBlock>("txtTitleText").Text.Contains("选区"),
+                            "science selection " + string.Join(",", selected.Select(i => i.Type)) + Find<TextBlock>("txtFooterStatus").Text);
+                        await pane.RunReviewCommandAsync(ReviewCommand.OpenScience);
+                        await ClickAndWait("btnScienceFull");
+                        var full = results.Items.Cast<IssueItem>().ToArray();
+                        CheckBackup(full.Length == selected.Length + 1 && full.Any(i => i.Start >= segment.Length) &&
+                            full.All(i => DiagnosticModuleRegistry.IsScienceModule(i.Type) && i.End < body.IndexOf('$')) &&
+                            doc.Content.Text == baseline, "full science leaked scopes or edited text " + string.Join(",", full.Select(i => i.Type + i.Start)));
+                        RenderProfilePage(pane, "science-full", "itemsIssueList");
+                    }
+                }
+                finally
+                {
+                    pane?.Shutdown();
+                    try { WordFixture(() => doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges)); }
+                    finally { WordFixture(() => app.Quit(Word.WdSaveOptions.wdDoNotSaveChanges)); }
+                }
+            });
+        }
+
         private static void RunWordPaneTests()
         {
+            RunWordInsightsTests();
             RunBackupTest("Word large manuscript workspace startup and warm module switches", root =>
             {
                 var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };

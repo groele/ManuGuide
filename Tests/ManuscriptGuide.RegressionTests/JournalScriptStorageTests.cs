@@ -62,7 +62,7 @@ namespace ManuscriptGuide.RegressionTests
 
                 JournalFile.Write(path, journal);
                 string json = File.ReadAllText(path, Encoding.UTF8);
-                CheckBackup(json.Contains("\"Version\":2") && !json.Contains("script:2:") &&
+                CheckBackup(json.Contains("\"Version\":4") && !json.Contains("script:2:") &&
                     !json.Contains("\"Generated\""), "generated rows leaked to portable file");
                 var imported = JournalFile.Read(path);
                 CheckBackup(imported.ScriptEnabled && !imported.ScriptAllowFix && imported.RuleScript == journal.RuleScript
@@ -76,7 +76,7 @@ namespace ManuscriptGuide.RegressionTests
                 journal.Rules[0] = manual;
                 CheckBackup(ReferenceEquals(JournalStandards.Effective(journal).Rules[0], manual), "stale manual rule");
                 foreach (var invalid in new[] {
-                    json.Replace("\"Version\":2", "\"Version\":1"),
+                    json.Replace("\"Version\":4", "\"Version\":1"),
                     json.Replace("\"ScriptEnabled\":true", "\"ScriptEnabled\":1"),
                     json.Replace("\"ScriptAllowFix\":true", "\"ScriptAllowFix\":null"),
                     json.Replace("\"RuleScript\":", "\"RuleScript\":\"\",\"RuleScript\":"),

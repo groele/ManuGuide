@@ -35,8 +35,8 @@ namespace ManuscriptGuide.RegressionTests
             RunBackupTest("Frequent rotation retains hourly and daily history for three days", TestRollingHistory);
             RunBackupTest("Local manuscript identity follows moves, isolates identical copies and reused paths", TestIdentity);
             RunBackupTest("An orphaned manuscript folder cannot be claimed through its file name", TestLostRegistration);
-            RunBackupTest("Pinned manual backups and legacy notes survive a whole-folder move", TestFolderMove);
-            RunBackupTest("Existing 3.10 schedules and time points remain readable without moving or deleting originals", TestLegacySchedule);
+            RunBackupTest("Folder moves keep current pins and notes without claiming same-name loose copies", TestFolderMove);
+            RunBackupTest("Unowned files and schedules remain untouched and excluded from the current timeline", TestUnownedSchedule);
             RunManuscriptFolderTests();
             RunBackupTransferTests();
             RunBackupTest("Operation points preserve pending changes without saving and separate all three operations", TestOperationPoints);
@@ -187,23 +187,25 @@ namespace ManuscriptGuide.RegressionTests
             var entry = BackupTimeline.List(source.FullName, recovery, token).Single();
             entry.Details.Save(entry, "送审", "第一版", true, token);
             string other = await DocumentBackupService.CreateAsync(source, recovery, token, true);
-            // Simulate v3.10 full-path metadata alongside a new stable record.
-            string oldLocation = Path.Combine(original, Path.GetFileName(other));
-            File.Move(other, oldLocation);
-            other = oldLocation;
-            var legacy = new BackupEntry(new FileInfo(other), DateTime.Now, "手动备份", null, entry.DetailsFolder);
-            legacy.Details.Save(legacy, "校对", "第二版", true, token);
+            var second = BackupTimeline.List(source.FullName, recovery, token).Single(item => item.FileName == other);
+            second.Details.Save(second, "校对", "第二版", true, token);
+            // An exact copy, even with a real key and digest, is not a registered backup outside the home.
+            string stray = Path.Combine(original, Path.GetFileName(other));
+            File.Copy(other, stray);
             await DocumentBackupService.CreateAsync(source, recovery, token, true);
             Directory.Move(original, moved);
             source.FullName = Path.Combine(moved, "sample.docx");
             var history = BackupTimeline.List(source.FullName, recovery, token);
             var pins = new BackupSpace(history).Items.Where(i => i.Entry.Pinned).ToArray();
+            string movedStray = Path.Combine(moved, Path.GetFileName(stray));
             CheckBackup(history.Count == 3 && pins.Length == 2 && pins.All(i => !i.CanRemove) &&
+                File.ReadAllBytes(movedStray).SequenceEqual(File.ReadAllBytes(other)) &&
+                history.All(item => item.FileName != movedStray) &&
                 pins.Any(i => i.Entry.Notes == "第一版" && Path.GetFileName(i.Entry.FileName) == Path.GetFileName(manual)) &&
                 pins.Any(i => i.Entry.Notes == "第二版"), "moving a folder lost pin or annotation");
         }
 
-        private static async Task TestLegacySchedule(string root)
+        private static async Task TestUnownedSchedule(string root)
         {
             var now = DateTime.UtcNow;
             var token = CancellationToken.None;
@@ -220,14 +222,12 @@ namespace ManuscriptGuide.RegressionTests
                 file = Path.Combine(old, "mg_20250101_012345_0000000_0123456789ABCDEF01234567_" + TimedBackupPlan.Digest(stream) + ".docx");
             File.WriteAllBytes(file, bytes);
             var plan = new TimedBackupPlan(source.FullName, oldRoot, now);
-            CheckBackup(plan.Minutes == 15 && !plan.Tiered && plan.Folder != old, "lost fixed interval");
-            var entry = BackupTimeline.List(source.FullName, recovery, token).Single();
-            entry.Details.Save(entry, "旧版", "", true, token);
+            CheckBackup(!plan.Enabled && plan.Folder != old &&
+                BackupTimeline.List(source.FullName, recovery, token).Count == 0, "unowned copies or interval imported");
             plan.Configure(TimedBackupPlan.Smart, now);
             CheckBackup(await plan.RunIfDueAsync(source, plan.DueUtc, token), "first new-format backup failed");
             var list = BackupTimeline.List(source.FullName, recovery, token);
-            CheckBackup(File.ReadAllText(pref) == "15" && File.Exists(file) && list.Count == 2 &&
-                list.Any(e => e.FileName == file && e.Pinned && e.Title == "旧版") &&
+            CheckBackup(File.ReadAllText(pref) == "15" && File.ReadAllBytes(file).SequenceEqual(bytes) && list.Count == 1 &&
                 list.Any(e => Path.GetDirectoryName(e.FileName) == plan.Folder) &&
                 new TimedBackupPlan(source.FullName, oldRoot, now).Adaptive, "legacy settings or copies changed");
         }
@@ -391,8 +391,8 @@ namespace ManuscriptGuide.RegressionTests
             File.Copy(batch, Path.Combine(recovery, "Manuscript_backup_20251119_184352_342_0123abcd.docx"));
             await DocumentBackupService.CreateAsync(new BackupSource(), recovery, token, true);
             var entries = BackupTimeline.List(source.FullName, recovery, token);
-            CheckBackup(entries.Count == 4 && entries.Select(e => e.Kind).Distinct().Count() == 4 &&
-                entries.First().Kind == "定时备份" && entries.Last().Kind == "旧版备份", "incorrect timeline order or scope");
+            CheckBackup(entries.Count == 3 && entries.Select(e => e.Kind).Distinct().Count() == 3 &&
+                entries.First().Kind == "定时备份" && entries.All(e => e.HasDigest), "incorrect timeline order or scope");
             CheckBackup(BackupTimeline.List(OneDrivePath, recovery, token).Count == 1, "cloud history mixed with local");
             var first = entries.Single(x => x.FileName == batch);
             var second = entries.Single(x => x.FileName == manual);
@@ -431,7 +431,7 @@ namespace ManuscriptGuide.RegressionTests
                     }
                     Render("timeline");
                     CheckBackup(((ListBox)pane.FindName("historyList")).ActualHeight > 180 &&
-                        ((ComboBox)pane.FindName("compareTarget")).Items.Count == 4, "timeline did not fit");
+                        ((ComboBox)pane.FindName("compareTarget")).Items.Count == entries.Count, "timeline did not fit");
                     pane.ShowInspection(BackupInspection.Scan(source.FullName, recovery, null, token));
                     Render("backup-inspection");
                     CheckBackup(((Button)pane.FindName("applyManagement")).Visibility == Visibility.Collapsed,
@@ -482,7 +482,7 @@ namespace ManuscriptGuide.RegressionTests
                     Click("manageSpace");
                     Render("timeline-space");
                     var files = (ListBox)pane.FindName("spaceList");
-                    CheckBackup(files.Items.Count == 4 && !((Button)pane.FindName("applyManagement")).IsEnabled,
+                    CheckBackup(files.Items.Count == entries.Count && !((Button)pane.FindName("applyManagement")).IsEnabled,
                         "unsafe cleanup defaults");
                     Click("timelineBack");
                     filter.SelectedIndex = 1;

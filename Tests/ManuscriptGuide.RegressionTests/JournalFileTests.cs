@@ -45,7 +45,7 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunJournalFileTests()
         {
-            RunBackupTest("Journal source, revision and maintenance date survive scripts, settings and legacy export", root =>
+            RunBackupTest("Journal source, revision and maintenance date survive scripts, settings and current export", root =>
             {
                 string path = Path.Combine(root, "provenance.json");
                 foreach (bool scripted in new[] { false, true })
@@ -57,7 +57,7 @@ namespace ManuscriptGuide.RegressionTests
                     var hash = DocumentStateManager.ComputeSettingsHash(settings);
                     JournalFile.Write(path, journal);
                     string legacy = File.ReadAllText(path);
-                    CheckBackup(legacy.Contains(scripted ? "\"Version\":2" : "\"Version\":1") &&
+                    CheckBackup(legacy.Contains("\"Version\":4") &&
                         !legacy.Contains("Provenance") && !JournalFile.Read(path).HasProvenance, "legacy journal changed");
                     journal.GuidelineSource = "Authors’ notes · https://example.invalid/guide?lang=en";
                     journal.GuidelineRevision = "spring 2.0";
@@ -65,7 +65,7 @@ namespace ManuscriptGuide.RegressionTests
                     CheckBackup(DocumentStateManager.ComputeSettingsHash(settings) == hash, "notes invalidated scan results");
                     JournalFile.Write(path, journal);
                     var imported = JournalFile.Read(path);
-                    CheckBackup(File.ReadAllText(path).Contains("\"Version\":3") && imported.SameProvenance(journal) &&
+                    CheckBackup(File.ReadAllText(path).Contains("\"Version\":4") && imported.SameProvenance(journal) &&
                         imported.RuleScript == journal.RuleScript && imported.ScriptEnabled == scripted &&
                         !imported.ScriptAllowFix, "v3 portable round trip");
                     SettingsManager.WriteSettings(path, settings);
@@ -90,7 +90,7 @@ namespace ManuscriptGuide.RegressionTests
                 CheckBackup(JournalFile.Read(path).ReviewedOn == journal.ReviewedOn, "date-only journal");
                 foreach (string invalid in new[]
                 {
-                    valid.Replace("\"Version\":3", "\"Version\":1"), valid.Replace("\"Version\":3", "\"Version\":4"),
+                    valid.Replace("\"Version\":4", "\"Version\":3"), valid.Replace("\"Version\":4", "\"Version\":5"),
                     valid.Replace("2024-02-29", "2023-02-29"), valid.Replace("2024-02-29", "2024-2-29"),
                     valid.Replace("2024-02-29", ""), valid.Replace("\"2024-02-29\"", "null"),
                     valid.Replace("\"Revision\":\"\"", "\"Revision\":0"),
@@ -146,7 +146,7 @@ namespace ManuscriptGuide.RegressionTests
                 return Task.CompletedTask;
             });
 
-            RunBackupTest("Journal italic overrides preserve all three states and accept legacy rules", root =>
+            RunBackupTest("Journal italic overrides preserve all three states and reject incomplete rules", root =>
             {
                 string path = Path.Combine(root, "italic.json");
                 var sample = JournalFileSample();
@@ -163,7 +163,7 @@ namespace ManuscriptGuide.RegressionTests
                 string legacy = current.Replace(",\"Italic\":null", "");
                 CheckBackup(legacy != current, "legacy fixture still has the new property");
                 File.WriteAllText(path, legacy, new UTF8Encoding(false));
-                CheckBackup(JournalFile.Read(path).Rules.Single().Italic == null, "legacy rule changed the font");
+                ExpectJournalFailure(() => JournalFile.Read(path), "missing italic field");
                 return Task.CompletedTask;
             });
 
@@ -176,11 +176,11 @@ namespace ManuscriptGuide.RegressionTests
                 foreach (string text in new[]
                 {
                     "", "{}", "null", "[1]", valid + "{}", valid.Substring(0, valid.Length - 1), valid + "//comment",
-                    valid.Replace("\"Version\":1", "\"Version\":2"), valid.Replace("\"Version\":1", "\"Version\":\"1\""),
-                    valid.Replace("\"Version\":1", "\"Version\":1.0"), valid.Replace("\"Version\":1", "\"Version\":01"),
-                    valid.Replace("\"Version\":1", "\"Version\":1,\"Version\":1"),
-                    valid.Replace("\"Version\":1", "\"Version\":1,\"vErsion\":1"),
-                    valid.Replace("\"Version\":1", "\"Version\":1,\"\\u0056ersion\":1"),
+                    valid.Replace("\"Version\":4", "\"Version\":2"), valid.Replace("\"Version\":4", "\"Version\":\"1\""),
+                    valid.Replace("\"Version\":4", "\"Version\":1.0"), valid.Replace("\"Version\":4", "\"Version\":01"),
+                    valid.Replace("\"Version\":4", "\"Version\":1,\"Version\":1"),
+                    valid.Replace("\"Version\":4", "\"Version\":1,\"vErsion\":1"),
+                    valid.Replace("\"Version\":4", "\"Version\":1,\"\\u0056ersion\":1"),
                     valid.Replace("\"Enabled\":true", "\"Enabled\":1"),
                     valid.Replace("\"Italic\":null", "\"Italic\":\"false\""),
                     valid.Replace("\"Italic\":null", "\"Italic\":0"),

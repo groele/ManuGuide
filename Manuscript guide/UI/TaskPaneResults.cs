@@ -175,6 +175,7 @@ namespace Manuscript_guide.UI
             panelRules.IsEnabled = panelKeyword.IsEnabled = itemsIssueList.IsEnabled = idle;
             UpdateResultsShortcut();
             panelLanguage.IsEnabled = panelScience.IsEnabled = panelRepairs.IsEnabled = idle;
+            panelStatistics.IsEnabled = panelFigures.IsEnabled = idle;
             btnReviewScope.IsEnabled = chkDocumentOrder.IsEnabled = btnResetFilters.IsEnabled = idle && displayedReview != null;
             btnReviewScope.Content = ActiveScope == null ? "仅看选区" : "仅选区 · 返回全文";
             btnReviewScope.ToolTip = ActiveScope == null ? "在 Word 中选择正文，再点此限定结果范围。" :

@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.0.1 - 2026-12-30
+
+- Add Science Review for the full document or a selection. Use a single formatting snapshot for values, units, subscripts, superscripts and italic variables.
+- Use settings-v4.json and journal format v4 only. Read backup history and schedules only from the verified manuscript home. Leave older files untouched.
+- Remove untracked shading and comment cleanup. Verify the single current installer without a prior release fixture.
+- Show only the last requested ManuCheck pane in each Word window, keeping other modules mounted with their drafts and layout intact.
+- Add independent Document Statistics and Figures & References panes with snapshot validation, chapter proportions, length targets, caption inventory, two-way navigation and citation checks.
+- Redraw the 36 ribbon commands with separate large and compact artwork. Render at the active window's display scale and reuse the designs on the task pane.
+
 ## v4.0.0 - 2026-12-30
 
 - Recheck volume identity, the verified copy and destination history before relinking backup history. Detect interrupted registrations, resume only after explicit confirmation and paginate inspection warnings.

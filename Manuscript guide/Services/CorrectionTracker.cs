@@ -113,36 +113,6 @@ namespace Manuscript_guide.Services
             }
         }
 
-        public string FindBookmarkName(Document doc, string issueId, string moduleType = null)
-        {
-            if (!string.IsNullOrEmpty(moduleType))
-            {
-                string expectedName = CreateBookmarkName(issueId, moduleType);
-                if (doc.Bookmarks.Exists(expectedName))
-                {
-                    return expectedName;
-                }
-            }
-
-            string normalizedIssueId = issueId.Replace("-", "_");
-            string legacyName = "mg_" + normalizedIssueId;
-            if (doc.Bookmarks.Exists(legacyName))
-            {
-                return legacyName;
-            }
-
-            // Resolve legacy names with a fixed set of direct lookups. A missing
-            // bookmark must never trigger a synchronous scan of the Word collection.
-            string compactName = CreateBookmarkName(issueId, null);
-            if (doc.Bookmarks.Exists(compactName)) return compactName;
-            if (!string.IsNullOrEmpty(moduleType))
-            {
-                string legacyModule = GetBookmarkPrefixForModule(moduleType) + normalizedIssueId;
-                if (legacyModule.Length <= 40 && doc.Bookmarks.Exists(legacyModule)) return legacyModule;
-            }
-            return legacyName;
-        }
-
         public static string CreateBookmarkName(string issueId, string moduleType)
         {
             string normalizedIssueId = issueId.Replace("-", "");

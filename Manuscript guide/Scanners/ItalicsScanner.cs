@@ -11,8 +11,6 @@ namespace Manuscript_guide.Scanners
     {
         public string ModuleType => "ital";
 
-        private const int LegacyFindLimit = 150;
-
         private static readonly Regex LatinPhraseRegex = new Regex(
             @"\b(et\s+al\.|in\s+situ|in\s+vivo|in\s+vitro|vs\.|e\.g\.|i\.e\.|ca\.)\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
@@ -39,7 +37,8 @@ namespace Manuscript_guide.Scanners
         public List<IssueItem> Scan(Document doc)
         {
             List<IssueItem> issues = new List<IssueItem>();
-            string documentText = DocumentScanContext.GetText(doc);
+            var snapshot = DocumentScanContext.RequireSnapshot();
+            string documentText = snapshot.FullText;
             if (string.IsNullOrEmpty(documentText))
             {
                 return issues;
@@ -47,62 +46,49 @@ namespace Manuscript_guide.Scanners
 
             if (SettingsManager.IsRuleEnabled(ModuleType, "latin_phrase_upright"))
             {
-                AddUprightIssues(doc, documentText, LatinPhraseRegex, "LatinUpright",
+                AddUprightIssues(doc, snapshot, LatinPhraseRegex, "LatinUpright",
                     "拉丁短语“{0}”在现代学术写作中推荐使用标准的常规正体（Upright/Roman）。", issues);
             }
 
             if (SettingsManager.IsRuleEnabled(ModuleType, "math_function_upright"))
             {
-                AddUprightIssues(doc, documentText, MathFunctionRegex, "MathFunctionUpright",
+                AddUprightIssues(doc, snapshot, MathFunctionRegex, "MathFunctionUpright",
                     "标准数学函数名称“{0}”必须使用正体排版，不能设为斜体。", issues);
             }
 
             if (SettingsManager.IsRuleEnabled(ModuleType, "existing_italics_review"))
             {
-                AddExistingItalicReviewIssues(doc, documentText, issues);
+                AddExistingItalicReviewIssues(doc, snapshot, issues);
             }
 
             if (SettingsManager.IsRuleEnabled(ModuleType, "variable_italic"))
             {
-                AddVariableItalicIssues(doc, documentText, issues);
+                AddVariableItalicIssues(doc, snapshot, issues);
             }
 
             return issues;
         }
 
-        private void AddUprightIssues(Document doc, string documentText, Regex regex, string subtype, string description, List<IssueItem> issues)
+        private void AddUprightIssues(Document doc, DocumentSnapshot snapshot, Regex regex, string subtype, string description, List<IssueItem> issues)
         {
-            var context = DocumentScanContext.Current;
-            var snapshot = context?.Snapshot;
-
+            string documentText = snapshot.FullText;
             DocumentScanContext.CheckCancellation();
             // Every upright suggestion requires a fully italicized match. The
             // planning pass still requests the real fonts before this decision.
-            if (snapshot != null && snapshot.Italics.Ranges.Count == 0) return;
+            if (snapshot.Italics.Ranges.Count == 0) return;
             if (regex == MathFunctionRegex && documentText.IndexOfAny(FunctionDelimiters) < 0) return;
             foreach (Match match in DocumentScanContext.EnumerateMatches(regex, documentText))
             {
                 int index = match.Index;
                 int length = match.Length;
 
-                if (snapshot != null)
+                if (!snapshot.Italics.IsSpanFullyCovered(index, index + length))
                 {
-                    if (!snapshot.Italics.IsSpanFullyCovered(index, index + length))
-                    {
-                        continue;
-                    }
-                    if (snapshot.ProtectedRanges.Intersects(index, index + length))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
-                else
+                if (snapshot.ProtectedRanges.Intersects(index, index + length))
                 {
-                    Range targetRange = DocumentScanContext.CreateRangeFromTextSpan(doc, index, length, match.Value);
-                    if (targetRange == null || ProtectedRangeService.IsRangeProtected(targetRange) || targetRange.Font.Italic != 1)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 AddIssue(doc, documentText, subtype, index, length, match.Value, match.Value,
@@ -110,72 +96,26 @@ namespace Manuscript_guide.Scanners
             }
         }
 
-        private void AddExistingItalicReviewIssues(Document doc, string documentText, List<IssueItem> issues)
+        private void AddExistingItalicReviewIssues(Document doc, DocumentSnapshot snapshot, List<IssueItem> issues)
         {
-            var context = DocumentScanContext.Current;
-            var snapshot = context?.Snapshot;
-
-            if (snapshot != null)
+            string documentText = snapshot.FullText;
+            foreach (var range in snapshot.Italics.Ranges)
             {
-                foreach (var range in snapshot.Italics.Ranges)
+                DocumentScanContext.CheckCancellation();
+
+                int start = range.Start;
+                int end = range.End;
+                if (start < 0 || end > documentText.Length) continue;
+
+                while (start < end && char.IsWhiteSpace(documentText[start])) start++;
+                while (end > start && char.IsWhiteSpace(documentText[end - 1])) end--;
+                if (start == end) continue;
+                string text = documentText.Substring(start, end - start);
+                if (!snapshot.ProtectedRanges.Intersects(start, end))
                 {
-                    DocumentScanContext.CheckCancellation();
-
-                    int start = range.Start;
-                    int end = range.End;
-                    if (start < 0 || end > documentText.Length) continue;
-
-                    while (start < end && char.IsWhiteSpace(documentText[start])) start++;
-                    while (end > start && char.IsWhiteSpace(documentText[end - 1])) end--;
-                    if (start == end) continue;
-                    string text = documentText.Substring(start, end - start);
-                    if (!snapshot.ProtectedRanges.Intersects(start, end))
-                    {
-                        AddIssue(doc, documentText, "ExistingItalicReview", start, end - start, text, text,
-                            $"检测到已存在的斜体文本“{text}”。此项仅用于复核正文中所有斜体位置，确认其是否确实应作为变量、物种名或期刊要求的斜体保留。",
-                            issues);
-                    }
-                }
-            }
-            else
-            {
-                Range italicRange = doc.Content;
-                italicRange.Find.ClearFormatting();
-                italicRange.Find.Font.Italic = 1;
-                italicRange.Find.Text = "";
-                italicRange.Find.Forward = true;
-                italicRange.Find.Format = true;
-                italicRange.Find.Wrap = WdFindWrap.wdFindStop;
-
-                int guard = 0;
-                while (italicRange.Find.Execute())
-                {
-                    if (++guard > LegacyFindLimit)
-                    {
-                        break;
-                    }
-
-                    string text = italicRange.Text == null ? string.Empty : italicRange.Text.Trim();
-                    if (!string.IsNullOrEmpty(text) && !ProtectedRangeService.IsRangeProtected(italicRange))
-                    {
-                        AddIssue(doc, documentText, "ExistingItalicReview", italicRange.Start - doc.Content.Start, italicRange.End - italicRange.Start, text, text,
-                            $"检测到已存在的斜体文本“{text}”。此项仅用于复核正文中所有斜体位置，确认其是否确实应作为变量、物种名或期刊要求的斜体保留。",
-                            issues);
-                    }
-
-                    int nextStart = Math.Max(italicRange.End, italicRange.Start + 1);
-                    if (nextStart >= doc.Content.End)
-                    {
-                        break;
-                    }
-
-                    italicRange.SetRange(nextStart, doc.Content.End);
-                    italicRange.Find.ClearFormatting();
-                    italicRange.Find.Font.Italic = 1;
-                    italicRange.Find.Text = "";
-                    italicRange.Find.Forward = true;
-                    italicRange.Find.Format = true;
-                    italicRange.Find.Wrap = WdFindWrap.wdFindStop;
+                    AddIssue(doc, documentText, "ExistingItalicReview", start, end - start, text, text,
+                        $"检测到已存在的斜体文本“{text}”。此项仅用于复核正文中所有斜体位置，确认其是否确实应作为变量、物种名或期刊要求的斜体保留。",
+                        issues);
                 }
             }
         }
@@ -227,33 +167,20 @@ namespace Manuscript_guide.Scanners
                     if (!plan.AddItalic(index, 1)) return;
         }
 
-        private void AddVariableItalicIssues(Document doc, string documentText, List<IssueItem> issues)
+        private void AddVariableItalicIssues(Document doc, DocumentSnapshot snapshot, List<IssueItem> issues)
         {
-            var context = DocumentScanContext.Current;
-            var snapshot = context?.Snapshot;
-
+            string documentText = snapshot.FullText;
             foreach (int tokenIndex in VariablePositions(documentText))
             {
                 string text = documentText[tokenIndex].ToString();
 
-                if (snapshot != null)
+                if (snapshot.Italics.IsSpanFullyCovered(tokenIndex, tokenIndex + text.Length))
                 {
-                    if (snapshot.Italics.IsSpanFullyCovered(tokenIndex, tokenIndex + text.Length))
-                    {
-                        continue;
-                    }
-                    if (snapshot.ProtectedRanges.Intersects(tokenIndex, tokenIndex + text.Length))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
-                else
+                if (snapshot.ProtectedRanges.Intersects(tokenIndex, tokenIndex + text.Length))
                 {
-                    Range targetRange = DocumentScanContext.CreateRangeFromTextSpan(doc, tokenIndex, text.Length, text);
-                    if (targetRange == null || ProtectedRangeService.IsRangeProtected(targetRange) || targetRange.Font.Italic == 1)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 AddIssue(doc, documentText, "VariableItalic", tokenIndex, text.Length, text, text,

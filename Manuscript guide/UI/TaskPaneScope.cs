@@ -31,6 +31,7 @@ namespace Manuscript_guide.UI
         private ReviewScope ActiveScope => selectionSession?.Bounds;
         private string ReviewTitle => currentModuleType == SelectionCleanupModule ? SelectionCleanupModule : currentModuleType == "all"
             ? (ActiveScope == null ? "全文校对" : "选区校对")
+            : currentModuleType == DiagnosticModuleRegistry.Science && ActiveScope != null ? "科学核对 · 选区"
             : DiagnosticModuleRegistry.GetDisplayName(currentModuleType);
         private const string StaleScope = "正文已变化。请重新选择文字，回到首页点击「检查选区」。";
 
@@ -57,7 +58,7 @@ namespace Manuscript_guide.UI
 
         private async void SelectionScan_Click(object sender, RoutedEventArgs e) => await RunSelectionScanAsync();
 
-        internal async Task<bool> RunSelectionScanAsync()
+        internal async Task<bool> RunSelectionScanAsync(string module = "all")
         {
             if (!IsIdle) return false;
             try
@@ -65,7 +66,7 @@ namespace Manuscript_guide.UI
                 var session = CaptureSelection(GetActiveDocument());
                 if (session == null) return false;
                 ShowPanel("active");
-                return await RunScanCoreAsync("all", false, session);
+                return await RunScanCoreAsync(module, false, session);
             }
             catch (Exception) { ShowToast("无法读取选区，请重新选择正文。"); return false; }
         }

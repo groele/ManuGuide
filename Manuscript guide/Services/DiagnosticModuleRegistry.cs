@@ -36,14 +36,23 @@ namespace Manuscript_guide.Services
             new DiagnosticModule("punc", "标点与格式", "✍️", () => new PunctuationScanner()),
             new DiagnosticModule("cap", "大小写规范", "🔠", () => new CapitalizationScanner()),
             new DiagnosticModule("dash", "横线与混排", "➖", () => new DashSpacingScanner()),
-            new DiagnosticModule("data", "数据与数值", "🔢", () => new DataValueScanner()),
-            new DiagnosticModule("ital", "变量与斜体", "𝘹", () => new ItalicsScanner()),
-            new DiagnosticModule("sub", "角标与改写", "₂", () => new SubscriptScanner()),
+            new DiagnosticModule("data", "数值与单位", "🔢", () => new DataValueScanner()),
+            new DiagnosticModule("ital", "变量斜体", "𝘹", () => new ItalicsScanner()),
+            new DiagnosticModule("sub", "上下标", "₂", () => new SubscriptScanner()),
             new DiagnosticModule("word", "语病与措辞", "📝", () => new WordingGrammarScanner()),
             new DiagnosticModule("cleanup", "空格清理", "␣", () => new ManuscriptCleanupScanner()),
             new DiagnosticModule("consistency", "图表与交稿", "☑", () => new ManuscriptConsistencyScanner()),
             new DiagnosticModule("custom", "期刊规范", "Aa", () => new JournalScanner())
         };
+
+        // This is a scan scope, never an extra scanner or a duplicate entry in a full scan.
+        internal const string Science = "science";
+
+        internal static bool IsScienceModule(string module) =>
+            module == "data" || module == "sub" || module == "ital";
+
+        internal static bool Includes(string scope, string module) =>
+            scope == "all" || scope == module || (scope == Science && IsScienceModule(module));
 
         public static IEnumerable<DiagnosticModule> AllModules
         {
@@ -107,11 +116,13 @@ namespace Manuscript_guide.Services
         public static SnapshotFeatures GetRequiredSnapshotFeatures(string moduleType)
         {
             SnapshotFeatures features = SnapshotFeatures.StandardText;
-            if (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase))
+            string scope = moduleType?.ToLowerInvariant();
+            if (scope == "all" || scope == Science)
             {
                 foreach (DiagnosticModule module in FullScanModules)
                 {
-                    features |= GetRequiredSnapshotFeatures(module.ModuleType);
+                    if (Includes(scope, module.ModuleType))
+                        features |= GetRequiredSnapshotFeatures(module.ModuleType);
                 }
                 return features;
             }
@@ -155,6 +166,8 @@ namespace Manuscript_guide.Services
             {
                 return "全部专项";
             }
+
+            if (string.Equals(moduleType, Science, StringComparison.OrdinalIgnoreCase)) return "科学核对";
 
             if (string.Equals(moduleType, "keyword", StringComparison.OrdinalIgnoreCase))
             {

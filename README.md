@@ -17,9 +17,21 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Word 安装包 4.0.0](https://github.com/groele/ManuGuide/releases/download/v4.0.0/ManuscriptGuide_Setup_v4.0.0.exe) · [发行说明与校验值](RELEASE_NOTES_v4.0.0.md) · [构建与安装](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.1/ManuscriptGuide_Setup_v4.0.1.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.1/SHA256SUMS.txt) · [4.0.1 发行说明](RELEASE_NOTES_v4.0.1.md) · [使用指南](Manuscript%20guide/README.md)
 
-## 4.0.0 · 稿件备份、逐项校对与选区恢复
+## 4.0.1 · 科学排版、文档统计与图表引用
+
+![ManuCheck 4.0.1 功能区渲染预览](docs/images/ribbon-4.0.1.png)
+
+- **科学排版**　点击「科学核对」同时检查数值与单位、上下标和变量斜体。在分组右下角打开窗格可核对选区，查看当前角标、公式保护设置和已启用规则。
+- **文档统计**　点击「全文统计」查看英文词、汉字、Word 字数、修订和章节篇幅。还可直接选择「选区统计」「章节分布」「篇幅目标」，查看章节占比或还可写多少。
+- **图表与引用**　点击「图表核对」，可直接打开「题注目录」「交叉引用」「文献核对」。支持编号制与作者年份制。定位前会核对当前稿件。
+
+每个 Word 窗口只显示最近打开的 ManuCheck 窗格。打开「修复与清理」会隐藏「稿件调整」，切回后仍可继续编辑。其他 Word 窗口不受影响。功能区的 36 个图标按窗口缩放比例绘制。
+
+**安装前请留意**　新版独立使用 `settings-v4.json` 和 v4 期刊规范文件。恢复时间线只收录本稿专属目录内有校验值的副本。旧配置、旧目录的定时计划和散放的备份不会自动导入，原文件保留在原位置。
+
+## 稿件备份、逐项校对与选区恢复
 
 - **移动稿件**　跨盘移动后，在「恢复时间线」点「按原路径查找…」和「检查与接续」。原磁盘需在线，原路径应已无文件。卷标识不符或无法核实时会暂停接续。
 - **恢复选区**　打开已保存的本地普通 DOCX，关闭修订，在同一正文段落内选中文字。打开当前稿件的 Git 版本比较，点「恢复选区…」。核对来源段落后，插件会先建立恢复点，再用该段的纯文本替换选区。按 Ctrl+Z 可一次撤销。
@@ -28,7 +40,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ### 智能备份与操作恢复点
 
-两个项目都使用 Manuscript.docx 时，侧栏以「项目名 · 稿名 [短编号]」区分。点击「备份位置」右侧的目录名即可进入本稿的专属文件夹。若目录尚未建立，请先点「保存副本」。详见[稿件识别与旧版兼容](Manuscript%20guide/README.md#每篇稿件的专属目录)。
+两个项目都使用 Manuscript.docx 时，侧栏以「项目名 · 稿名 [短编号]」区分。点击「备份位置」右侧的目录名即可进入本稿的专属文件夹。若目录尚未建立，请先点「保存副本」。详见[稿件识别与备份位置](Manuscript%20guide/README.md#每篇稿件的专属目录)。
 
 本地 DOCX 可在「备份与设置」选择智能检查或固定间隔。每次成功生成定时副本后，按最近 10 份或分级保留 30 天轮换，固定项另行保留。已关联的本地稿件在同盘移动、改名后可找回历史。批量修复、应用选区排版和恢复为新稿前可自动保留一份副本，打开「查看恢复点」即可比较和恢复。
 
@@ -36,15 +48,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 [备份操作说明](Manuscript%20guide/README.md#本稿定时备份) · [4.0 开发与验收记录](ROADMAP_v4.0.md)
 
-## 3.10.0 · Word 独立窗格与恢复时间线
-
-从 ManuCheck 功能区各组右下角直接打开对应侧栏。在校对结果中点「选规则」，按规则查看示例和可修复处数，勾选后一次应用。当前选区和筛选条件仍然有效，重叠建议留给人工复核。
-
-在「备份与设置」为本稿开启定时备份。打开「恢复时间线」，可以固定并命名重要版本、比较未保存的编辑、恢复为新文件或管理本稿占用的空间。格式和图片差异可单独查看。
-
-[Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.10.0/ManuscriptGuide_Setup_v3.10.0.exe) · [发行说明](RELEASE_NOTES_v3.10.0.md) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.10.0/SHA256SUMS.txt) · 离线工具、模板与投稿示例沿用 3.9.0。
-
-## 3.9.0 · 投稿文件隐私复查
+## 投稿文件隐私复查
 
 匿名主稿与署名回复信可以放在同一组材料里核对。在 Word 的「多文件核对」下方选择「隐私复查 · 仅主稿」。如果期刊要求所有附件匿名，改选「全部文件」并重新核对。默认关闭这项附加检查。
 
@@ -62,12 +66,11 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 - 为修回稿设置图注、补充材料和回复信的必需份数，识别缺件、重复和角色冲突。离线工具可用 submit 一次核对主文与附件。
 - 根据作者选择核对人体伦理、参与同意、动物伦理、数据可用性、发表同意和注册线索。未确认的条件单独列出。软件不验证声明的真实性。
-- 在导入或恢复规范之前，用同一段样稿比较新旧规则。复核页区分新增、持续、不再触发、范围变化和证据不足。继续支持 v1 至 v3 的期刊 JSON。
-- 可从 3.8.0 直接升级。请备份设置并退出 Word 后升级。安装器使用自签名证书。
+- 在导入或恢复规范之前，用同一段样稿比较新旧规则。复核页区分新增、持续、不再触发、范围变化和证据不足。期刊 JSON 统一使用 v4。
 
 ### 试用期刊规范
 
-- 收到期刊 JSON 后，在导入预览查看格式版本、兼容范围、停用脚本、重复规则与目标冲突。恢复历史版本也能先试跑。
+- 收到期刊 JSON 后，在导入预览查看格式版本、停用脚本、重复规则与目标冲突。恢复历史版本也能先试跑。
 - 打开「样稿试跑」，粘贴可见正文并按 Ctrl+Enter。对照当前方案和副本的统计，按段号和脚本行号复核。更改文字后需重新运行。导入只创建未启用的副本。
 - 批量核验可用 [离线 profile 命令](Core/README.md)。核对图表时，区分分图编号与相邻实验量值，例如 Fig. 1, 5 to 10 mT。
 
@@ -79,21 +82,13 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 [Word 工作流](Manuscript%20guide/README.md) · [离线命令及结果说明](Core/README.md)。
 
-## 下载与核对示例
-
-[Windows 安装包 4.0.0](https://github.com/groele/ManuGuide/releases/download/v4.0.0/ManuscriptGuide_Setup_v4.0.0.exe) · [安装包校验值](https://github.com/groele/ManuGuide/releases/download/v4.0.0/SHA256SUMS.txt)
-
-[独立工具](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Templates-v3.9.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Submission-Examples-v3.9.0.zip) · [3.9.0 工具与示例校验值](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
-
-可以按期刊要求排除方法章节、计入独立图表注，可保存规范来源、版本与维护日期，并在主稿、图注及补充材料之间核对缩写释义差异。见 [Word 操作说明与统计范围](Manuscript%20guide/README.md) 和 [离线工具兼容约定](Core/README.md)。使用新脚本或 v3 期刊文件前请先备份配置。
-
 ## 面板与主题
 
 在 Word 中打开 **ManuCheck → 备份与设置组右下角 → 面板外观**，也可以从侧栏顶部进入「设置」。默认跟随 Word 的 Office 主题，支持白色、彩色、深灰色和黑色。选择「使用系统设置」或无法读取 Office 主题时回退到 Windows 应用颜色模式。窗格可见时约每两秒检查一次，文档页面颜色独立。手动选择「浅色」或「深色」会立即同步到本次 Word 会话的其他插件窗格，完全退出 Word 后恢复默认。Windows 高对比度优先。选择外观不会修改 Word 主题、系统设置或文稿标记色。
 
 校对首页把全文检测与检查选区放在最上方，接下来是投稿前检查、稿件版本、比较文件和期刊规范。主按钮、输入框和键盘焦点有独立的视觉提示。版本对照、同步、多文件核对、期刊版本和术语统计等窗口打开时沿用当前配色。
 
-在「全文校对」「稿件调整」「文字规范」「科学排版」「检索与定位」「修复与清理」「备份与设置」任一分组，点击右下角小箭头即可进入相应页面。键盘用户可按 Alt，跟随 Word 提示进入 ManuCheck，再按 3 至 9 选择分组。详见[分组入口与主题说明](Manuscript%20guide/README.md)。
+在「全文校对」「稿件调整」「文字规范」「科学排版」「文档统计」「图表与引用」「检索与定位」「修复与清理」「备份与设置」任一分组，点击右下角小箭头即可进入相应页面。键盘用户可按 Alt，跟随 Word 提示进入 ManuCheck，再按 3 至 9、GC 或 GD 选择分组。详见[分组入口与主题说明](Manuscript%20guide/README.md)。
 
 ## 稿件工具与版本对照
 
@@ -109,19 +104,17 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 接收后可用「另存并接续」保留截至所选节点的本机历史，新副本默认离线。上传和接收前检查可达历史中的稿件及包内关系。完整历史包含批注、修订与原文，请先确认云端目标为私有。
 
-## 3.2.0 · 稿件版本与手动同步
+## 稿件版本与手动同步
 
 在 **ManuCheck → 校对 → 稿件版本** 保存本机 DOCX 节点、逐段比较正文、恢复完整副本。版本功能需要 Git for Windows 或 WinGet MinGit。校对与排版不依赖 Git。
 
 默认离线。可手动选择自己有权限的私有 HTTPS Git 仓库，或 OneDrive 等网盘的本地目录。先预览双方历史，再确认上传或接收。**完整历史包含原文、修订和批注，请勿将稿件同步到这个公开源码仓库。**
 
-[版本说明与安装](RELEASE_NOTES_v3.9.0.md) · [中文操作指南](Manuscript%20guide/README.md) · [校验值](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
-
 ## 投稿核验改进
 
 新增“交稿残留”分组，检查交叉引用错误、草稿标记与未填模板。正文统计给出起止分段。多文件核对可以使用当前期刊或临时选择的 JSON，核对手稿、图注、补充材料和回复信的术语、大小写和表述。导出时隐藏规则写法。
 
-[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md) · [上一公开版本](RELEASE_NOTES_v3.8.0.md)
+[使用说明](Manuscript%20guide/README.md) · [独立工具与示例](Core/README.md)
 
 ## 本机稿件核验
 
@@ -131,10 +124,6 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 多个交稿文件 | 投稿核验 → 多文件核对 | 对照主稿、图注、补充材料及回复信，核查图表编号和标题 |
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
-
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.0/ManuscriptGuide_Setup_v4.0.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [升级与验证](RELEASE_NOTES_v4.0.0.md)
-
-安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 
 ## 使用流程
 
@@ -148,7 +137,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 在「校对 → 期刊规范 → 管理 → 规则脚本」可以用词表生成术语、正斜体、大小写或整句替换建议。预览后再启用和保存。新导入脚本默认只提示。
 
-ManuCheck 功能区的七个分组均带有 Word 原生的右下角小箭头。点击箭头进入本组工具，保留筛选和草稿。任务运行时显示当前进度。「校对结果」按钮仍可回到建议列表或首页。
+ManuCheck 功能区的九个分组均带有 Word 原生的右下角小箭头。点击箭头进入本组工具，保留筛选和草稿。任务运行时显示当前进度。「校对结果」按钮仍可回到建议列表或首页。
 
 快速切换专项时，只有最近发起的检查会接管结果页。内置规则可按名称、用途和编号检索，切换角标输出方式后点击“保存设置”统一生效。切换文档、关闭文档或修改有效检查规则会撤销过期结果的写入权限。设置文件发生外部改写时，面板会提示重新加载。
 

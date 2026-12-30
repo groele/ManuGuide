@@ -49,6 +49,19 @@ namespace Manuscript_guide.UI
             if (command == ReviewCommand.RevealPane) { RevealReview(); return; }
             if (command == ReviewCommand.Cancel) { CancelCurrentOperation_Click(null, null); return; }
             if (!IsIdle) return;
+            switch (command)
+            {
+                case ReviewCommand.RefreshStatistics:
+                case ReviewCommand.SelectionStats:
+                case ReviewCommand.ChapterStats:
+                case ReviewCommand.LengthGoal:
+                case ReviewCommand.RefreshFigures:
+                case ReviewCommand.CaptionIndex:
+                case ReviewCommand.CrossLinks:
+                case ReviewCommand.Literature:
+                    await OpenInsightsAsync(command);
+                    return;
+            }
             if (command == ReviewCommand.FixVisible && ReturnToBatchPreview()) return;
             if (command == ReviewCommand.ExportSettings) { ExportSettings_Click(null, null); return; }
             if (command == ReviewCommand.Backups)
@@ -339,7 +352,7 @@ namespace Manuscript_guide.UI
         private static BitmapImage LoadHomeIcon(string command)
         {
             var bitmap = new BitmapImage();
-            using (var image = RibbonIcons.Create(command, 32))
+            using (var image = RibbonIcons.Create(command, 64))
             using (var buffer = new MemoryStream())
             {
                 image.Save(buffer, System.Drawing.Imaging.ImageFormat.Png);
@@ -379,6 +392,7 @@ namespace Manuscript_guide.UI
             var line = new DockPanel { VerticalAlignment = VerticalAlignment.Center, LastChildFill = true };
             var icon = new Image { Source = TileSource(command), Tag = command, Width = 23, Height = 23,
                 Margin = new Thickness(0, 0, 8, 0), Stretch = Media.Stretch.Uniform };
+            Media.RenderOptions.SetBitmapScalingMode(icon, Media.BitmapScalingMode.HighQuality);
             tileIcons.Add(icon);
             line.Children.Add(icon);
             var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -406,17 +420,72 @@ namespace Manuscript_guide.UI
         {
             txtScanScope.Text = $"全文或所选正文 · {DiagnosticModuleRegistry.FullScanModuleCount} 项检查";
             AddHomeTile(toolList, "language", "文字规范", "btnPunc", "标点、大小写、横线和措辞");
-            AddHomeTile(toolList, "science", "科学排版", "btnData", "数值、单位、上下标和变量斜体");
+            AddHomeTile(toolList, "science", "科学排版", "btnScience", "数值、单位、上下标和变量斜体");
             AddHomeTile(toolList, "keyword", "检索与定位", "btnKeyword", "统计术语，按词查找和标记");
             AddHomeTile(formatTools, "cleanup", "空格清理", "btnCleanup", "全文核对空格、标点与防断行");
             AddHomeTile(formatTools, "consistency", "图表与交稿", "btnConsistency", "题注、引用错误与占位符");
             AddHomeTile(scienceList, "data", "数值与单位", "btnData", "单位空格、数字范围、科学计数法");
             AddHomeTile(scienceList, "sub", "上下标", "btnSub", "化学式、变量下标、单位幂次");
             AddHomeTile(scienceList, "ital", "变量斜体", "btnItal", "区分变量、函数和正体短语");
+            RefreshScienceOptions();
             AddHomeTile(languageList, "punc", "标点与空格", "btnPunc", "中英文标点、特殊符号和空格");
             AddHomeTile(languageList, "cap", "大小写与缩写", "btnCap", "一致性、缩写首现与交叉引用");
             AddHomeTile(languageList, "dash", "横线混排", "btnDash", "连字符、短横线和混排间距");
             AddHomeTile(languageList, "word", "语病与措辞", "btnWord", "常见英文措辞和冗余表达");
+        }
+
+        private void RefreshScienceOptions()
+        {
+            int total = 0, enabled = 0;
+            foreach (var tile in scienceList.Children.OfType<Button>())
+            {
+                string module = (string)tile.Tag;
+                int count = 0;
+                foreach (var rule in DiagnosticRuleRegistry.GetRulesForModule(module))
+                {
+                    total++;
+                    if (SettingsManager.IsRuleEnabled(module, rule.RuleId)) count++;
+                }
+                enabled += count;
+                tile.IsEnabled = count > 0;
+                ToolTipService.SetShowOnDisabled(tile, true);
+                tile.ToolTip = count == 0 ? "请在「管理规则」中启用这一项的检测规则。" :
+                    $"检查全文 · 已启用 {count} 条规则";
+            }
+            btnScienceFull.IsEnabled = btnScienceSelection.IsEnabled = enabled > 0;
+            scienceSummary.Text = enabled == 0 ? "三类规则均已关闭。请先在「管理规则」中启用。"
+                : $"已启用 {enabled} / {total} 条规则，核对建议后再修改。";
+            string script = SettingsManager.Current.UseNativeSubscript ? "Word 原生" : "Unicode";
+            string protection = ProtectedRangeService.IsFormulaProtectionEnabled() ? "已开启" : "已关闭";
+            scienceOptions.Text = $"角标输出　{script}\n公式保护　{protection}";
+        }
+
+        private static bool ScienceRulesDisabled(string scope)
+        {
+            if (scope != DiagnosticModuleRegistry.Science && !DiagnosticModuleRegistry.IsScienceModule(scope))
+                return false;
+            return !DiagnosticModuleRegistry.AllModules
+                .Where(m => DiagnosticModuleRegistry.Includes(scope, m.ModuleType))
+                .SelectMany(m => DiagnosticRuleRegistry.GetRulesForModule(m.ModuleType))
+                .Any(rule => SettingsManager.IsRuleEnabled(rule.ModuleType, rule.RuleId));
+        }
+
+        private async void ScienceScan_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            if (sender == btnScienceSelection) await RunSelectionScanAsync(DiagnosticModuleRegistry.Science);
+            else OnScanTriggered(DiagnosticModuleRegistry.Science);
+        }
+
+        private void ScienceRules_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            ShowPanel("rules");
+            ruleSearch.Text = "科学排版";
+            ruleGroup.IsExpanded = true;
+            ruleSearch.SelectAll();
+            ruleSearch.Focus();
+            ruleSearch.BringIntoView();
         }
 
         private void RefreshRepairPage()

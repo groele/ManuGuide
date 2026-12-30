@@ -42,9 +42,20 @@ namespace Manuscript_guide
             this.btnDash = this.Factory.CreateRibbonButton();
             this.btnWord = this.Factory.CreateRibbonButton();
             this.groupScience = this.Factory.CreateRibbonGroup();
+            this.btnScience = this.Factory.CreateRibbonButton();
             this.btnData = this.Factory.CreateRibbonButton();
             this.btnItal = this.Factory.CreateRibbonButton();
             this.btnSub = this.Factory.CreateRibbonButton();
+            this.groupStatistics = this.Factory.CreateRibbonGroup();
+            this.btnStatistics = this.Factory.CreateRibbonButton();
+            this.groupFigures = this.Factory.CreateRibbonGroup();
+            this.btnFigures = this.Factory.CreateRibbonButton();
+            this.btnSelectionStats = this.Factory.CreateRibbonButton();
+            this.btnChapterStats = this.Factory.CreateRibbonButton();
+            this.btnLengthGoal = this.Factory.CreateRibbonButton();
+            this.btnCaptionIndex = this.Factory.CreateRibbonButton();
+            this.btnCrossLinks = this.Factory.CreateRibbonButton();
+            this.btnLiterature = this.Factory.CreateRibbonButton();
             this.groupKeywordSearch = this.Factory.CreateRibbonGroup();
             this.btnKeyword = this.Factory.CreateRibbonButton();
             this.btnPrevious = this.Factory.CreateRibbonButton();
@@ -65,6 +76,8 @@ namespace Manuscript_guide
             this.groupReview.SuspendLayout();
             this.groupDiagnostics.SuspendLayout();
             this.groupScience.SuspendLayout();
+            this.groupStatistics.SuspendLayout();
+            this.groupFigures.SuspendLayout();
             this.groupKeywordSearch.SuspendLayout();
             this.groupCorrections.SuspendLayout();
             this.groupToolsSetup.SuspendLayout();
@@ -76,6 +89,8 @@ namespace Manuscript_guide
             this.ManuCheck.Groups.Add(this.groupManuscript);
             this.ManuCheck.Groups.Add(this.groupDiagnostics);
             this.ManuCheck.Groups.Add(this.groupScience);
+            this.ManuCheck.Groups.Add(this.groupStatistics);
+            this.ManuCheck.Groups.Add(this.groupFigures);
             this.ManuCheck.Groups.Add(this.groupKeywordSearch);
             this.ManuCheck.Groups.Add(this.groupCorrections);
             this.ManuCheck.Groups.Add(this.groupToolsSetup);
@@ -245,6 +260,7 @@ namespace Manuscript_guide
             //
             // groupScience
             //
+            this.groupScience.Items.Add(this.btnScience);
             this.groupScience.Items.Add(this.btnData);
             this.groupScience.Items.Add(this.btnSub);
             this.groupScience.Items.Add(this.btnItal);
@@ -252,6 +268,18 @@ namespace Manuscript_guide
             this.groupScience.Label = "科学排版";
             this.groupScience.Name = "groupScience";
             ConfigurePaneLauncher(this.groupScience, "6", Services.ReviewCommand.OpenScience);
+            //
+            // btnScience
+            //
+            this.btnScience.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
+            this.btnScience.Image = ((System.Drawing.Image)(resources.GetObject("btnScience.Image")));
+            this.btnScience.KeyTip = "GK";
+            this.btnScience.Label = "科学核对";
+            this.btnScience.Name = "btnScience";
+            this.btnScience.ScreenTip = "一次核对三类科学排版问题";
+            this.btnScience.ShowImage = true;
+            this.btnScience.SuperTip = "按已启用的规则检查全文的数值与单位、上下标和变量斜体。查看建议后再修改。仅检查选区请打开本组右下角的窗格。";
+            this.btnScience.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.DiagnosticButton_Click);
             //
             // btnData
             //
@@ -285,6 +313,118 @@ namespace Manuscript_guide
             this.btnSub.ShowImage = true;
             this.btnSub.SuperTip = "核对化学式、单位幂次和描述性下标，按设置给出 Word 原生角标或 Unicode 角标建议。";
             this.btnSub.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.DiagnosticButton_Click);
+            //
+            // groupStatistics
+            //
+            this.groupStatistics.Items.Add(this.btnStatistics);
+            this.groupStatistics.Items.Add(this.btnSelectionStats);
+            this.groupStatistics.Items.Add(this.btnChapterStats);
+            this.groupStatistics.Items.Add(this.btnLengthGoal);
+            this.groupStatistics.KeyTip = "G8";
+            this.groupStatistics.Label = "文档统计";
+            this.groupStatistics.Name = "groupStatistics";
+            ConfigurePaneLauncher(this.groupStatistics, "GC", Services.ReviewCommand.OpenStatistics);
+            //
+            // btnStatistics
+            //
+            this.btnStatistics.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
+            this.btnStatistics.Image = ((System.Drawing.Image)(resources.GetObject("btnStatistics.Image")));
+            this.btnStatistics.KeyTip = "GA";
+            this.btnStatistics.Label = "全文统计";
+            this.btnStatistics.Name = "btnStatistics";
+            this.btnStatistics.ScreenTip = "按章节统计篇幅";
+            this.btnStatistics.ShowImage = true;
+            this.btnStatistics.SuperTip = "查看汉字、英文词、段落和图表题注等统计，或在窗格中仅统计选区。";
+            this.btnStatistics.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // groupFigures
+            //
+            this.groupFigures.Items.Add(this.btnFigures);
+            this.groupFigures.Items.Add(this.btnCaptionIndex);
+            this.groupFigures.Items.Add(this.btnCrossLinks);
+            this.groupFigures.Items.Add(this.btnLiterature);
+            this.groupFigures.KeyTip = "G9";
+            this.groupFigures.Label = "图表与引用";
+            this.groupFigures.Name = "groupFigures";
+            ConfigurePaneLauncher(this.groupFigures, "GD", Services.ReviewCommand.OpenFigures);
+            //
+            // btnFigures
+            //
+            this.btnFigures.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
+            this.btnFigures.Image = ((System.Drawing.Image)(resources.GetObject("btnFigures.Image")));
+            this.btnFigures.KeyTip = "GB";
+            this.btnFigures.Label = "图表核对";
+            this.btnFigures.Name = "btnFigures";
+            this.btnFigures.ScreenTip = "核对图表与文献";
+            this.btnFigures.ShowImage = true;
+            this.btnFigures.SuperTip = "核对题注编号、正文引用、交叉引用报错和参考文献。只读取当前稿件，不更新域。";
+            this.btnFigures.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // btnSelectionStats
+            //
+            this.btnSelectionStats.Image = ((System.Drawing.Image)(resources.GetObject("btnSelectionStats.Image")));
+            this.btnSelectionStats.KeyTip = "GE";
+            this.btnSelectionStats.Label = "选区统计";
+            this.btnSelectionStats.Name = "btnSelectionStats";
+            this.btnSelectionStats.ScreenTip = "选区统计";
+            this.btnSelectionStats.ShowImage = true;
+            this.btnSelectionStats.SuperTip = "只统计正文选区，保留当前选择。";
+            this.btnSelectionStats.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // btnChapterStats
+            //
+            this.btnChapterStats.Image = ((System.Drawing.Image)(resources.GetObject("btnChapterStats.Image")));
+            this.btnChapterStats.KeyTip = "GF";
+            this.btnChapterStats.Label = "章节分布";
+            this.btnChapterStats.Name = "btnChapterStats";
+            this.btnChapterStats.ScreenTip = "章节分布";
+            this.btnChapterStats.ShowImage = true;
+            this.btnChapterStats.SuperTip = "按英文字数或汉字数查看各章占比，定位到其标题。";
+            this.btnChapterStats.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // btnLengthGoal
+            //
+            this.btnLengthGoal.Image = ((System.Drawing.Image)(resources.GetObject("btnLengthGoal.Image")));
+            this.btnLengthGoal.KeyTip = "GG";
+            this.btnLengthGoal.Label = "篇幅目标";
+            this.btnLengthGoal.Name = "btnLengthGoal";
+            this.btnLengthGoal.ScreenTip = "篇幅目标";
+            this.btnLengthGoal.ShowImage = true;
+            this.btnLengthGoal.SuperTip = "设置英文词或汉字目标，查看还可写多少或超出多少。";
+            this.btnLengthGoal.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // btnCaptionIndex
+            //
+            this.btnCaptionIndex.Image = ((System.Drawing.Image)(resources.GetObject("btnCaptionIndex.Image")));
+            this.btnCaptionIndex.KeyTip = "GH";
+            this.btnCaptionIndex.Label = "题注目录";
+            this.btnCaptionIndex.Name = "btnCaptionIndex";
+            this.btnCaptionIndex.ScreenTip = "题注目录";
+            this.btnCaptionIndex.ShowImage = true;
+            this.btnCaptionIndex.SuperTip = "按图、表、补充图表浏览编号并定位题注。";
+            this.btnCaptionIndex.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // btnCrossLinks
+            //
+            this.btnCrossLinks.Image = ((System.Drawing.Image)(resources.GetObject("btnCrossLinks.Image")));
+            this.btnCrossLinks.KeyTip = "GI";
+            this.btnCrossLinks.Label = "交叉引用";
+            this.btnCrossLinks.Name = "btnCrossLinks";
+            this.btnCrossLinks.ScreenTip = "交叉引用";
+            this.btnCrossLinks.ShowImage = true;
+            this.btnCrossLinks.SuperTip = "核对引用与题注的对应关系，从引用跳转到题注，检查失效域提示。";
+            this.btnCrossLinks.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
+            //
+            // btnLiterature
+            //
+            this.btnLiterature.Image = ((System.Drawing.Image)(resources.GetObject("btnLiterature.Image")));
+            this.btnLiterature.KeyTip = "GJ";
+            this.btnLiterature.Label = "文献核对";
+            this.btnLiterature.Name = "btnLiterature";
+            this.btnLiterature.ScreenTip = "文献核对";
+            this.btnLiterature.ShowImage = true;
+            this.btnLiterature.SuperTip = "检查编号制或作者年份制引文与文末参考文献的对应关系。";
+            this.btnLiterature.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // groupKeywordSearch
             //
@@ -476,6 +616,10 @@ namespace Manuscript_guide
             this.groupDiagnostics.PerformLayout();
             this.groupScience.ResumeLayout(false);
             this.groupScience.PerformLayout();
+            this.groupStatistics.ResumeLayout(false);
+            this.groupStatistics.PerformLayout();
+            this.groupFigures.ResumeLayout(false);
+            this.groupFigures.PerformLayout();
             this.groupKeywordSearch.ResumeLayout(false);
             this.groupKeywordSearch.PerformLayout();
             this.groupCorrections.ResumeLayout(false);
@@ -505,9 +649,20 @@ namespace Manuscript_guide
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnDash;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnWord;
         internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupScience;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnScience;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnData;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnItal;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnSub;
+        internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupStatistics;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnStatistics;
+        internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupFigures;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnFigures;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnSelectionStats;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnChapterStats;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnLengthGoal;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnCaptionIndex;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnCrossLinks;
+        internal Microsoft.Office.Tools.Ribbon.RibbonButton btnLiterature;
         internal Microsoft.Office.Tools.Ribbon.RibbonGroup groupKeywordSearch;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnKeyword;
         internal Microsoft.Office.Tools.Ribbon.RibbonButton btnPrevious;

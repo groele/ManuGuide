@@ -1,11 +1,9 @@
 # Windows PowerShell 5.1+ with the .NET Framework compiler.
-# Without -TargetInstaller, exercise the pinned previous release and simulate
-# migration of registrations only. No new installer or certificate is produced.
+# Exercise a single current installer with a separately checked SHA256.
 [CmdletBinding()]
 param(
-    [string]$BaselineInstaller = (Join-Path $PSScriptRoot '..\Manuscript guide\dist\ManuscriptGuide_Setup_v3.10.0.exe'),
-    [string]$TargetInstaller,
-    [string]$TargetSha256,
+    [Parameter(Mandatory)][string]$TargetInstaller,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$TargetSha256,
     [switch]$VerifyOnly
 )
 
@@ -27,7 +25,7 @@ function Write-SetupResult([string]$Message) {
     Write-Host $Message
 }
 
-function Test-SetupArtifact([string]$File, [string]$Expected, [bool]$Baseline) {
+function Test-SetupArtifact([string]$File, [string]$Expected) {
     $hash = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
     if ($Expected -notmatch '^[0-9A-Fa-f]{64}$' -or $hash -ne $Expected) { throw "Unexpected SHA256: $File" }
     $version = [Reflection.AssemblyName]::GetAssemblyName($File).Version
@@ -37,7 +35,7 @@ function Test-SetupArtifact([string]$File, [string]$Expected, [bool]$Baseline) {
     Write-SetupResult "INFO  $File version=$version SHA256=$hash signer=$thumbprint Authenticode=$($signature.Status)"
     # Get-AuthenticodeSignature reports UnknownError for an untrusted root on
     # some Windows builds. The harness must additionally verify the exact native
-    # trust result *before* loading either installer or touching the registry.
+    # trust result *before* loading the installer or touching the registry.
     $releaseSigner = '8010A97506A6992D01525878C4FDC77BBA755FA8'
     if ($signature.Status -ne 'Valid') {
         if ($signature.Status -notin @('UnknownError', 'NotTrusted') -or $thumbprint -ne $releaseSigner -or
@@ -46,42 +44,19 @@ function Test-SetupArtifact([string]$File, [string]$Expected, [bool]$Baseline) {
         }
         Write-SetupResult 'INFO  Windows does not trust this signer. Native verification must confirm an untrusted root only.'
     }
-    if ($Baseline) {
-        # This exact fixture is self-signed. Pin both its published bytes and
-        # signer for isolated testing, without adding anything to a trust store.
-        $sums = Join-Path ([IO.Path]::GetDirectoryName($File)) 'SHA256SUMS.txt'
-        $lines = @(Get-Content -LiteralPath $sums | Where-Object { $_ -match '^[a-f0-9]{64}\s+\*?ManuscriptGuide_Setup_v3\.10\.0\.exe$' })
-        if ($lines.Count -ne 1 -or $lines[0].Substring(0, 64) -ne $hash -or $version -ne [Version]'3.10.0.0' -or
-            $thumbprint -ne $releaseSigner) {
-            throw 'Baseline checksum list, version or signer did not match the known 3.10.0 fixture.'
-        }
-    } elseif ($version -le [Version]'3.10.0.0' -or
-        [Diagnostics.FileVersionInfo]::GetVersionInfo($File).ProductName -ne 'ManuGuide') {
-        throw 'Target must be a newer signed ManuGuide release with an independently supplied SHA256.'
+    if ([Diagnostics.FileVersionInfo]::GetVersionInfo($File).ProductName -ne 'ManuGuide') {
+        throw 'Expected a signed ManuGuide installer.'
     }
 }
 
 $previousTemp = $env:TEMP
 $previousTmp = $env:TMP
-$baselineHandle = $null
 $targetHandle = $null
 try {
-    # The original installer's RequireClosed guard determines whether to run
-    # integrated transactions or only inspect isolated components.
-    $baseline = (Get-Item -LiteralPath $BaselineInstaller).FullName
-    $baselineHandle = [IO.File]::OpenRead($baseline)
-    Test-SetupArtifact $baseline '909FAC8EB71BA9C6667A98B18BB41824C4C7C45835B596FB6BF6858DDE5064A6' $true
-    $parameters = @($baseline, $run, $(if ($VerifyOnly) { 'verify' } else { 'exercise' }))
-    if ($TargetInstaller) {
-        $target = (Get-Item -LiteralPath $TargetInstaller).FullName
-        $targetHandle = [IO.File]::OpenRead($target)
-        Test-SetupArtifact $target $TargetSha256 $false
-        $parameters += @($target, $TargetSha256)
-    } elseif ($TargetSha256) {
-        throw 'Specify -TargetInstaller together with -TargetSha256.'
-    } elseif (!$VerifyOnly) {
-        Write-SetupResult 'SKIP  Cross-version installation needs a newer signed installer and its independent SHA256.'
-    }
+    $target = (Get-Item -LiteralPath $TargetInstaller).FullName
+    $targetHandle = [IO.File]::OpenRead($target)
+    Test-SetupArtifact $target $TargetSha256
+    $parameters = @($target, $run, $(if ($VerifyOnly) { 'verify' } else { 'exercise' }), $TargetSha256)
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     if (!(Test-Path -LiteralPath $compiler)) { $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
     $env:TEMP = $run
@@ -99,7 +74,6 @@ try {
     throw
 } finally {
     if ($targetHandle) { $targetHandle.Dispose() }
-    if ($baselineHandle) { $baselineHandle.Dispose() }
     $env:TEMP = $previousTemp
     $env:TMP = $previousTmp
 }

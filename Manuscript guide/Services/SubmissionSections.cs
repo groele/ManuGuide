@@ -103,6 +103,8 @@ namespace Manuscript_guide.Services
             ((key.StartsWith("APPEND", StringComparison.Ordinal) || key.StartsWith("附录", StringComparison.Ordinal) ||
               key.StartsWith("SUPPLEMENT", StringComparison.Ordinal)) && Appendix.IsMatch(key));
 
+        internal static bool IsStandardHeading(string key) => OtherHeadings.Contains(key) || SubmissionLength.IsKnownHeading(key);
+
         internal static string HeadingKey(string line) => Key(line, null);
 
         private static string Key(string line, Dictionary<string, Hit> aliases)

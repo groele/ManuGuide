@@ -18,7 +18,7 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunBackupTransferTests()
         {
-            RunBackupTest("Read-only inspection distinguishes verified, damaged and legacy copies", InspectMixedHistory);
+            RunBackupTest("Inspection verifies owned copies and excludes unowned files", InspectMixedHistory);
             RunBackupTest("Manual transfer retains timeline, pins and plan and retires stale handles", TransferHistory);
             RunBackupTest("Transfer blocks independent histories, old path reuse, changed proof and cancellation", BlockUnsafeTransfer);
             RunBackupTest("Transfer refuses stale content, stale policy and mismatched owner", CheckTransferChanges);
@@ -67,8 +67,8 @@ namespace ManuscriptGuide.RegressionTests
                 .Select(f => f + File.GetLastWriteTimeUtc(f).Ticks + Convert.ToBase64String(File.ReadAllBytes(f))).ToArray();
             var before = Snapshot();
             var report = BackupInspection.Scan(path, recovery, null, ct);
-            CheckBackup(report.Count == 3 && report.Verified == 1 && report.Legacy == 1 && report.Failed == 1 &&
-                report.Transfer == null && report.Issues.Length == 2 && before.SequenceEqual(Snapshot()),
+            CheckBackup(report.Count == 2 && report.Verified == 1 && report.Failed == 1 &&
+                report.Transfer == null && report.Issues.Length == 1 && before.SequenceEqual(Snapshot()),
                 "incorrect integrity counts or inspection wrote to disk");
         }
 
@@ -113,7 +113,8 @@ namespace ManuscriptGuide.RegressionTests
             string path = Path.Combine(root, "draft.docx"), recovery = Path.Combine(root, "B");
             string original = await RegisterOriginal(path, recovery);
             for (int i = 0; i < 53; i++)
-                File.Copy(original, Path.Combine(root, $"draft_backup_20240201_090000_{i:000}_00112233.docx"));
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(original), $"draft_backup_20240201_090000_{i:000}_00112233_M_" +
+                    TimedBackupPlan.SourceKey(path) + "_0123456789ABCDEF01234567.docx"), "damaged");
             var report = BackupInspection.Scan(path, recovery, null, CancellationToken.None);
             using (SettingsManager.UseReadSnapshot(new PluginSettings()))
             {

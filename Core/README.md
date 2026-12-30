@@ -1,6 +1,6 @@
-# ManuGuide Offline 3.9.0
+# ManuGuide Offline 4.0.1
 
-Windows 本地文字核验工具，面向编辑、实验室模板维护和批处理。需要 .NET Framework 4.7.2 或兼容的更高版本，不需要 Word、VSTO、Python 或联网。解压到本机，保持 ManuGuide.Cli.exe 与 ManuGuide.Core.dll 在同一目录。程序采用与 Word 安装包相同的自签名证书。请从发行页下载并核对校验值。
+Windows 本地文字核验工具，面向编辑、实验室模板维护和批处理。需要 .NET Framework 4.7.2 或兼容的更高版本，不需要 Word、VSTO、Python 或联网。解压到本机，保持 ManuGuide.Cli.exe 与 ManuGuide.Core.dll 在同一目录。本地构建只读取 v4 期刊规范文件。
 
 稿件 Git 版本管理和手动同步在 Word 面板中提供。独立工具不会提交、读取版本库或连接网盘。
 
@@ -53,7 +53,6 @@ checks configured
 - article 支持 research、review、case_report、clinical_trial 和 other。病例报告会提醒发表同意，临床试验会提醒注册。文章类型不能自动推断其他研究条件。
 - study 的键为 humans、animals、clinical、publication 或 data。yes 代表需要检查，no 表示本方案认为不适用，unknown 代表需另行确认。是否适用由作者明确选择。条件随方案保存，分享前请复核。
 - file 后跟 captions、supplement 或 response 以及最少、最多份数。每个角色各一行，两项均在 0 至 19 之间，最少份数合计不超过 19。主稿始终为一份。0 0 表示不接受此类附件。
-- 旧方案无需改写。含上述新指令的文件即使仍采用 v2 或 v3 结构，也需要 3.7 及以上。
 - SDK 新增 ManuscriptAudit.CheckSubmission，返回 PackageResult。CheckProfile 的 Compared 指明是否完成新旧对照。AddedReviews、ContinuingReviews、NoLongerTriggered、OutsideScope、Indeterminate 分别表示新增、持续、不再触发、移出范围、不可判定。移出范围不等于已修复。对照只用于辅助决策。
 
 ## 预检规范与对照试跑
@@ -66,7 +65,7 @@ checks configured
 ./ManuGuide.Cli.exe profile sample/journal.json --sample sample/main.txt --compare current.json --out compare.html
 ~~~
 
-- 支持本地 JSON v1、v2、v3。文件格式与所需的 3.x 功能分开判断。例如 v2 脚本含篇幅范围指令仍需 3.4+。停用脚本有语法问题时保留停用状态，报告行号。重叠匹配不一定属于同条件冲突。
+- 期刊规范仅支持本地 JSON v4。停用脚本有语法问题时保留停用状态，报告行号。重叠匹配不一定属于同条件冲突。
 - 样稿支持本机 UTF-8 TXT 或 DOCX 的可见主文档文字，最多 50,000 个 UTF-16 单元。检测到未决修订会提示核对。正文不完整时不对残缺样稿推断缺失声明。
 - 对照方案只提供参考统计。退出码由目标规范和样稿决定。0 表示所选检查没有待办，1 表示有预检提示或待确认项，2 表示覆盖不完整，3 表示参数、输入或执行失败，130 表示取消。未提供样稿时只预检规范。
 - 结果不列路径、正文、规则原词或自定义章节名。只检查启用的文字规则和显式配置的要求。对照试跑不检查字体是否安装，不执行实际排版或修复。未列出的问题仍须在完整稿件中复核。
@@ -110,7 +109,7 @@ DOCX 摘要列出主文档段落、表格、表内段落、题注样式以及带
 
 ## 3.4 新增选项
 
-text 支持 v1、v2 和含来源资料的 v3 期刊 JSON。使用一行 scope exclude_methods 排除独立方法章节（含标题），或用 scope include_captions 加入独立图表注（不含总标题）。二者可组合，没有上限时只估算。找不到指定的独立章节或方法范围歧义时不出限额结论。主稿内嵌表格和行内图注随所属章节计算。来源、维护日期和规范版本不进入报告。
+text 使用 v4 期刊 JSON。使用一行 scope exclude_methods 排除独立方法章节（含标题），或用 scope include_captions 加入独立图表注（不含总标题）。二者可组合，没有上限时只估算。找不到指定的独立章节或方法范围歧义时不出限额结论。主稿内嵌表格和行内图注随所属章节计算。来源、维护日期和规范版本不进入报告。
 
 package 对主稿、独立图注和补充材料中的明确英文释义进行交叉检查，回复信和识别出的参考文献不参与。同一缩写有不同全称时只提示复核。缩写须为 3 至 8 个大写英文字母，紧跟英文全称，按词首字母匹配。连接词或非标准缩写可能无法识别。超过 5 万处候选、4096 种缩写或 50 个冲突会提示范围受限。命令行不读取 Word 的缩写例外设置，报告仅给出文件角色和段号。
 
