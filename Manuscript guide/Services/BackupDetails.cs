@@ -26,6 +26,27 @@ namespace Manuscript_guide.Services
         private static string Record(string folder, string file) =>
             Path.Combine(folder, TimedBackupPlan.SourceKey(file) + ".xml");
 
+        // Indexed names include the manuscript key, timestamp, nonce and digest.
+        // Anchor new records to that name, and continue to edit old path-based
+        // records in place. Conflicting records must never release a pin.
+        internal static BackupDetails Find(string folder, string file, BackupIdentity identity, out string recordName)
+        {
+            recordName = identity == null ? file : Path.GetFileName(file);
+            var details = Load(folder, recordName);
+            if (identity == null) return details;
+            string leaf = recordName;
+            foreach (var previous in new[] { file }.Concat(identity.PriorFolders.Select(p => Path.Combine(p, leaf)))
+                .Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var old = Load(folder, previous);
+                if (old.Revision == "") continue;
+                if (details.Revision != "") return new BackupDetails(null, pinned: true);
+                recordName = previous;
+                details = old;
+            }
+            return details;
+        }
+
         internal static BackupDetails Load(string folder, string file)
         {
             try
@@ -84,12 +105,12 @@ namespace Manuscript_guide.Services
             string folder = entry.DetailsFolder;
             using (Lock(folder))
             {
-                CheckCurrent(folder, entry.FileName);
+                CheckCurrent(folder, entry.RecordName);
                 entry.CheckUnchanged();
-                var record = new XElement("backup", new XAttribute("key", TimedBackupPlan.SourceKey(entry.FileName)),
+                var record = new XElement("backup", new XAttribute("key", TimedBackupPlan.SourceKey(entry.RecordName)),
                     new XAttribute("revision", Guid.NewGuid().ToString("N")), new XAttribute("pinned", pinned),
                     new XElement("title", title), new XElement("notes", notes));
-                string path = Record(folder, entry.FileName);
+                string path = Record(folder, entry.RecordName);
                 string temp = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
                 try
                 {
@@ -107,11 +128,11 @@ namespace Manuscript_guide.Services
         }
 
         // The caller holds the metadata lock and has verified the document digest.
-        internal static void Remove(string folder, string file)
+        internal static void Remove(string folder, string file, string recordName = null)
         {
             File.Delete(file);
             // The DOCX deletion succeeded even if orphaned notes cannot be removed.
-            try { File.Delete(Record(folder, file)); }
+            try { File.Delete(Record(folder, recordName ?? file)); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             { System.Diagnostics.Debug.WriteLine(ex); }
         }
@@ -173,12 +194,12 @@ namespace Manuscript_guide.Services
                 {
                     using (BackupDetails.Lock(entry.DetailsFolder))
                     {
-                        entry.Details.CheckCurrent(entry.DetailsFolder, entry.FileName);
+                        entry.Details.CheckCurrent(entry.DetailsFolder, entry.RecordName);
                         entry.CheckUnchanged();
                         if (!TimedBackupPlan.Intact(entry.FileName)) { result.Skipped++; continue; }
                         if (token.IsCancellationRequested) { result.Cancelled = true; break; }
                         entry.CheckUnchanged();
-                        BackupDetails.Remove(entry.DetailsFolder, entry.FileName);
+                        BackupDetails.Remove(entry.DetailsFolder, entry.FileName, entry.RecordName);
                         result.Removed++;
                         result.Bytes += entry.Length;
                     }

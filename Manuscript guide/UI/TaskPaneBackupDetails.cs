@@ -1,21 +1,63 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Manuscript_guide.Services;
+using Word = Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
         private const string PinnedFilter = "已固定";
+        private const string PointsFilter = "操作恢复点";
+        private async void ViewRestorePoints_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            await OpenTimelineAsync(points: true);
+        }
+
+        private static string PointSummary()
+        {
+            var active = new[] {
+                SettingsManager.IsRuleEnabled("global", "auto_backup_before_bulk_fix") ? "批量修复" : null,
+                SettingsManager.IsRuleEnabled("global", "point_before_format") ? "应用排版" : null,
+                SettingsManager.IsRuleEnabled("global", "point_before_restore") ? "恢复" : null
+            }.Where(s => s != null).ToArray();
+            return active.Length == 0 ? "已关闭。可在全局规则中启用。" :
+                "在" + string.Join("、", active) + "前保留副本。可在全局规则中调整。";
+        }
+
+        internal async Task<bool> CreateOperationPointAsync(Word.Document doc, BackupOperation kind, CancellationToken token,
+            bool required = false)
+        {
+            if (kind != BackupOperation.Repair)
+            {
+                string rule = kind == BackupOperation.Formatting ? "point_before_format" : "point_before_restore";
+                if ((!required && !SettingsManager.IsRuleEnabled("global", rule)) || doc == null || string.IsNullOrEmpty(doc.Path) ||
+                    !doc.Name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) ||
+                    DocumentBackupService.IsCloudPath(doc.FullName) || doc.FullName.StartsWith(@"\\")) return false;
+                // Restoring a copy is non-destructive. A lost or protected original
+                // must never make recovery of a readable earlier version impossible.
+                if (kind == BackupOperation.Restore && (doc.ReadOnly || !File.Exists(doc.FullName) ||
+                    !new DocumentBackupService.WordSource(doc).CanExportDocx)) return false;
+            }
+            EnsureOperationDocumentIsActive(doc, token);
+            string point = await DocumentBackupService.CreateAsync(new DocumentBackupService.WordSource(doc),
+                TimelineDirectory, token, operation: kind, liveSnapshot: required);
+            EnsureOperationDocumentIsActive(doc, token);
+            RememberBackup(doc, point);
+            return true;
+        }
         private BackupSpace space;
         private bool ManagingBackups => managementButtons.Visibility == Visibility.Visible;
 
         private void ShowManagement(bool editing)
         {
             historyTools.Visibility = historyList.Visibility = historyEmpty.Visibility = Visibility.Collapsed;
-            refreshHistory.Visibility = lookupBackups.Visibility = Visibility.Collapsed;
+            inspectHistory.Visibility = refreshHistory.Visibility = lookupBackups.Visibility = Visibility.Collapsed;
             versionCommands.Visibility = historyActions.Visibility = Visibility.Collapsed;
             managementButtons.Visibility = Visibility.Visible;
             detailsEditor.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
@@ -28,6 +70,7 @@ namespace Manuscript_guide.UI
         private void EndManagement()
         {
             if (!ManagingBackups) return;
+            ResetInspection();
             detailsEditor.Visibility = spacePage.Visibility = managementButtons.Visibility = Visibility.Collapsed;
             refreshHistory.Visibility = lookupBackups.Visibility = historyActions.Visibility = Visibility.Visible;
             space = null;
@@ -121,6 +164,11 @@ namespace Manuscript_guide.UI
         private async void ApplyManagement_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle || !ManagingBackups || !MatchesActiveManuscript()) return;
+            if (inspectionPage.Visibility == Visibility.Visible)
+            {
+                await ConfirmTransferAsync();
+                return;
+            }
             if (space == null)
             {
                 await SaveDetailsAsync(detailsName.Text, detailsNotes.Text, detailsPin.IsChecked == true);

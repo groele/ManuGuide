@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Packaging;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Xml;
 
 namespace Manuscript_guide.Services
 {
@@ -28,6 +30,8 @@ namespace Manuscript_guide.Services
         private const string FileName = "manuscript.docx";
         private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
         private static readonly StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
+        private static string DefaultRoot => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ManuscriptGuide", "Versions");
         private readonly string source, root, fingerprint;
         private readonly Lazy<ManuscriptGitProcess> git;
         internal string Repository { get; }
@@ -36,8 +40,7 @@ namespace Manuscript_guide.Services
         internal ManuscriptVersionStore(string path, string root = null)
         {
             source = LocalPath(path);
-            this.root = Path.GetFullPath(root ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ManuscriptGuide", "Versions"));
+            this.root = Path.GetFullPath(root ?? DefaultRoot);
             using (var sha = SHA256.Create())
                 fingerprint = Hex(sha.ComputeHash(Utf8.GetBytes(source.ToUpperInvariant())));
             // Leave room for objects/pack/pack-<id>.pack on hosts with MAX_PATH.
@@ -387,7 +390,58 @@ namespace Manuscript_guide.Services
         internal void Restore(string id, string destination, CancellationToken token) =>
             WriteCopy(ReadCommit(id, token), destination, token);
 
-        internal void WriteCopy(byte[] bytes, string destination, CancellationToken token)
+        // Build a standalone one-paragraph package. No relationships, styles, revisions,
+        // properties or markup from either source document are carried into the excerpt.
+        internal static void SaveParagraph(string text, string destination, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(text) || text.IndexOfAny(new[] { '\r', '\n', '\v', '\f', '\u2028', '\u2029' }) >= 0)
+                throw new InvalidOperationException("请选择一个含有文字的正文段落。");
+            const string w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            const string main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+            const string relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+            using (var stream = new MemoryStream())
+            {
+                using (var package = Package.Open(stream, FileMode.Create, FileAccess.ReadWrite))
+                {
+                    var part = package.CreatePart(new Uri("/word/document.xml", UriKind.Relative), main, CompressionOption.Normal);
+                    package.CreateRelationship(part.Uri, TargetMode.Internal, relationship);
+                    using (var output = part.GetStream(FileMode.Create, FileAccess.Write))
+                    using (var xml = XmlWriter.Create(output, new XmlWriterSettings { Encoding = Utf8 }))
+                    {
+                        xml.WriteStartElement("w", "document", w);
+                        xml.WriteStartElement("w", "body", w);
+                        xml.WriteStartElement("w", "p", w);
+                        xml.WriteStartElement("w", "r", w);
+                        for (int start = 0; start < text.Length;)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            int end = text.IndexOf('\t', start);
+                            if (end < 0) end = text.Length;
+                            if (end != start)
+                            {
+                                xml.WriteStartElement("w", "t", w);
+                                xml.WriteAttributeString("xml", "space", null, "preserve");
+                                xml.WriteString(text.Substring(start, end - start));
+                                xml.WriteEndElement();
+                            }
+                            if (end < text.Length) xml.WriteElementString("w", "tab", w, "");
+                            start = end + 1;
+                        }
+                        xml.WriteEndDocument();
+                    }
+                }
+                var bytes = stream.ToArray();
+                if (PackageReader.VersionText(bytes, token) != text + "\r")
+                    throw new InvalidOperationException("段落校验失败，未写入文件。");
+                WriteNewCopy(bytes, destination, token, null, DefaultRoot);
+            }
+        }
+
+        internal void WriteCopy(byte[] bytes, string destination, CancellationToken token) =>
+            WriteNewCopy(bytes, destination, token, source, root);
+
+        private static void WriteNewCopy(byte[] bytes, string destination, CancellationToken token, string source, string root)
         {
             string path = LocalPath(destination);
             if (string.Equals(path, source, IgnoreCase) || path.StartsWith(root + "\\", IgnoreCase) || File.Exists(path))

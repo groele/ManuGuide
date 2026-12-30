@@ -5,6 +5,45 @@
     <StackPanel>
         <TextBlock Text="按规则批量修复" FontWeight="SemiBold" FontSize="17"/>
         <TextBlock x:Name="scopeSummary" TextWrapping="Wrap" LineHeight="20" Margin="0,5,0,0" Foreground="{DynamicResource PaneSecondary}"/>
+        <Expander x:Name="profiles" Header="常用方案" Margin="0,10,0,0" Foreground="{DynamicResource PaneText}"
+                  Expanded="Profiles_Expanded" Collapsed="Profiles_Collapsed">
+            <StackPanel Margin="0,6,0,0">
+                <StackPanel x:Name="profileActions">
+                    <DockPanel x:Name="profileSelect" Margin="0,0,0,4">
+                        <Button x:Name="useProfile" Content="套用" DockPanel.Dock="Right" Style="{DynamicResource SoftButton}"
+                                Padding="10,5" Margin="6,0,0,0" Click="UseProfile_Click" ToolTip="仅勾选当前范围匹配的规则，不会修改文档"/>
+                        <ComboBox x:Name="profileList" DisplayMemberPath="Name" MinHeight="32" MaxDropDownHeight="215"
+                                  SelectionChanged="ProfileList_Changed" AutomationProperties.Name="已保存的批量规则方案"/>
+                    </DockPanel>
+                    <DockPanel>
+                        <Button x:Name="deleteProfile" Content="删除…" DockPanel.Dock="Right" Click="EditProfile_Click"
+                                Style="{DynamicResource GhostButton}" Padding="6,4"/>
+                        <Button x:Name="updateProfile" Content="更新…" DockPanel.Dock="Right" Click="EditProfile_Click"
+                                Style="{DynamicResource GhostButton}" Padding="6,4" ToolTip="用当前勾选的规则更新所选方案"/>
+                        <Button x:Name="newProfile" Content="保存为方案…" HorizontalAlignment="Left" Padding="4,4"
+                                Style="{DynamicResource GhostButton}" Foreground="{DynamicResource PaneAccent}" Click="EditProfile_Click"/>
+                    </DockPanel>
+                </StackPanel>
+                <StackPanel x:Name="profileEditor" Visibility="Collapsed" PreviewKeyDown="ProfileEditor_KeyDown">
+                    <TextBlock x:Name="profilePrompt" TextWrapping="Wrap" LineHeight="19"/>
+                    <TextBox x:Name="profileName" MaxLength="40" FontSize="13" Margin="0,5,0,0" MinHeight="31"
+                             AutomationProperties.Name="方案名称" VerticalContentAlignment="Center"/>
+                    <UniformGrid Columns="2" Margin="-3,6,-3,0">
+                        <Button x:Name="cancelProfile" Content="取消" Click="CancelProfile_Click" Margin="3,0"/>
+                        <Button x:Name="confirmProfile" Click="ConfirmProfile_Click" Margin="3,0" Style="{DynamicResource SoftButton}"/>
+                    </UniformGrid>
+                </StackPanel>
+                <TextBlock x:Name="profileStatus" TextWrapping="Wrap" LineHeight="18" FontSize="12" Margin="1,4,1,0"
+                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneSecondary}"/>
+                <Expander x:Name="unmatched" Visibility="Collapsed" Header="查看未匹配规则" FontSize="12"
+                          Foreground="{DynamicResource PaneText}" Margin="0,4,0,0">
+                    <ScrollViewer MaxHeight="108" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <TextBlock x:Name="unmatchedDetails" TextWrapping="Wrap" LineHeight="18" Margin="4,3,4,0"
+                                   Foreground="{DynamicResource PaneSecondary}"/>
+                    </ScrollViewer>
+                </Expander>
+            </StackPanel>
+        </Expander>
         <Border x:Name="skipNote" Background="{DynamicResource PaneSubtle}" Padding="9,6" Margin="0,8,0,0" CornerRadius="5">
             <StackPanel>
                 <TextBlock x:Name="skipSummary" TextWrapping="Wrap" FontSize="12" LineHeight="18" Foreground="{DynamicResource PaneSecondary}"/>
@@ -13,12 +52,12 @@
                 </Expander>
             </StackPanel>
         </Border>
-        <DockPanel Margin="0,10,0,6">
+        <DockPanel x:Name="choiceSummary" Margin="0,10,0,6">
             <Button x:Name="clearRules" DockPanel.Dock="Right" Content="清空" Padding="8,5" Style="{DynamicResource GhostButton}" Click="SelectRules_Click"/>
             <Button x:Name="allRules" DockPanel.Dock="Right" Content="全选" Padding="8,5" Style="{DynamicResource GhostButton}" Click="SelectRules_Click"/>
             <TextBlock x:Name="selectionSummary" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
         </DockPanel>
-        <Border BorderThickness="1" BorderBrush="{DynamicResource PaneLine}" CornerRadius="6" Padding="2">
+        <Border x:Name="choiceList" BorderThickness="1" BorderBrush="{DynamicResource PaneLine}" CornerRadius="6" Padding="2">
           <ScrollViewer MaxHeight="252" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl x:Name="rules" AutomationProperties.Name="本次修复规则">
                 <ItemsControl.ItemTemplate>
@@ -51,9 +90,101 @@
             </ItemsControl>
           </ScrollViewer>
         </Border>
+        <Expander x:Name="preview" Header="逐项预览" Margin="0,10,0,0" Foreground="{DynamicResource PaneText}"
+                  Expanded="Preview_Expanded" Collapsed="Preview_Collapsed">
+            <StackPanel Margin="0,6,0,0">
+                <ComboBox x:Name="previewFilter" AutomationProperties.Name="按本次处理状态筛选预览" MinHeight="30"
+                          SelectedIndex="0" SelectionChanged="PreviewFilter_Changed">
+                    <ComboBoxItem x:Name="previewAll" Content="全部建议"/>
+                    <ComboBoxItem x:Name="previewReady" Content="将修复"/>
+                    <ComboBoxItem x:Name="previewSkipped" Content="将跳过"/>
+                    <ComboBoxItem x:Name="previewOmitted" Content="可重新加入"/>
+                </ComboBox>
+                <StackPanel x:Name="previewSearchBar" Visibility="Collapsed" Margin="0,5,0,0">
+                    <DockPanel>
+                        <Button x:Name="clearPreviewSearch" DockPanel.Dock="Right" Content="清除" IsEnabled="False"
+                                AutomationProperties.Name="清除预览查找" Click="ClearPreviewSearch_Click"
+                                Style="{DynamicResource GhostButton}" Padding="5,4" Margin="4,0,0,0"/>
+                        <TextBlock Text="查找" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <TextBox x:Name="previewSearch" TextChanged="PreviewSearch_Changed" MaxLength="160"
+                                 VerticalContentAlignment="Center" MinHeight="30"
+                                 ToolTip="查找原文、建议、规则名或跳过原因。仅影响预览列表。"
+                                 AutomationProperties.Name="在预览中查找原文、建议、规则名或跳过原因"/>
+                    </DockPanel>
+                    <TextBlock x:Name="searchSummary" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
+                               Foreground="{DynamicResource PaneSecondary}" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+                <TextBlock x:Name="previewHint" Foreground="{DynamicResource PaneSecondary}" FontSize="12"
+                           TextWrapping="Wrap" Margin="0,5,0,4" LineHeight="18"/>
+                <ListBox x:Name="previewList" AutomationProperties.Name="按正文位置排列的改动预览"
+                         AutomationProperties.HelpText="使用上下键移动，空格键切换本次跳过或重新加入。"
+                         PreviewKeyDown="PreviewList_KeyDown"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         VirtualizingPanel.ScrollUnit="Pixel" MaxHeight="256" Background="Transparent"
+                         BorderThickness="0" Padding="0">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Description}"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="surface" Padding="4,7" BorderThickness="0,0,0,1"
+                                                BorderBrush="{DynamicResource PaneLine}" Background="Transparent">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                <Setter TargetName="surface" Property="Background" Value="{DynamicResource PaneHover}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button Content="{Binding Action}" Visibility="{Binding ActionVisibility}" Click="ToggleItem_Click"
+                                            AutomationProperties.Name="{Binding AccessibleAction}"
+                                            Style="{DynamicResource GhostButton}" Padding="5,3" DockPanel.Dock="Right"
+                                            ToolTip="仅影响本次修复，不更改常用方案或原文"/>
+                                    <TextBlock Text="{Binding Item.Position}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource PaneSecondary}" FontSize="12"/>
+                                </DockPanel>
+                                <TextBlock Text="{Binding Item.Rule}" FontWeight="SemiBold" Foreground="{DynamicResource PaneText}"
+                                           TextWrapping="Wrap" Margin="0,2,0,3"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                    <TextBlock Text="原文" Foreground="{DynamicResource PaneSecondary}" Margin="0,0,8,0" LineHeight="19"/>
+                                    <TextBlock Text="{Binding Item.Before}" Grid.Column="1" TextWrapping="Wrap" LineHeight="19"
+                                               Foreground="{DynamicResource PaneText}"/>
+                                    <TextBlock Text="建议" Grid.Row="1" Foreground="{DynamicResource PaneSecondary}" LineHeight="19"/>
+                                    <TextBlock Text="{Binding Item.After}" Grid.Row="1" Grid.Column="1" TextWrapping="Wrap" LineHeight="19"
+                                               Foreground="{DynamicResource PaneAccent}"/>
+                                </Grid>
+                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="12" LineHeight="18"
+                                           Foreground="{DynamicResource PaneSecondary}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="previewEmpty" Text="没有符合条件的建议。" Margin="0,3" TextWrapping="Wrap"
+                           Foreground="{DynamicResource PaneSecondary}" Visibility="Collapsed"/>
+            </StackPanel>
+        </Expander>
+        <TextBlock x:Name="staleMessage" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,8,0,0"
+                   AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneWarning}"/>
         <TextBlock x:Name="backupSummary" TextWrapping="Wrap" LineHeight="18" Margin="0,9" FontSize="12"
                    Foreground="{DynamicResource PaneSecondary}"/>
         <Button x:Name="applyRules" Click="Apply_Click" MinHeight="36" IsEnabled="False"
-                Style="{DynamicResource PrimaryButton}"/>
+                AutomationProperties.LiveSetting="Polite" Style="{DynamicResource PrimaryButton}"/>
     </StackPanel>
 </UserControl>

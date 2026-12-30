@@ -335,7 +335,8 @@ namespace Manuscript_guide.Services
                 {
                     // Cleanup and backup preferences are checked when invoked.
                     // They cannot affect scanner candidates or cached positions.
-                    if (entry.Key == "global.auto_backup_before_bulk_fix" || entry.Key == "global.recover_orphan_shading" ||
+                    if (entry.Key == "global.point_before_format" || entry.Key == "global.point_before_restore" ||
+                        entry.Key == "global.auto_backup_before_bulk_fix" || entry.Key == "global.recover_orphan_shading" ||
                         entry.Key == "global.preserve_user_highlights") continue;
                     AppendString(sb, entry.Key);
                     sb.Append(entry.Value).Append(';');

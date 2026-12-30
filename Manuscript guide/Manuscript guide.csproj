@@ -283,12 +283,14 @@
     <Compile Include="Services\JournalRevision.cs" />
     <Compile Include="Services\ManuscriptGitProcess.cs" />
     <Compile Include="Services\ManuscriptVersionStore.cs" />
+    <Compile Include="Services\ManuscriptParagraphRestore.cs" />
     <Compile Include="Services\ManuscriptVersionSync.cs" />
     <Compile Include="Services\VersionChannels.cs" />
     <Compile Include="Services\ManuscriptVersionDiff.cs" />
     <Compile Include="Services\ManuscriptComparison.cs" />
     <Compile Include="Services\ManuscriptContinuation.cs" />
     <Compile Include="UI\ManuscriptComparisonDialog.cs" />
+    <Compile Include="UI\ManuscriptParagraphPreview.cs" />
     <Compile Include="UI\ManuscriptVersionDialog.cs" />
     <Compile Include="UI\ManuscriptCloudDialog.cs" />
     <Compile Include="UI\TaskPaneVersions.cs" />
@@ -349,11 +351,19 @@
     <Compile Include="Services\SubscriptFormatter.cs" />
     <Compile Include="Services\DocumentBackupService.cs" />
     <Compile Include="Services\TimedBackupPlan.cs" />
+    <Compile Include="Services\BackupIdentity.cs" />
+    <Compile Include="Services\BackupInspection.cs" />
+    <Compile Include="Services\BackupTransfer.cs" />
+    <Compile Include="Services\BackupFolders.cs" />
+    <Compile Include="Services\PaneWidthPreferences.cs" />
+    <Compile Include="Services\BatchRuleProfiles.cs" />
+    <Compile Include="Services\BatchPreview.cs" />
     <Compile Include="Services\BackupTimeline.cs" />
     <Compile Include="Services\BackupDetails.cs" />
     <Compile Include="Services\DocumentFormatComparison.cs" />
     <Compile Include="UI\TaskPaneBackupDetails.cs" />
     <Compile Include="UI\TaskPaneTimeline.cs" />
+    <Compile Include="UI\TaskPaneBackupInspection.cs" />
     <Compile Include="Services\DocumentSnapshotBuilder.cs" />
     <Compile Include="Services\FormattingQueryPlan.cs" />
     <Compile Include="Services\ScannerOrchestrator.cs" />
@@ -395,7 +405,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>3.10.0.0</ApplicationVersion>
+    <ApplicationVersion>4.0.0.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

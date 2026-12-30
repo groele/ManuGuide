@@ -30,6 +30,9 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.Drawing" />
     <Reference Include="WindowsBase" />
@@ -48,6 +51,8 @@
     <Compile Include="Program.cs" />
     <Compile Include="ScanSafetyTests.cs" />
     <Compile Include="BackupSafetyTests.cs" />
+    <Compile Include="ManuscriptFolderTests.cs" />
+    <Compile Include="BackupTransferTests.cs" />
     <Compile Include="CorrectionTests.cs" />
     <Compile Include="ReviewTests.cs" />
     <Compile Include="JournalScannerTests.cs" />
@@ -122,6 +127,9 @@
     <ProjectReference Include="..\..\Manuscript guide\Manuscript guide.csproj">
       <Project>{7C525405-9549-4280-ADB5-D75CA7FEB18B}</Project>
       <Name>Manuscript guide</Name>
+      <!-- Both projects target only net472. Package validation references the
+           built DLL without loading NuGet's multi-target negotiation tasks. -->
+      <SkipGetTargetFrameworkProperties Condition="'$(ManuGuidePackageOnly)' == 'true'">true</SkipGetTargetFrameworkProperties>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

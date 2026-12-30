@@ -1,5 +1,25 @@
 # Changelog
 
+## v4.0.0 - 2026-12-30
+
+- Recheck volume identity, the verified copy and destination history before relinking backup history. Detect interrupted registrations, resume only after explicit confirmation and paginate inspection warnings.
+- Search batch previews, revisit skipped rows by keyboard and retain choices across an empty result filter. Report unfinished repairs on cancellation.
+- Page through long multilingual selection previews and return to the first change. Check the replaced paragraph after the edit.
+- Preserve pane width through temporary window constraints. Improve nested scrolling, keyboard focus and high-contrast controls in floating panes.
+- Inspect manuscript backups without writing to the source or history. Explicitly continue a registered local history and schedule after moving a manuscript between volumes. Require a separate confirmation when the selected file differs from the latest verified copy in the manuscript's dedicated backup folder.
+- Preview a paragraph from either side of the current manuscript's version comparison and restore its plain text to a checked Word selection. Require a live recovery point and group the change into one undo step.
+- Inspect batch corrections individually and exclude specific changes. Preserve the narrowed selection when a bulk command is invoked from the ribbon.
+- Keep compact and floating module panes accessible during window, docking and display changes. Add search shortcuts to Keywords and Settings and measure startup and switching for all seven panes.
+- Build signed VSTO manifests and the installer with a pinned repository-local Office toolchain. Verify the payload and exercise upgrades in an isolated directory and registry key.
+
+### Backup and version management
+
+- Add adaptive checks at 5, 10 or 30 minutes, optional 30-day tiered retention and separate pre-operation recovery points. Existing schedules keep their interval and ten-copy policy.
+- Keep annotations and pins when a registered manuscript is renamed or moved on the same volume. New files at a previously registered address start their own history.
+- Allow batch rule selections to be saved locally and matched against current results. Require explicit confirmation to apply changes.
+- Copy or export a full changed paragraph as plain text from either side of the version viewer. Preserve the original document.
+- Remember docked widths per ribbon module and improve task pane keyboard and accessibility support.
+
 ## v3.10.0 - 2026-12-30
 
 ### Added

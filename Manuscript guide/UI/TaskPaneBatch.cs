@@ -29,19 +29,42 @@ namespace Manuscript_guide.UI
             repairScroll.ScrollToTop();
         }
 
+        // A ribbon command must not discard a narrower draft, even if another
+        // Word pane is active. Only the preview's own button confirms its rows.
+        private bool ReturnToBatchPreview()
+        {
+            if (!IsCurrentWindow || !batchPicker.HasPendingScope(displayedReview, currentSnapshot))
+                return false;
+            Visibility = Visibility.Visible;
+            if (!CanPreviewBatch)
+            {
+                ShowReviewPanel();
+                ShowToast("当前筛选中没有可预览的建议。请调整筛选后核对已保留的选择。");
+                return true;
+            }
+            ShowPanel("repairs");
+            batchPicker.RevealPendingScope();
+            ShowToast("已保留你的勾选和跳过项。请核对预览后点击「修复所选项」。");
+            return true;
+        }
+
         private async void ApplyBatchRules_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle || panelRepairs.Visibility != Visibility.Visible || !btnFixAllModule.IsEnabled) return;
             var plan = displayedReview;
             var selected = batchPicker.SelectedRules(plan);
             if (selected.Count == 0) return;
+            var preview = batchPicker.Preview;
+            var omitted = batchPicker.Omitted;
             ShowReviewPanel();
-            if (ReferenceEquals(plan, displayedReview)) await FixCurrentIssuesAsync(false, selected);
+            if (ReferenceEquals(plan, displayedReview)) await FixCurrentIssuesAsync(false, selected, preview, omitted);
         }
 
-        internal async Task FixCurrentIssuesAsync(bool isFullFix, ISet<string> selectedRules = null)
+        internal async Task FixCurrentIssuesAsync(bool isFullFix, ISet<string> selectedRules = null,
+            BatchPreview preview = null, ISet<IssueItem> omitted = null)
         {
             if (!IsIdle || currentIssues == null || currentIssues.Count == 0) return;
+            if (preview == null && ReturnToBatchPreview()) return;
             if (!scanComplete || scanTruncated)
             {
                 ShowToast("检测未完成或结果已截断，请缩小检测范围后再批量修复。");
@@ -64,7 +87,16 @@ namespace Manuscript_guide.UI
             // Freeze the displayed selection before yielding to the backup operation.
             var plan = displayedReview;
             if (plan == null) return;
-            var sortedIssues = selectedRules == null ? plan.Changes : plan.ChangesForRules(selectedRules);
+            var batch = preview ?? new BatchPreview(plan, currentSnapshot);
+            bool CurrentBatch() => ReferenceEquals(plan, displayedReview) && reviewIndex?.Matches(currentIssues) == true &&
+                (preview == null ? batch.IsCurrent(plan, currentSnapshot) :
+                    ReferenceEquals(preview, batchPicker.Preview) && batchPicker.Ready(plan, currentSnapshot));
+            if (!CurrentBatch())
+            {
+                ShowToast("预览、方案或期刊已变化，请重新扫描后核对。");
+                return;
+            }
+            var sortedIssues = batch.Select(selectedRules, omitted);
             if (sortedIssues.Count == 0)
             {
                 ShowToast("当前列表没有可批量修复的建议。请逐条确认剩余项目。");
@@ -92,6 +124,23 @@ namespace Manuscript_guide.UI
             }
 
             OperationCoordinator.Lease operation = null;
+            int fixedCount = 0, failedCount = 0, skippedCount = 0;
+            int initialManual = plan.ManualCount + (plan.Changes.Count - batch.Changes.Length);
+            int manualCount = initialManual;
+            bool hasJournalRules = sortedIssues.Exists(i => i.Type == "custom");
+            string journalId = SettingsManager.Current.ActiveJournalId;
+            void ReportInterrupted(string reason)
+            {
+                // Only count outcomes that reached the end of their write attempt.
+                // The loop cursor may already point at the next item on cancellation.
+                int skipped = skippedCount + manualCount - initialManual;
+                int completed = fixedCount + skipped + failedCount;
+                progressAudit.Value = 100.0 * completed / sortedIssues.Count;
+                string details = $"已修复 {fixedCount} 处，未处理 {sortedIssues.Count - completed} 处。" +
+                    (skipped == 0 ? "" : $"跳过 {skipped} 处。") + (failedCount == 0 ? "" : $"失败 {failedCount} 处。");
+                txtFooterStatus.Text = reason + details + (fixedCount > 0 ? "已完成的修改保留。" : "") + "请重新扫描。";
+                ShowToast(details);
+            }
 
             try
             {
@@ -101,14 +150,13 @@ namespace Manuscript_guide.UI
                 string backupPath = null;
                 if (SettingsManager.IsRuleEnabled("global", "auto_backup_before_bulk_fix"))
                 {
-                    txtFooterStatus.Text = "正在建立并校验修复前备份…";
+                    txtFooterStatus.Text = "正在建立并校验恢复点。按 Esc 可取消。";
                     await YieldToWordUiAsync(cancellationToken);
                     try
                     {
                         EnsureOperationDocumentIsActive(doc, cancellationToken);
-                        backupPath = await DocumentBackupService.CreateAsync(doc, cancellationToken);
-                        EnsureOperationDocumentIsActive(doc, cancellationToken);
-                        RememberBackup(doc, backupPath);
+                        await CreateOperationPointAsync(doc, BackupOperation.Repair, cancellationToken);
+                        backupPath = lastBackupFile;
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception backupError)
@@ -123,8 +171,7 @@ namespace Manuscript_guide.UI
                     }
                 }
 
-                // Saving before backup can update fields or document text.
-                // Revalidate after the backup boundary and before the first write.
+                // The user may have edited the document while the snapshot was being verified.
                 if (!DocumentStateManager.IsSnapshotCurrent(doc, currentSnapshot, out string postBackupReason))
                 {
                     DocumentStateManager.InvalidateDocument(doc);
@@ -140,12 +187,10 @@ namespace Manuscript_guide.UI
                     return;
                 }
 
+                if (!CurrentBatch())
+                    throw new InvalidOperationException("预览、方案或期刊已变化，尚未写入任何修改。");
                 if (selectionSession != null && !selectionSession.Matches(doc))
                     throw new InvalidOperationException(StaleScope);
-                int fixedCount = 0;
-                int failedCount = 0;
-                int skippedCount = 0;
-                int manualCount = plan.ManualCount;
                 BodyCheckpoint bodyAtYield = null;
                 const int batchSize = 8;
                 int batchEnd = 0;
@@ -156,6 +201,8 @@ namespace Manuscript_guide.UI
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         EnsureOperationDocumentIsActive(doc, cancellationToken);
+                        if (hasJournalRules && SettingsManager.Current.ActiveJournalId != journalId)
+                            throw new InvalidOperationException("当前期刊已切换。");
                         if (!WordWriteGuard.TryValidateDocument(doc, out var beforeWrite))
                             throw new InvalidOperationException(beforeWrite);
                         if (bodyAtYield != null && (!bodyAtYield.Matches(doc) ||
@@ -163,6 +210,7 @@ namespace Manuscript_guide.UI
                             throw new InvalidOperationException("分批修复期间正文被其他操作改动，已保留完成的批次。");
                         int beforeBatch = fixedCount, scopedDelta = 0;
                         int limit = Math.Min(batchStart + batchSize, sortedIssues.Count);
+                        Action<IssueItem> checkJournal = null;
                         var slice = System.Diagnostics.Stopwatch.StartNew();
                         RunWithWordUiPaused(() =>
                         {
@@ -176,7 +224,13 @@ namespace Manuscript_guide.UI
                                     if (i > batchStart && slice.ElapsedMilliseconds >= 32) break;
                                     batchEnd = i + 1;
                                     IssueItem issue = sortedIssues[i];
-                                    IssueMetadataService.Enrich(issue);
+                                    if (issue.Type == "custom")
+                                    {
+                                        // Rebuild once per UI slice, after possible settings changes.
+                                        if (checkJournal == null) checkJournal = JournalScanner.Reviewer();
+                                        checkJournal(issue);
+                                    }
+                                    else IssueMetadataService.Enrich(issue);
                                     if (!issue.CanAutoFix)
                                     {
                                         manualCount++;
@@ -212,8 +266,10 @@ namespace Manuscript_guide.UI
                                             failedCount++;
                                         }
                                     }
+                                    catch (OperationCanceledException) { throw; }
                                     catch
                                     {
+                                        if (issue.IsFixed) throw;
                                         failedCount++;
                                     }
                                 }
@@ -230,7 +286,7 @@ namespace Manuscript_guide.UI
                         });
 
                         if (refreshProtection) break;
-                        txtFooterStatus.Text = $"正在分批修复... ({Math.Min(batchEnd, sortedIssues.Count)}/{sortedIssues.Count})";
+                        txtFooterStatus.Text = $"已处理 {batchEnd} / {sortedIssues.Count} 处，已修复 {fixedCount} 处。按 Esc 可取消。";
                         progressAudit.Value = 100.0 * batchEnd / sortedIssues.Count;
                         if (batchEnd < sortedIssues.Count)
                         {
@@ -252,14 +308,14 @@ namespace Manuscript_guide.UI
                 if (refreshProtection)
                 {
                     InvalidateChangedProtection();
-                    txtFooterStatus.Text = $"已修复 {fixedCount} 处。" + ProtectionChanged;
+                    ReportInterrupted("修改可能改变参考文献或公式范围，已停止继续修改。");
                     return;
                 }
                 UpdatePendingCount();
                 string scope = plan.Scope != null ? "选区" : plan.Filtered ? "筛选项" : isFullFix || currentModuleType == "all" ? "全部专项" : "本模块";
                 if (selectedRules != null) scope += $"所选 {selectedRules.Count} 条规则";
                 txtFooterStatus.Text = $"{scope}批量修复完成：成功 {fixedCount}，人工确认 {manualCount}（含重叠 {plan.ConflictCount}），跳过 {skippedCount}，失败 {failedCount}。" +
-                    (selectedRules == null ? "" : $" 未选 {plan.Changes.Count - sortedIssues.Count} 处。") +
+                    (selectedRules == null ? "" : $" 未选 {batch.Changes.Length - sortedIssues.Count} 处。") +
                     (string.IsNullOrEmpty(backupPath) ? string.Empty : " 备份已保存。");
                 ShowToast($"{scope}已修复 {fixedCount} 处，失败 {failedCount} 处。");
             }
@@ -272,7 +328,7 @@ namespace Manuscript_guide.UI
                 hasCurrentProtectionSnapshot = false;
                 scanComplete = false;
                 if (IsResultForDocument(doc)) RefreshReview();
-                txtFooterStatus.Text = "批量修复已取消，已完成的批次保留。请重新扫描后继续。";
+                ReportInterrupted("批量修复已取消。");
             }
             catch (Exception ex)
             {
@@ -283,7 +339,7 @@ namespace Manuscript_guide.UI
                 hasCurrentProtectionSnapshot = false;
                 scanComplete = false;
                 if (IsResultForDocument(doc)) RefreshReview();
-                txtFooterStatus.Text = "批量修复已停止，请重新扫描。" + ex.Message;
+                ReportInterrupted("批量修复已停止。" + ex.Message);
             }
             finally
             {

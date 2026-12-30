@@ -60,8 +60,14 @@ namespace Manuscript_guide.UI
         private bool initialized, binding, hasMore;
         private int offset;
 
-        internal ManuscriptVersionDialog(string path, Func<bool> savedAndActive, ManuscriptVersionStore store)
+        private readonly Func<CancellationToken, Task<bool>> beforeRestore;
+        private readonly RestoreParagraphAction restoreParagraph;
+
+        internal ManuscriptVersionDialog(string path, Func<bool> savedAndActive, ManuscriptVersionStore store,
+            Func<CancellationToken, Task<bool>> beforeRestore = null, RestoreParagraphAction restoreParagraph = null)
         {
+            this.beforeRestore = beforeRestore;
+            this.restoreParagraph = restoreParagraph;
             NameScope.SetNameScope(this, new NameScope());
             VersionAppearance.Apply(this, compare);
             this.path = path;
@@ -116,7 +122,9 @@ namespace Manuscript_guide.UI
             ShowMode();
             status.SetResourceReference(TextBlock.ForegroundProperty, "PaneSecondary");
             refresh.ToolTip = "刷新当前路径的版本历史 (F5)";
-            compare.ToolTip = "并排查看选中节点与对照版本的正文，保留下方摘要。";
+            compare.ToolTip = restoreParagraph == null ? "并排查看选中节点与对照版本的正文，保留下方摘要。" :
+                "并排比较两个版本。要恢复一段文字，请先在 Word 中选中要替换的正文，再从比较窗口预览。";
+            AutomationProperties.SetHelpText(compare, (string)compare.ToolTip);
 
             Place(Row("节点说明(_M)", message, commit), Dock.Top);
             var search = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -588,7 +596,7 @@ namespace Manuscript_guide.UI
                 status.Text = $"从 {Short(before)} 到 {(after == null ? "当前已保存稿" : Short(after))}。仅比较可读取的正文。";
                 diff = result;
             }, comparing: true);
-            Present(diff, ShortCaption(before), ShortCaption(after));
+            Present(diff, ShortCaption(before), ShortCaption(after), restoreParagraph);
         }
 
         private async Task ChooseFilesAsync()
@@ -618,12 +626,12 @@ namespace Manuscript_guide.UI
             Present(comparison, left, right);
         }
 
-        private void Present(ManuscriptComparison diff, string left, string right)
+        private void Present(ManuscriptComparison diff, string left, string right, RestoreParagraphAction restore = null)
         {
             if (diff == null || window?.IsVisible != true) return;
             try
             {
-                new ManuscriptComparisonDialog(diff, left, right) { Owner = window }.ShowDialog();
+                new ManuscriptComparisonDialog(diff, left, right, restore) { Owner = window }.ShowDialog();
             }
             catch (Exception) { status.Text = "无法展开并排对照，仍可在下方查看本次比较摘要。"; }
         }
@@ -654,6 +662,7 @@ namespace Manuscript_guide.UI
                 Tell("无法覆盖原稿或已有文件。请换一个文件名。", true);
                 return Task.CompletedTask;
             }
+            bool protectedOriginal = false;
             return RunAsync(withHistory ? "正在另存稿件并接续本机历史…" : "正在另存副本…", token =>
             {
                 if (withHistory) store.ContinueAt(selected.Id, destination, token);
@@ -663,14 +672,18 @@ namespace Manuscript_guide.UI
             {
                 status.Text = withHistory ? $"已接续至 {Short(selected)}。请在 Word 中打开新稿，云端同步需另行设置。" :
                     $"已另存 {Short(selected)} 的副本，未附带历史。原稿保持不变。";
+                if (protectedOriginal) status.Text += " 已建立恢复前副本。";
                 status.ToolTip = WrappedTip(file);
                 preview.Text = (withHistory ? "新稿位置" : "副本位置") + "\r\n" + file;
                 preview.ScrollToHome();
-            }, writes: true);
+            }, writes: true, prepare: async token =>
+            {
+                if (beforeRestore != null) protectedOriginal = await beforeRestore(token);
+            });
         }
 
         private async Task RunAsync<T>(string progress, Func<CancellationToken, T> operation, Action<T> success,
-            bool writes = false, bool comparing = false)
+            bool writes = false, bool comparing = false, Func<CancellationToken, Task> prepare = null)
         {
             if (active != null) return;
             using (var source = new CancellationTokenSource())
@@ -686,6 +699,7 @@ namespace Manuscript_guide.UI
                 UpdateActions();
                 try
                 {
+                    if (prepare != null) await prepare(source.Token);
                     var value = await Task.Run(() => operation(source.Token), source.Token);
                     // Respect a late cancellation except when a write has already succeeded.
                     if (!writes) source.Token.ThrowIfCancellationRequested();

@@ -21,7 +21,7 @@ namespace Manuscript_guide.UI
             try
             {
                 var doc = host == null ? null : GetActiveDocument();
-                RefreshTimedBackup(TimedBackupPlan.ForDocument(doc));
+                RefreshTimedBackup(TimedBackupPlan.ForDocument(doc, TimelineDirectory));
             }
             catch (Exception ex)
             {
@@ -38,15 +38,28 @@ namespace Manuscript_guide.UI
             try
             {
                 shownPlan = plan;
+                pointHint.Text = PointSummary();
                 if (timedInterval.ItemsSource == null)
-                    timedInterval.ItemsSource = TimedBackupPlan.Intervals.Select(n => n == 0 ? "关闭" : $"每 {n} 分钟").ToArray();
+                    timedInterval.ItemsSource = TimedBackupPlan.Intervals.Select(n => n == 0 ? "关闭" :
+                        n == TimedBackupPlan.Smart ? "智能（5–30 分钟）" : $"每 {n} 分钟").ToArray();
                 timedInterval.SelectedIndex = Array.IndexOf(TimedBackupPlan.Intervals, plan?.Minutes ?? 0);
                 timedInterval.IsEnabled = plan != null && !plan.Running;
-                openTimedCopies.IsEnabled = plan != null && Directory.Exists(plan.Folder);
-                timedStatus.Text = plan == null ? "请先保存为本地 DOCX。" :
-                    plan.Minutes == 0 ? "按文件路径设置，立即生效。" :
+                retentionRow.Visibility = plan?.Enabled == true ? Visibility.Visible : Visibility.Collapsed;
+                timedRetention.SelectedIndex = plan?.Tiered == true ? 1 : 0;
+                timedRetention.IsEnabled = plan != null && !plan.Running;
+                timedHint.Visibility = plan == null ? Visibility.Collapsed : Visibility.Visible;
+                timedHint.Text = plan?.Enabled != true ? "选择间隔后立即生效，副本包含尚未保存的编辑。" :
+                    plan.Tiered ? "近 1 小时每 5 分钟、近 24 小时每小时、近 30 天每天各留一份。固定项另外保留。" :
+                    "保留最近 10 份通过校验的定时副本。固定项另外保留。";
+                timedOrigin.Visibility = plan?.OriginalPath == null ? Visibility.Collapsed : Visibility.Visible;
+                timedOrigin.Text = plan?.OriginalPath == null ? "" : "已关联原稿 · " + Path.GetFileName(plan.OriginalPath);
+                timedOrigin.ToolTip = plan?.OriginalPath;
+                RefreshBackupLocation(plan);
+                timedStatus.Text = plan == null ? "定时备份仅适用于本地 DOCX。" :
+                    !plan.Enabled ? "定时备份已关闭" :
                     plan.Running ? "正在备份…" :
                     (plan.Status == null ? "" : plan.Status + "\n") +
+                    (plan.Adaptive ? $"当前 {plan.EffectiveMinutes} 分钟 · " : "") +
                     (plan.DueUtc <= DateTime.UtcNow ? "等待空闲时检查" : "下次检查 " + plan.DueUtc.ToLocalTime().ToString("HH:mm"));
             }
             finally { settingInterval = false; }
@@ -58,27 +71,47 @@ namespace Manuscript_guide.UI
             try
             {
                 var doc = GetActiveDocument();
-                if (!ReferenceEquals(shownPlan, TimedBackupPlan.ForDocument(doc))) return;
+                if (!ReferenceEquals(shownPlan, TimedBackupPlan.ForDocument(doc, TimelineDirectory))) return;
                 int minutes = TimedBackupPlan.Intervals[timedInterval.SelectedIndex];
-                if (minutes > 0 && (doc.ReadOnly || !new DocumentBackupService.WordSource(doc).CanExportDocx))
+                if (minutes != 0 && (doc.ReadOnly || !new DocumentBackupService.WordSource(doc).CanExportDocx))
                     throw new IOException("请选择可编辑、无保护且不含宏或签名的普通本地 DOCX。");
-                shownPlan.Configure(minutes, DateTime.UtcNow);
+                bool tiered = sender == timedRetention ? timedRetention.SelectedIndex == 1 :
+                    minutes == TimedBackupPlan.Smart || shownPlan.Tiered;
+                shownPlan.Configure(minutes, DateTime.UtcNow, tiered);
             }
             catch (Exception ex) { ShowNotice(ex.Message, "定时备份设置未生效", MessageBoxButton.OK, MessageBoxImage.Warning); }
             finally { LoadTimedBackup(); }
         }
 
-        private void OpenTimedCopies_Click(object sender, RoutedEventArgs e)
+        private void RefreshBackupLocation(TimedBackupPlan plan)
         {
+            string home = null;
+            string label = "保存稿件后可用";
+            string tip = null;
             try
             {
-                if (shownPlan == null || !ReferenceEquals(shownPlan, TimedBackupPlan.ForDocument(GetActiveDocument())))
-                { LoadTimedBackup(); return; }
-                PackageReader.ValidateLocal(shownPlan.Folder);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                    { FileName = shownPlan.Folder, UseShellExecute = true });
+                // Cloud manuscripts can have manual backups without a local timer.
+                var folders = plan?.Folders ?? CurrentBackupFolders();
+                if (folders != null)
+                {
+                    label = Path.GetFileName(folders.Home);
+                    home = tip = folders.Home;
+                }
             }
-            catch (Exception ex) { ShowNotice(ex.Message, "无法打开定时副本目录", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception ex)
+            {
+                label = "暂时无法确认位置";
+                tip = ex.Message;
+            }
+            backupLocationName.Text = label;
+            openBackupLocation.Tag = home;
+            openBackupLocation.ToolTip = tip;
+            openBackupLocation.IsEnabled = home != null;
+        }
+
+        private void OpenBackupLocation_Click(object sender, RoutedEventArgs e)
+        {
+            if (openBackupLocation.Tag is string home) OpenBackupDirectory(home);
         }
 
         internal void OnOpenSettingsRequested()

@@ -1307,19 +1307,43 @@
                             <Button Content="保存副本" Tag="backup" Margin="3,1" Height="34" Click="StartOverviewScan_Click"/>
                             <Button Content="恢复时间线" Margin="3,1" Height="34" Style="{StaticResource SoftButton}" Click="OpenTimeline_Click"/>
                         </UniformGrid>
-                        <DockPanel Margin="1,14,1,4">
-                            <TextBlock Text="本稿定时备份" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <ComboBox x:Name="timedInterval" MinHeight="32" AutomationProperties.Name="本稿定时备份间隔"
-                                      SelectionChanged="TimedInterval_Changed" ToolTip="按本地文件路径记住选择，立即生效。"/>
+                        <DockPanel Margin="1,10,1,2">
+                            <TextBlock Text="备份位置" VerticalAlignment="Center" Width="82"/>
+                            <Button x:Name="openBackupLocation" Click="OpenBackupLocation_Click" IsEnabled="False"
+                                    Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}"
+                                    Padding="5,5" HorizontalContentAlignment="Stretch" ToolTipService.ShowOnDisabled="True"
+                                    AutomationProperties.Name="打开本稿备份目录"
+                                    AutomationProperties.HelpText="{Binding Text, ElementName=backupLocationName}">
+                                <TextBlock x:Name="backupLocationName" TextWrapping="Wrap" FontSize="12" LineHeight="18"/>
+                            </Button>
                         </DockPanel>
-                        <TextBlock Text="只在当前稿件有变化时保存本地副本，包含未保存的编辑。保留最近 10 份，不改动原稿。"
-                                   Margin="1,3,1,4" FontSize="12" LineHeight="18" TextWrapping="Wrap" Foreground="{DynamicResource PaneSecondary}"/>
-                        <DockPanel Margin="0,1,0,0">
-                            <Button x:Name="openTimedCopies" DockPanel.Dock="Right" Content="查看定时副本" Click="OpenTimedCopies_Click"
-                                    Style="{StaticResource GhostButton}" FontSize="12" Padding="5,4" Margin="4,0,0,0"/>
-                            <TextBlock x:Name="timedStatus" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource PaneSecondary}"/>
+                        <DockPanel Margin="1,4,1,4">
+                            <TextBlock Text="备份频率" VerticalAlignment="Center" Width="82"/>
+                            <ComboBox x:Name="timedInterval" MinHeight="32" AutomationProperties.Name="本稿备份频率"
+                                      SelectionChanged="TimedInterval_Changed" ToolTip="智能模式按编辑频率和改动量调整检查间隔。仅在当前稿件有变化时保存。"/>
                         </DockPanel>
+                        <DockPanel x:Name="retentionRow" Margin="1,4,1,3" Visibility="Collapsed">
+                            <TextBlock Text="保留方式" VerticalAlignment="Center" Width="82"/>
+                            <ComboBox x:Name="timedRetention" MinHeight="32" AutomationProperties.Name="定时副本保留方式"
+                                      SelectionChanged="TimedInterval_Changed" ToolTip="成功创建下一份定时副本后按新方式整理。手动副本和操作恢复点不参与轮换。">
+                                <ComboBoxItem Content="最近 10 份"/>
+                                <ComboBoxItem Content="分级保留 · 30 天"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <TextBlock x:Name="timedHint" Margin="1,4,1,4" FontSize="12" LineHeight="18" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource PaneSecondary}"/>
+                        <TextBlock x:Name="timedOrigin" Margin="1,2,1,4" FontSize="12" TextTrimming="CharacterEllipsis"
+                                   Visibility="Collapsed" Foreground="{DynamicResource PaneAccent}"/>
+                        <TextBlock x:Name="timedStatus" Margin="1,1,1,0" FontSize="12" LineHeight="18" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource PaneSecondary}"/>
+                        <Separator Margin="0,10,0,7" Background="{DynamicResource PaneLine}"/>
+                        <DockPanel Margin="1,0">
+                            <Button Content="查看恢复点" Click="ViewRestorePoints_Click" DockPanel.Dock="Right"
+                                    Style="{StaticResource GhostButton}" Padding="5,4" FontSize="12"/>
+                            <TextBlock Text="操作恢复点" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="pointHint" TextWrapping="Wrap" Margin="1,3,1,0" FontSize="12" LineHeight="18"
+                                   Foreground="{DynamicResource PaneSecondary}" Text="在批量修复、应用排版和恢复前保留当前稿件。"/>
                         <Separator Margin="0,17,0,10" Background="{DynamicResource PaneLine}"/>
                         <DockPanel Margin="2,4,0,12">
                             <TextBlock Text="面板外观" FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center"/>
@@ -1499,14 +1523,18 @@
                             </Button>
                             <Button x:Name="refreshHistory" Content="刷新" DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
                                     Click="RefreshTimeline_Click" ToolTip="刷新当前视图 (F5)"/>
+                            <Button x:Name="inspectHistory" Content="检查备份" DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
+                                    Click="InspectHistory_Click" ToolTip="核对副本校验值与正文。跨盘移动后，先按原路径查找再接续历史。"/>
                             <TextBlock x:Name="historyTitle" Text="恢复时间线" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
                         </DockPanel>
-                        <DockPanel Margin="2,4,0,6">
+                        <DockPanel Margin="2,4,0,0">
                             <Button x:Name="lookupBackups" DockPanel.Dock="Right" Content="按原路径查找…" Style="{StaticResource GhostButton}"
                                     FontSize="12" Foreground="{DynamicResource PaneAccent}" Click="LookupBackups_Click"
                                     ToolTip="稿件移动、改名或丢失后，可输入原本地 DOCX 完整路径。"/>
-                            <TextBlock x:Name="historySource" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PaneSecondary}"/>
+                            <TextBlock x:Name="historySource" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                         </DockPanel>
+                        <TextBlock x:Name="historyProject" Margin="2,0,0,9" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource PaneSecondary}" Visibility="Collapsed"/>
                         <DockPanel x:Name="historyTools" Margin="0,0,0,8">
                             <Button x:Name="saveFromHistory" Content="保存副本" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="9,4"
                                     Click="TimelineSave_Click" ToolTip="保存此刻的稿件并在列表中选中新副本"/>
@@ -1570,7 +1598,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <StackPanel x:Name="historyEmpty" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center" Margin="10">
-                        <TextBlock Text="未找到备份" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="historyEmptyTitle" Text="未找到备份" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                         <TextBlock x:Name="historyEmptyHint" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource PaneSecondary}" Margin="0,7,0,12"/>
                     </StackPanel>
                     <Grid x:Name="historyPreview" Grid.Row="1" Visibility="Collapsed">
@@ -1607,6 +1635,40 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+                    <ScrollViewer x:Name="inspectionPage" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled" Focusable="True" AutomationProperties.Name="备份检查结果">
+                        <StackPanel Margin="2,12,8,12">
+                            <TextBlock x:Name="inspectionSummary" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="inspectionCounts" Margin="0,4,0,0" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="inspectionMessage" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                            <StackPanel x:Name="transferDetails" Visibility="Collapsed">
+                                <Separator Margin="0,14,0,12" Background="{DynamicResource PaneLine}"/>
+                                <TextBlock Text="原稿位置" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="originalLocation" TextWrapping="Wrap" Margin="0,3,0,12"/>
+                                <TextBlock Text="当前稿件" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="targetLocation" TextWrapping="Wrap" Margin="0,3,0,12"/>
+                                <TextBlock Text="接续后的备份计划" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="transferPolicy" TextWrapping="Wrap" Margin="0,3,0,12"/>
+                                <CheckBox x:Name="confirmDifferent" Click="ConfirmDifferent_Click" Visibility="Collapsed">
+                                    <TextBlock Text="我已核对两个路径，确认这是移动后的原稿" TextWrapping="Wrap" Foreground="{DynamicResource PaneText}"/>
+                                </CheckBox>
+                            </StackPanel>
+                            <DockPanel x:Name="inspectionPages" Margin="0,10,0,0" Visibility="Collapsed">
+                                <Button x:Name="priorIssuePage" Content="上一页" Click="IssuePage_Click" DockPanel.Dock="Left"
+                                        Style="{StaticResource GhostButton}" AutomationProperties.Name="上一页检查提醒"/>
+                                <Button x:Name="nextIssuePage" Content="下一页" Click="IssuePage_Click" DockPanel.Dock="Right"
+                                        Style="{StaticResource GhostButton}" AutomationProperties.Name="下一页检查提醒"/>
+                                <TextBlock x:Name="issuePageRange" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneSecondary}"/>
+                            </DockPanel>
+                            <ItemsControl x:Name="inspectionIssues" Margin="0,8,0,0" AutomationProperties.Name="备份检查提醒">
+                                <ItemsControl.ItemTemplate><DataTemplate>
+                                    <TextBlock Text="{Binding}" Foreground="{DynamicResource PaneSecondary}" Margin="0,6,0,0"
+                                               TextWrapping="Wrap" FontSize="12"/>
+                                </DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
                     <ScrollViewer x:Name="detailsEditor" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="1,12,3,4">
                             <TextBlock x:Name="detailsWhen" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap"/>
@@ -1682,7 +1744,7 @@
                         </DockPanel>
                         <TextBlock x:Name="historyStatus" TextWrapping="Wrap" Foreground="{DynamicResource PaneSecondary}" FontSize="12" LineHeight="18" Margin="1,7"/>
                         <UniformGrid x:Name="managementButtons" Visibility="Collapsed" Columns="2" Margin="-3,3">
-                            <Button Content="取消" Click="CancelManagement_Click" Margin="3,0" Padding="4,7"/>
+                            <Button x:Name="cancelManagement" Content="取消" Click="CancelManagement_Click" Margin="3,0" Padding="4,7"/>
                             <Button x:Name="applyManagement" Content="保存" Click="ApplyManagement_Click" Style="{StaticResource PrimaryButton}" Margin="3,0" Padding="4,7"/>
                         </UniformGrid>
                         <StackPanel x:Name="historyActions">

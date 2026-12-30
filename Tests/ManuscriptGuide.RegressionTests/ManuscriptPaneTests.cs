@@ -4,7 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Manuscript_guide.Models;
@@ -18,6 +21,111 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunManuscriptPaneTests()
         {
+            RunBackupTest("3.10 settings keep existing switches and default only the new recovery points", root =>
+            {
+                string path = Path.Combine(root, "settings.json");
+                using (SettingsManager.UseIsolatedFile(path))
+                {
+                    const string legacy = "{\"OpenPaneOnStartup\":false,\"CompactReview\":true,\"AutoBackup\":false," +
+                        "\"WhitelistCasing\":\"MoS₂, 稿件\",\"Colors\":{\"cap\":\"#315AB3\"}," +
+                        "\"EnabledRules\":{\"global.auto_backup_before_bulk_fix\":false," +
+                        "\"punc.fullwidth_punctuation\":false,\"cleanup.unit_nbsp\":true}}";
+                    File.WriteAllText(path, legacy);
+                    var original = File.ReadAllBytes(path);
+                    void CheckSettings(bool points)
+                    {
+                        var value = SettingsManager.Current;
+                        var rules = value.EnabledRules;
+                        CheckBackup(string.IsNullOrEmpty(SettingsManager.LoadWarning) && !value.OpenPaneOnStartup &&
+                            value.CompactReview && !value.AutoBackup && !rules["global.auto_backup_before_bulk_fix"] &&
+                            !rules["punc.fullwidth_punctuation"] && rules["cleanup.unit_nbsp"] &&
+                            value.WhitelistCasing == "MoS₂, 稿件" && value.Colors["cap"] == "#315AB3",
+                            "upgrade changed the stored review, backup or rule preferences");
+                        CheckBackup(rules["global.point_before_format"] == points &&
+                            rules["global.point_before_restore"] == points, "recovery point defaults overrode a choice");
+                    }
+                    SettingsManager.Load();
+                    CheckSettings(true);
+                    CheckBackup(original.SequenceEqual(File.ReadAllBytes(path)), "loading rewrote the 3.10 settings file");
+                    var edited = SettingsManager.CreateReadSnapshot();
+                    edited.EnabledRules["global.point_before_format"] = false;
+                    edited.EnabledRules["global.point_before_restore"] = false;
+                    CheckBackup(SettingsManager.TrySave(edited, out var error), error);
+                    SettingsManager.Load();
+                    CheckSettings(false);
+                }
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            RunBackupTest("Pane widths persist independently without replaying window reflows or untrusted values", root =>
+            {
+                string folder = Path.Combine(root, "layout");
+                PaneWidthPreferences Open(string module) => new PaneWidthPreferences(module, folder);
+                var older = Open("rules");
+                var newer = Open("rules");
+                CheckBackup(older.InitialWidth(1400) == 376 && !Directory.Exists(folder), "opening created a preference");
+                older.Observe(1400, 376);
+                older.Observe(1000, 350);
+                older.Reset();
+                older.Observe(1000, 410);
+                CheckBackup(!Directory.Exists(folder), "initial layout, frame resize or redock wrote a preference");
+                newer.Observe(1400, 376);
+                newer.Observe(1400, 460);
+                older.Observe(1000, 410);
+                CheckBackup(Open("rules").InitialWidth(1400) == 460 && Open("rules").InitialWidth(720) == 360 &&
+                    Open("rules").InitialWidth(440) == null && Open("rules").InitialWidth(1400) == 460,
+                    "stale frame or narrow window replaced the saved width");
+                older.Observe(1400, 460, 96, "A");
+                older.Observe(1400, 310, 144, "A");
+                older.Observe(1400, 352, 144, "B");
+                older.Observe(1400, 0, 144, "B");
+                older.Observe(1400, 360, 144, "B");
+                older.Reset(); // floating, then docked again
+                older.Observe(1400, 400, 144, "B");
+                CheckBackup(Open("rules").InitialWidth(1400) == 460, "monitor or scale change replaced the saved width");
+                older.Observe(1400, 420, 144, "B");
+                CheckBackup(Open("rules").InitialWidth(1400) == 420, "failed to resume tracking after redock");
+                older.Observe(1400, 460, 144, "B");
+                foreach (var module in new[] { "overview", "keyword", "format", "language", "science", "repairs" })
+                {
+                    var view = Open(module);
+                    CheckBackup(view.InitialWidth(1400) == 376, "leaked another module's width");
+                    view.Observe(1400, 376);
+                    view.Observe(1400, 328);
+                    CheckBackup(Open(module).InitialWidth(1400) == 328, "missing module width " + module);
+                }
+                var unknown = Open(@"..\unexpected");
+                unknown.Observe(1400, 376);
+                unknown.Observe(1400, 430);
+                newer.Observe(1400, 32);
+                newer.Observe(1400, 376);
+                newer.Observe(1400, 760);
+                newer.Observe(1400, 398);
+                newer.Observe(820, 420);
+                newer.Observe(820, 360);
+                CheckBackup(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 7 &&
+                    Open("rules").InitialWidth(1400) == 460, "unexpected layout files or unsafe width");
+                string file = Path.Combine(folder, "rules.width");
+                newer.Observe(1400, 460);
+                using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    CheckBackup(Open("rules").InitialWidth(1400) == 376, "busy preference blocked pane");
+                    newer.Observe(1400, 402);
+                }
+                CheckBackup(Open("rules").InitialWidth(1400) == 460 &&
+                    !Directory.GetFiles(folder, "*.tmp").Any(), "failed save left partial settings");
+                foreach (var invalid in new[] { "", "001", "999", "3x2", new string('4', 1024) })
+                {
+                    File.WriteAllText(file, invalid);
+                    CheckBackup(Open("rules").InitialWidth(1400) == 376, "unsafe width accepted");
+                }
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            RunBackupTest("Workspace first open, repeated switching, DPI transitions and accessible small hosts", root =>
+            {
+                MeasureWorkspace(null, root);
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            Run("Floating pane passes wheel input at form edges and reveals keyboard targets", TestFloatingPaneInput);
             Run("Manuscript page render fixtures", RenderManuscriptPages);
             Run("Native module roots coexist, retain drafts and share only their window's commands", () =>
             {
@@ -58,6 +166,15 @@ namespace ManuscriptGuide.RegressionTests
                                 page.ActualWidth > 250 && page.ActualHeight > 300, "missing content " + name);
                             AssertTrue(ReferenceEquals(page.FindResource("PaneSurface"), pane.FindResource("PaneSurface")),
                                 "incorrect theme " + name);
+                            if (root is ModulePane view)
+                            {
+                                AssertTrue(AutomationProperties.GetName(view) == AutomationProperties.GetName(page) &&
+                                    AutomationProperties.GetAutomationId(view) == "ManuCheck." + page.Tag &&
+                                    AutomationProperties.GetName((Button)view.FindName("results")) == "查看校对结果" &&
+                                    AutomationProperties.GetAcceleratorKey((Button)view.FindName("cancel")) == "Esc" &&
+                                    AutomationProperties.GetLabeledBy((ProgressBar)view.FindName("progress")) == view.FindName("description"),
+                                    "missing module status or keyboard accessibility " + name);
+                            }
                             if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1" && Directory.Exists("work"))
                             {
                                 var image = new RenderTargetBitmap(340, 700, 96, 96, PixelFormats.Pbgra32);
@@ -325,8 +442,208 @@ namespace ManuscriptGuide.RegressionTests
             }
         }
 
+        private static void TestFloatingPaneInput()
+        {
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition());
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var field = new TextBlock { Text = "Page", Height = 850 };
+            var inner = new ScrollViewer { Content = field };
+            var action = new Button { Width = 68, Height = 32, HorizontalAlignment = HorizontalAlignment.Right };
+            grid.Children.Add(inner);
+            grid.Children.Add(action);
+            Grid.SetRow(action, 1);
+            var host = new PaneViewport(grid);
+            try
+            {
+                foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0 })
+                {
+                    VisualTreeHelper.SetRootDpi(host, new DpiScale(scale, scale));
+                    host.Measure(new Size(170, 125));
+                    host.Arrange(new Rect(0, 0, 170, 125));
+                    host.ScrollToHome();
+                    host.UpdateLayout();
+                    AssertTrue(!host.ScrollAtEdge(field, -120, ModifierKeys.None) &&
+                        !host.ScrollAtEdge(field, -120, ModifierKeys.Control), "stole scrolling or zoom");
+                    inner.ScrollToBottom();
+                    host.UpdateLayout();
+                    AssertTrue(host.ScrollAtEdge(field, -120, ModifierKeys.None) &&
+                        host.ScrollAtEdge(field, -120, ModifierKeys.Shift), "could not reach the footer");
+                    host.UpdateLayout();
+                    AssertTrue(host.HorizontalOffset > 0 && host.VerticalOffset > 0 &&
+                        !host.ScrollAtEdge(field, 120, ModifierKeys.None), "outer scroll took precedence");
+                    inner.ScrollToHome();
+                    host.UpdateLayout();
+                    AssertTrue(host.ScrollAtEdge(field, 120, ModifierKeys.None) &&
+                        host.ScrollAtEdge(field, 120, ModifierKeys.Shift), "could not scroll back");
+                    host.UpdateLayout();
+                    AssertTrue(host.HorizontalOffset == 0 && host.VerticalOffset == 0, "lost start position");
+                    // Simulate WPF's routed event without activating a window or taking OS focus.
+                    action.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, action)
+                        { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+                    host.UpdateLayout();
+                    var point = action.TranslatePoint(new Point(), host);
+                    AssertTrue(point.X >= -1 && point.Y >= -1 &&
+                        point.X + action.ActualWidth <= host.ViewportWidth + 1 &&
+                        point.Y + action.ActualHeight <= host.ViewportHeight + 1, "keyboard target clipped at " + scale);
+                }
+            }
+            finally { host.Release(); }
+        }
+
+        private static void MeasureWorkspace(Word.Application app, string root)
+        {
+            using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+            {
+                var views = new Dictionary<string, PaneViewport>();
+                var modules = new Dictionary<string, FrameworkElement>();
+                var commands = new[] { ReviewCommand.OpenReview, ReviewCommand.OpenManuscript,
+                    ReviewCommand.OpenLanguage, ReviewCommand.OpenScience, ReviewCommand.OpenSearch,
+                    ReviewCommand.OpenRepairs, ReviewCommand.OpenTools };
+                int theme = FluentPalette.Mode;
+                bool high = FluentPalette.HighContrast;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                void Open(string name, string title, FrameworkElement content)
+                {
+                    if (!views.TryGetValue(name, out var view))
+                    {
+                        views.Add(name, view = new PaneViewport(content));
+                        modules.Add(name, content);
+                    }
+                    AssertTrue(ReferenceEquals(modules[name], content), "recreated " + name);
+                    Layout(view, 340, 700);
+                }
+                void Layout(PaneViewport view, double width, double height)
+                {
+                    view.Measure(new Size(width, height));
+                    view.Arrange(new Rect(0, 0, width, height));
+                    view.UpdateLayout();
+                }
+                var pane = new TaskPaneWPFControl(app, _ => { }, Open, () => true) { TimelineDirectory = root };
+                try
+                {
+                    pane.RunReviewCommandAsync(commands[0]).GetAwaiter().GetResult();
+                    double first = watch.Elapsed.TotalMilliseconds;
+                    var latin = (ComboBox)pane.FindName("fmtLatin");
+                    AssertTrue(latin.ItemsSource == null, "opening the review pane enumerated formatting fonts");
+                    foreach (var command in commands.Skip(1)) pane.RunReviewCommandAsync(command).GetAwaiter().GetResult();
+                    double all = watch.Elapsed.TotalMilliseconds;
+                    var installed = latin.ItemsSource;
+                    AssertTrue(installed != null && latin.Items.Count > 0 &&
+                        ReferenceEquals(installed, ((ComboBox)pane.FindName("fmtEastAsian")).ItemsSource),
+                        "format pane did not initialize installed fonts");
+                    var input = (TextBox)pane.FindName("txtKeywordInput");
+                    input.Text = "MoS₂";
+                    input.Select(1, 2);
+                    var warm = new List<double>();
+                    for (int i = 0; i < 5; i++)
+                        foreach (var command in commands)
+                        {
+                            watch.Restart();
+                            pane.RunReviewCommandAsync(command).GetAwaiter().GetResult();
+                            warm.Add(watch.Elapsed.TotalMilliseconds);
+                        }
+                    warm.Sort();
+                    AssertTrue(ReferenceEquals(installed, latin.ItemsSource), "rebuilt installed fonts on module switch");
+                    Console.WriteLine($"WORKSPACE {(app == null ? "WPF" : "Word+WPF")} first={first:F1}ms " +
+                        $"all7={all:F1}ms switches={warm.Count} median={warm[warm.Count / 2]:F2}ms " +
+                        $"p95={warm[(int)Math.Ceiling(warm.Count * 0.95) - 1]:F2}ms hosts={views.Count}");
+                    AssertTrue(views.Count == 7 && views.Values.Distinct().Count() == 7, "host churn during switches");
+                    if (app != null) return;
+
+                    foreach (var field in new[] { input, (TextBox)pane.FindName("ruleSearch") })
+                        AssertTrue(AutomationProperties.GetAcceleratorKey(field) == "Ctrl+F", "unannounced search shortcut");
+                    foreach (var view in modules.Values.OfType<ModulePane>())
+                    {
+                        var page = ((Grid)view.FindName("body")).Children.OfType<Grid>().Single();
+                        AssertTrue(!page.Children.OfType<ScrollViewer>().Any(v => v.IsTabStop), "extra scroll tab stop");
+                    }
+                    var status = (TextBlock)pane.FindName("txtFooterStatus");
+                    status.Text = "正在核对稿件中的格式、标点和单位。按 Esc 可在当前 Word 操作结束后停止检查，已完成的修改会保留。";
+                    ((Button)pane.FindName("btnCancelOperation")).Visibility = Visibility.Visible;
+                    foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0, 1.0 })
+                    {
+                        bool contrast = scale == 2;
+                        FluentPalette.Configure(scale == 1 ? 1 : 2, contrast);
+                        pane.ApplyPanePalette(contrast);
+                        foreach (var pair in views)
+                        {
+                            var view = pair.Value;
+                            var module = (UserControl)modules[pair.Key];
+                            VisualTreeHelper.SetRootDpi(view, new DpiScale(scale, scale));
+                            Layout(view, 188, 520);
+                            AssertTrue(!view.IsTabStop && view.ScrollableWidth > 0 && view.ScrollableHeight == 0 &&
+                                module.ActualWidth >= 259 && module.ActualWidth <= view.ViewportWidth + view.ScrollableWidth + 1,
+                                "inaccessible side pane " + pair.Key);
+                            Layout(view, 640, 140);
+                            AssertTrue(view.ScrollableWidth == 0 && view.ScrollableHeight > 0 &&
+                                module.ActualHeight >= 299 && module.ActualHeight <= view.ViewportHeight + view.ScrollableHeight + 1,
+                                "unreachable footer " + pair.Key);
+                            Layout(view, 180, 135);
+                            AssertTrue(view.ScrollableWidth > 0 && view.ScrollableHeight > 0, "floating pane clipped " + pair.Key);
+                            AssertTrue(AutomationProperties.GetHelpText(view).Contains("Shift"), "missing wheel hint");
+                            foreach (var part in new[] { "PART_HorizontalScrollBar", "PART_VerticalScrollBar" })
+                            {
+                                var bar = (ScrollBar)view.Template.FindName(part, view);
+                                var thumb = (Thumb)bar.Template.FindName("handle", bar);
+                                AssertTrue(thumb != null && ReferenceEquals(thumb.Background, pane.FindResource("PaneOutline")),
+                                    "detached scroll bar palette " + pair.Key);
+                            }
+                            if (module is ModulePane native)
+                            {
+                                var cancel = (Button)native.FindName("cancel");
+                                var description = (TextBlock)native.FindName("description");
+                                AssertTrue(description.ActualHeight <= 55 && AutomationProperties.GetHelpText(cancel) == status.Text,
+                                    "clipped progress not accessible " + pair.Key);
+                            }
+                            if (pair.Key == "format" && (scale == 1.5 || contrast))
+                                RenderProfileElement(view, 234, 285, contrast ? "pane-contrast" : "pane-dark");
+                            Layout(view, 340, 700);
+                            AssertTrue(view.ScrollableWidth == 0 && view.ScrollableHeight == 0 &&
+                                string.IsNullOrEmpty(AutomationProperties.GetHelpText(view)) &&
+                                Math.Abs(module.ActualWidth - 340) < 1 && Math.Abs(module.ActualHeight - 700) < 1 &&
+                                ReferenceEquals(module.Background, pane.FindResource("PaneSurface")) &&
+                                ReferenceEquals(module.Foreground, pane.FindResource("PaneText")), "stale layout or theme " + pair.Key);
+                            if (contrast)
+                                AssertTrue(ReferenceEquals(module.Foreground, SystemColors.WindowTextBrush) &&
+                                    ReferenceEquals(module.Background, SystemColors.WindowBrush), "high contrast " + pair.Key);
+                        }
+                    }
+                    AssertTrue(input.Text == "MoS₂" && input.SelectionStart == 1 && input.SelectionLength == 2,
+                        "window resize moved the caret or lost the draft");
+                }
+                finally
+                {
+                    pane.Shutdown();
+                    foreach (var view in views.Values) view.Release();
+                    FluentPalette.Configure(theme, high);
+                }
+            }
+        }
+
         private static void RunWordPaneTests()
         {
+            RunBackupTest("Word large manuscript workspace startup and warm module switches", root =>
+            {
+                var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                Word.Document doc = null;
+                try
+                {
+                    app.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
+                    doc = app.Documents.Add();
+                    doc.Content.Text = string.Concat(Enumerable.Repeat("Research manuscript. 稿件中的正文段落。\r", 5000));
+                    int length = doc.Content.End;
+                    Console.WriteLine("WORKSPACE Word manuscript length=" + length);
+                    MeasureWorkspace(app, root);
+                    AssertTrue(length > 100000 && doc.Content.End == length && !doc.Saved, "altered Word manuscript");
+                    return System.Threading.Tasks.Task.CompletedTask;
+                }
+                finally
+                {
+                    try { doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    finally { app.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                }
+            });
             RunBackupTest("Word pane previews, invalidates, applies, undoes and clears outdated results", async root =>
             {
                 var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };

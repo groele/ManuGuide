@@ -4,12 +4,14 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using Manuscript_guide.Services;
+using Microsoft.Win32;
 
 namespace Manuscript_guide.UI
 {
@@ -181,7 +183,8 @@ namespace Manuscript_guide.UI
 
     internal sealed class ManuscriptComparisonDialog : Window
     {
-        internal ManuscriptComparisonDialog(ManuscriptComparison comparison, string left, string right)
+        internal ManuscriptComparisonDialog(ManuscriptComparison comparison, string left, string right,
+            RestoreParagraphAction restoreParagraph = null)
         {
             VersionAppearance.Surface(this);
             Title = "并排比较稿件";
@@ -191,7 +194,7 @@ namespace Manuscript_guide.UI
             MinHeight = Math.Min(390, SystemParameters.WorkArea.Height);
             Width = Math.Min(1100, SystemParameters.WorkArea.Width * .94);
             Height = Math.Min(760, SystemParameters.WorkArea.Height * .90);
-            var view = new ComparisonView(comparison, left, right);
+            var view = new ComparisonView(comparison, left, right, restoreParagraph: restoreParagraph);
             var layout = comparison.Layout;
             var tabs = new TabControl { Background = ComparisonView.Paper, BorderThickness = new Thickness(0) };
             void Changes(string label, List<ComparisonRow> rows)
@@ -235,16 +238,22 @@ namespace Manuscript_guide.UI
         internal readonly ListBox Body;
         internal readonly CheckBox Filter;
         internal readonly Button Next, Previous, Swap, Find, FindNext, FindPrevious;
+        internal readonly Button CopyLeft, CopyRight, SaveLeft, SaveRight, RestoreLeft, RestoreRight;
+        private readonly RestoreParagraphAction restoreParagraph;
         internal readonly TextBox Query;
         internal readonly TextBlock MatchCount;
         internal Task SearchPending { get; private set; } = Task.CompletedTask;
         internal ComparisonHit CurrentHit { get; private set; }
         private readonly DockPanel searchBar;
         private readonly Grid headers;
+        private readonly TextBlock leftCaption, rightCaption;
         private readonly TextBlock position, metrics;
+        private readonly TextBlock selectionStatus;
+        private readonly string scope;
         private readonly string original, comparison;
         private readonly int inserted, deleted;
         private CancellationTokenSource pending;
+        private CancellationTokenSource saving;
         private ComparisonSearch matches;
         private bool reversed;
         private int index, hitIndex;
@@ -276,11 +285,20 @@ namespace Manuscript_guide.UI
         private static Brush Bar => Shade("#F5F5F5", FluentPalette.Current == WordTheme.DarkGray ? "#404040" : "#292929", SystemColors.WindowBrush);
         internal static Brush Paper => Shade("#FFFFFF", FluentPalette.Current == WordTheme.DarkGray ? "#363636" : "#202020", SystemColors.WindowBrush);
 
+        internal static void Announce(TextBlock message, string text)
+        {
+            message.Text = text;
+            if (message.IsVisible && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                UIElementAutomationPeer.CreatePeerForElement(message)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+
         private readonly string subject;
 
-        internal ComparisonView(ManuscriptComparison model, string left, string right, string category = null)
+        internal ComparisonView(ManuscriptComparison model, string left, string right, string category = null,
+            RestoreParagraphAction restoreParagraph = null)
         {
             this.model = model;
+            this.restoreParagraph = restoreParagraph;
             subject = category ?? "正文";
             original = left;
             comparison = right;
@@ -345,19 +363,36 @@ namespace Manuscript_guide.UI
 
             headers = Columns();
             headers.Margin = new Thickness(3, 0, SystemParameters.VerticalScrollBarWidth, 0);
+            if (category == null && model.Complete && model.Rows.Count > 0)
+            {
+                CopyLeft = ParagraphCommand(true, false);
+                CopyRight = ParagraphCommand(false, false);
+                SaveLeft = ParagraphCommand(true, true);
+                SaveRight = ParagraphCommand(false, true);
+                if (restoreParagraph != null)
+                {
+                    RestoreLeft = RestoreCommand(true);
+                    RestoreRight = RestoreCommand(false);
+                }
+            }
+            leftCaption = Caption(headers, 0, CopyLeft, SaveLeft, RestoreLeft);
+            rightCaption = Caption(headers, 1, CopyRight, SaveRight, RestoreRight);
             UpdateHeaders();
             Add(new Border { Child = headers, Background = Bar, BorderBrush = Rule,
                 BorderThickness = new Thickness(0,1,0,1) }, Dock.Top);
-            string scope = category != null ? category + "变化按正文段号排列，不含页眉、页脚和批注。" : model.Complete ?
-                "按接受修订后的正文对齐。格式和图片有变化时，可切换相应标签。" + model.Layout.Warning :
+            scope = category != null ? category + "变化按正文段号排列，不含页眉、页脚和批注。" : model.Complete ?
+                (RestoreLeft == null ? "按接受修订后的正文对齐。复制和另存仅取所选段落的纯文本。" :
+                    "恢复仅替换 Word 已选文字。先预览，再创建恢复点。") + model.Layout.Warning :
                 "未完成对齐。可另存副本后使用 Word 的“比较”查看。";
             var footer = new DockPanel { Margin = new Thickness(16, 8, 16, 8) };
             var keys = new TextBlock { Text = "Ctrl+F  查找      F7  下一处      Shift+F7  上一处", Foreground = Muted,
                 FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16,0,0,0) };
             SetDock(keys, Dock.Right);
             footer.Children.Add(keys);
-            footer.Children.Add(new TextBlock { Text = scope, Foreground = Muted, FontSize = 12,
-                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            selectionStatus = new TextBlock { Text = scope, Foreground = Muted, FontSize = 12,
+                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetLiveSetting(selectionStatus, AutomationLiveSetting.Polite);
+            footer.Children.Add(selectionStatus);
             Add(new Border { Child = footer, BorderThickness = new Thickness(0,1,0,0), BorderBrush = Rule }, Dock.Bottom);
             Body = new ListBox { BorderThickness = new Thickness(0), Background = Paper,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0) };
@@ -392,6 +427,7 @@ namespace Manuscript_guide.UI
                 Body.ItemsSource = model.Rows;
                 Body.SelectionChanged += (s, e) =>
                 {
+                    UpdateParagraphActions();
                     if (Body.SelectedItem is ComparisonRow row && row.Changed)
                     {
                         index = model.IndexOf(row);
@@ -405,8 +441,9 @@ namespace Manuscript_guide.UI
                 IsReadOnly = true, IsReadOnlyCaretVisible = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 BorderThickness = new Thickness(0), Padding = new Thickness(16), Foreground = Ink });
             UpdateCount();
+            UpdateParagraphActions();
             Loaded += (s, e) => { if (Body.SelectedItem == null) { Body.Focus(); Jump(0); } };
-            Unloaded += (s, e) => pending?.Cancel();
+            Unloaded += (s, e) => { pending?.Cancel(); saving?.Cancel(); };
             PreviewKeyDown += (s, e) => e.Handled = HandleKey(e.Key, Keyboard.Modifiers);
         }
 
@@ -466,9 +503,15 @@ namespace Manuscript_guide.UI
 
         private void UpdateHeaders()
         {
-            headers.Children.Clear();
-            Caption(headers, 0, "原稿", reversed ? comparison : original);
-            Caption(headers, 1, "对照稿", reversed ? original : comparison);
+            void Title(TextBlock caption, string label, string text)
+            {
+                caption.Inlines.Clear();
+                caption.ToolTip = text;
+                caption.Inlines.Add(new Run(label + "    ") { FontWeight = FontWeights.SemiBold, Foreground = Muted });
+                caption.Inlines.Add(new Run(text));
+            }
+            Title(leftCaption, "原稿", reversed ? comparison : original);
+            Title(rightCaption, "对照稿", reversed ? original : comparison);
             metrics.Text = $"改写 {model.Changes.Count - inserted - deleted}    新增 {(reversed ? deleted : inserted)}    删除 {(reversed ? inserted : deleted)}";
             position.ToolTip = metrics.Text;
         }
@@ -477,6 +520,7 @@ namespace Manuscript_guide.UI
         {
             reversed = !reversed;
             UpdateHeaders();
+            UpdateParagraphActions();
             if (searchBar.Visibility == Visibility.Visible) RunSearch(CurrentHit, false);
             else Mark(null);
         }
@@ -573,16 +617,178 @@ namespace Manuscript_guide.UI
             return grid;
         }
 
-        private static void Caption(Grid grid, int col, string label, string text)
+        private Button ParagraphCommand(bool visualLeft, bool save)
+        {
+            var button = new Button
+            {
+                Content = save ? "另存…" : "复制本段",
+                FontSize = 12, MinHeight = 28, Padding = new Thickness(7, 2, 7, 2),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0)
+            };
+            AutomationProperties.SetAutomationId(button, (save ? "Save" : "Copy") + (visualLeft ? "Left" : "Right") + "Paragraph");
+            ToolTipService.SetShowOnDisabled(button, true);
+            button.Click += async (s, e) => await ExtractAsync(visualLeft, save);
+            return button;
+        }
+
+        private Button RestoreCommand(bool visualLeft)
+        {
+            var button = new Button { Content = "恢复选区…", FontSize = 12, MinHeight = 28,
+                Padding = new Thickness(7, 2, 7, 2), VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0) };
+            AutomationProperties.SetAutomationId(button, visualLeft ? "RestoreLeftParagraph" : "RestoreRightParagraph");
+            ToolTipService.SetShowOnDisabled(button, true);
+            button.Click += async (s, e) => await RestoreToWordAsync(visualLeft);
+            return button;
+        }
+
+        // Resolve against the data row, never the visible page of a long paragraph,
+        // the highlighted search fragment or the inserted/deleted display decorations.
+        internal string ParagraphText(bool visualLeft, out int number)
+        {
+            number = 0;
+            if (CopyLeft == null || !(Body.SelectedItem is ComparisonRow row)) return null;
+            bool sourceLeft = visualLeft != reversed;
+            var text = sourceLeft ? row.Left : row.Right;
+            if (string.IsNullOrWhiteSpace(text)) return null;
+            number = sourceLeft ? row.LeftNumber : row.RightNumber;
+            return text;
+        }
+
+        private void UpdateParagraphActions()
+        {
+            if (CopyLeft == null) return;
+            void Update(bool visualLeft, Button copy, Button save, Button restore)
+            {
+                string side = visualLeft ? "左栏" : "右栏";
+                bool available = ParagraphText(visualLeft, out int number) != null;
+                string target = side + (available ? $"第 {number} 段" : "");
+                string empty = Body.SelectedItem == null ? "请先选择正文段落。" : side + "没有可提取的文字。";
+                copy.IsEnabled = save.IsEnabled = available && saving == null;
+                AutomationProperties.SetName(copy, "复制" + target + "的纯文本");
+                AutomationProperties.SetName(save, "将" + target + "另存为新 Word 文档");
+                copy.ToolTip = available ? $"复制{target}的完整纯文本，不含段号、格式、图片或批注。" : empty;
+                save.ToolTip = available ? $"将{target}整段纯文本另存为新 DOCX，不更改当前稿件。" : empty;
+                if (restore != null)
+                {
+                    restore.IsEnabled = copy.IsEnabled;
+                    string source = visualLeft != reversed ? original : comparison;
+                    AutomationProperties.SetName(restore, "预览并将" + target + "恢复到 Word 选区 · " + source);
+                    AutomationProperties.SetHelpText(restore, available ? "确认后先创建恢复点，再用整段纯文本替换选区。" : empty);
+                    restore.ToolTip = available ? $"预览{target}的纯文本，确认后创建恢复点并替换 Word 选区。" : empty;
+                }
+            }
+            Update(true, CopyLeft, SaveLeft, RestoreLeft);
+            Update(false, CopyRight, SaveRight, RestoreRight);
+            selectionStatus.Text = saving != null ? "正在校验并另存段落…" : scope;
+            selectionStatus.ToolTip = null;
+        }
+
+        internal async Task RestoreToWordAsync(bool visualLeft)
+        {
+            string text = ParagraphText(visualLeft, out int number);
+            if (restoreParagraph == null || text == null || saving != null) return;
+            string title = visualLeft != reversed ? original : comparison;
+            string origin = (visualLeft ? "左栏" : "右栏") + $"第 {number} 段 · {title}";
+            using (var source = new CancellationTokenSource())
+            {
+                saving = source;
+                UpdateParagraphActions();
+                Announce(selectionStatus, "正在复核 Word 选区和恢复点…");
+                string result = "已取消恢复，选区未改动。";
+                try
+                {
+                    if (await restoreParagraph(Window.GetWindow(this), origin, text, source.Token))
+                        result = "已创建恢复点并替换选中文字。返回 Word 后可按 Ctrl+Z 一次撤销。";
+                }
+                catch (OperationCanceledException) { result = "恢复已取消。"; }
+                catch (InvalidOperationException error) { result = error.Message; }
+                catch (Exception error)
+                {
+                    System.Diagnostics.Debug.WriteLine(error);
+                    result = "无法核实 Word 选区或创建恢复点，请检查文档状态和备份目录。";
+                }
+                finally
+                {
+                    saving = null;
+                    UpdateParagraphActions();
+                    Announce(selectionStatus, result);
+                }
+            }
+        }
+
+        private async Task ExtractAsync(bool visualLeft, bool save)
+        {
+            string text = ParagraphText(visualLeft, out int number);
+            if (text == null || saving != null) return;
+            string target = (visualLeft ? "左栏" : "右栏") + $"第 {number} 段";
+            selectionStatus.ToolTip = null;
+            try
+            {
+                if (!save)
+                {
+                    Clipboard.SetText(text, TextDataFormat.UnicodeText);
+                    selectionStatus.Text = $"已复制{target}的纯文本。";
+                    return;
+                }
+                var dialog = new SaveFileDialog
+                {
+                    Title = $"另存{target}的纯文本 · 不含格式、图片或批注",
+                    FileName = $"段落摘录_{target}_{DateTime.Now:yyyyMMdd_HHmmss}.docx",
+                    Filter = "Word 文档 (*.docx)|*.docx", DefaultExt = ".docx",
+                    AddExtension = true, CheckPathExists = true, RestoreDirectory = true, OverwritePrompt = false
+                };
+                if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+                string destination = dialog.FileName;
+                using (var source = new CancellationTokenSource())
+                {
+                    saving = source;
+                    UpdateParagraphActions();
+                    try
+                    {
+                        await Task.Run(() => ManuscriptVersionStore.SaveParagraph(text, destination, source.Token), source.Token);
+                    }
+                    finally
+                    {
+                        saving = null;
+                        UpdateParagraphActions();
+                    }
+                }
+                selectionStatus.Text = $"已另存{target}的纯文本。当前稿件未改动。";
+                selectionStatus.ToolTip = destination;
+            }
+            catch (OperationCanceledException) { selectionStatus.Text = "已取消另存。"; }
+            catch (InvalidOperationException error) { selectionStatus.Text = error.Message; }
+            catch (Exception error)
+            {
+                System.Diagnostics.Debug.WriteLine(error);
+                selectionStatus.Text = save ? "另存失败，请选择可写目录和新的文件名。" : "剪贴板暂不可用，请稍后再试。";
+            }
+        }
+
+        private static TextBlock Caption(Grid grid, int col, Button copy, Button save, Button restore)
         {
             var caption = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = text, Foreground = Ink, Margin = new Thickness(16,12,12,12) };
-            caption.Inlines.Add(new Run(label + "    ") { FontWeight = FontWeights.SemiBold, Foreground = Muted });
-            caption.Inlines.Add(new Run(text));
+                Foreground = Ink, Margin = new Thickness(16,12,8,12) };
             AutomationProperties.SetAutomationId(caption, col == 0 ? "ComparisonLeft" : "ComparisonRight");
-            var header = new Border { Child = caption, BorderBrush = Rule, BorderThickness = new Thickness(col,0,0,0) };
+            var panel = new DockPanel { Margin = new Thickness(0, 0, 8, 0) };
+            if (copy != null)
+            {
+                if (restore != null)
+                {
+                    SetDock(restore, Dock.Right);
+                    panel.Children.Add(restore);
+                }
+                SetDock(save, Dock.Right);
+                SetDock(copy, Dock.Right);
+                panel.Children.Add(save);
+                panel.Children.Add(copy);
+            }
+            panel.Children.Add(caption);
+            var header = new Border { Child = panel, BorderBrush = Rule, BorderThickness = new Thickness(col,0,0,0) };
             Grid.SetColumn(header, col);
             grid.Children.Add(header);
+            return caption;
         }
     }
 
@@ -606,7 +812,7 @@ namespace Manuscript_guide.UI
         private ComparisonRow row;
         private List<ComparisonRow.Span> left, right;
         private int page;
-        private const int PageSize = 3000;
+        internal const int PageSize = 3000;
         private ComparisonMarker Marker => GetValue(MarkerProperty) as ComparisonMarker;
 
         private void ChangeMarker(ComparisonMarker old, ComparisonMarker current)
@@ -642,6 +848,7 @@ namespace Manuscript_guide.UI
             var back = new Button { Content = "上一节", Padding = new Thickness(8,2,8,2) };
             var forward = new Button { Content = "下一节", Padding = new Thickness(8,2,8,2) };
             var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12,0,12,0) };
+            AutomationProperties.SetLiveSetting(label, AutomationLiveSetting.Polite);
             nav.Children.Add(back); nav.Children.Add(label); nav.Children.Add(forward);
             DockPanel.SetDock(nav, Dock.Top);
             panel.Children.Add(nav);
@@ -650,7 +857,7 @@ namespace Manuscript_guide.UI
             void Display(int target)
             {
                 page = target;
-                label.Text = $"长段分节  {page + 1} / {pages}";
+                ComparisonView.Announce(label, $"长段分节  {page + 1} / {pages}");
                 back.IsEnabled = page > 0;
                 forward.IsEnabled = page + 1 < pages;
                 cells.Child = RenderPair(reversed, hit);
@@ -661,17 +868,15 @@ namespace Manuscript_guide.UI
             Child = panel;
         }
 
-        private static int PageFor(string text, int offset)
+        internal static int PageFor(string text, int offset)
         {
+            if (string.IsNullOrEmpty(text)) return 0;
+            offset = Math.Min(offset, text.Length - 1);
             int page = offset / PageSize;
-            return offset < text.Length && offset >= Boundary(text, (page + 1) * PageSize) ? page + 1 : page;
+            return offset >= Boundary(text, (page + 1) * PageSize) ? page + 1 : page;
         }
 
-        private static int Boundary(string text, int index)
-        {
-            if (index >= text.Length) return text.Length;
-            return index > 0 && char.IsLowSurrogate(text[index]) ? index - 1 : index;
-        }
+        private static int Boundary(string text, int index) => ManuscriptParagraphRestore.Boundary(text, index);
 
         private Grid RenderPair(bool reversed, ComparisonHit hit)
         {

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Threading.Tasks;
@@ -105,12 +106,54 @@ namespace Manuscript_guide.UI
             }
         }
 
+        internal async Task<bool> RestoreParagraphAsync(Word.Document doc, string path, string candidate,
+            Func<ManuscriptParagraphRestore, bool> confirm, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!IsIdle || doc == null || !ReferenceEquals(GetActiveDocument(), doc))
+                throw new InvalidOperationException("请重新激活原稿并打开稿件版本。");
+            var restoreFooter = CaptureReviewFooter();
+            bool writing = false, restored = false;
+            var lease = await BeginOperationAsync(doc, OperationKind.Repair);
+            try
+            {
+                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(lease.Token, token))
+                {
+                    txtFooterStatus.Text = "正在核对 Word 选区…";
+                    async Task<bool> Protect(CancellationToken ct)
+                    {
+                        EnsureOperationDocumentIsActive(doc, ct);
+                        txtFooterStatus.Text = "正在创建选区恢复前的备份…";
+                        bool created = await CreateOperationPointAsync(doc, BackupOperation.Restore, ct, required: true);
+                        EnsureOperationDocumentIsActive(doc, ct);
+                        return created;
+                    }
+                    restored = await ManuscriptParagraphRestore.RestoreAsync(doc, path, candidate, confirm, Protect,
+                        linked.Token, () => writing = true);
+                    return restored;
+                }
+            }
+            finally
+            {
+                bool restore = !writing && lease.CanReport;
+                EndOperation(lease);
+                if (restore) restoreFooter();
+                if (writing && !operations.IsClosed)
+                {
+                    InvalidateFormattingPreview();
+                    if (displayedReview != null) ClearCurrentDocumentView(restored ? "选区已恢复，请重新扫描稿件。" :
+                        "未能确认选区恢复结果，请核对原文并重新扫描稿件。", false);
+                }
+            }
+        }
+
         private void ManuscriptVersions_Click(object sender, RoutedEventArgs args)
         {
             if (!IsIdle) return;
             try
             {
                 string path;
+                Word.Document original = null;
                 bool lookup = sender == btnVersionLookup;
                 if (lookup)
                 {
@@ -122,14 +165,33 @@ namespace Manuscript_guide.UI
                 }
                 else
                 {
-                    var doc = GetActiveDocument();
-                    if (doc == null || string.IsNullOrEmpty(doc.Path))
+                    original = GetActiveDocument();
+                    if (original == null || string.IsNullOrEmpty(original.Path))
                     { ShowToast("请先在 Word 中将稿件保存为本机 DOCX。"); return; }
-                    path = doc.FullName;
+                    path = original.FullName;
                 }
                 var store = new ManuscriptVersionStore(path);
                 bool Ready() => IsIdle && SavedVersionSource(GetActiveDocument(), path);
-                new ManuscriptVersionDialog(path, Ready, store).ShowFor(this);
+                async Task<bool> BeforeRestore(System.Threading.CancellationToken token)
+                {
+                    if (lookup) return false;
+                    var current = GetActiveDocument();
+                    if (!IsIdle || current == null || current.FullName != path)
+                        throw new InvalidOperationException("当前稿件已切换，请重新打开稿件版本。");
+                    var lease = await BeginOperationAsync(current, OperationKind.Backup);
+                    try
+                    {
+                        using (var linked = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(lease.Token, token))
+                            return await CreateOperationPointAsync(current, BackupOperation.Restore, linked.Token);
+                    }
+                    finally { EndOperation(lease); }
+                }
+                // Looking up lost files and comparing arbitrary disk manuscripts are read-only.
+                RestoreParagraphAction restore = null;
+                if (!lookup)
+                    restore = (owner, source, text, token) => RestoreParagraphAsync(original, path, text,
+                        preview => new ManuscriptParagraphPreview(source, preview) { Owner = owner }.ShowDialog() == true, token);
+                new ManuscriptVersionDialog(path, Ready, store, BeforeRestore, restore).ShowFor(this);
             }
             catch (InvalidOperationException e) { ShowToast(e.Message); }
             catch (Exception) { ShowToast("无法打开稿件版本，请检查本机文件路径和权限。"); }

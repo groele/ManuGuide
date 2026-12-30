@@ -93,23 +93,7 @@ namespace Manuscript_guide.UI
             return true;
         }
 
-        private void OpenBackupFolder_Click(object sender, RoutedEventArgs e)
-        {
-            string backup = btnOpenBackup.Tag as string;
-            if (string.IsNullOrEmpty(backup)) return;
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = Path.GetDirectoryName(backup),
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception)
-            {
-                ShowNotice("无法打开备份目录。备份路径为\n" + backup, "备份", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
+        private void OpenBackupFolder_Click(object sender, RoutedEventArgs e) => OpenCurrentBackupDirectory();
 
         // A preview is neither a review plan nor permission to edit. Never
         // sort the accumulating document after each background notification.
@@ -180,8 +164,9 @@ namespace Manuscript_guide.UI
             UpdateReviewControls();
         }
 
-        private bool CanBatchRepair => scanComplete && !scanTruncated && currentSnapshot != null &&
-            displayedReview != null && displayedReview.Changes.Count > 0;
+        private bool CanPreviewBatch => scanComplete && !scanTruncated && currentSnapshot?.IsComplete == true &&
+            displayedReview != null && displayedReview.Visible.Count > 0;
+        private bool CanBatchRepair => CanPreviewBatch && displayedReview.Changes.Count > 0;
 
         private void UpdateReviewControls()
         {
@@ -215,8 +200,9 @@ namespace Manuscript_guide.UI
             btnExportReview.IsEnabled = idle && displayedReview != null && displayedReview.Visible.Count > 0;
             btnFixAllModule.Visibility = currentModuleType == "consistency" ? Visibility.Collapsed : Visibility.Visible;
             btnFixAllModule.IsEnabled = idle && CanBatchRepair;
-            btnChooseBatch.Visibility = CanBatchRepair ? Visibility.Visible : Visibility.Collapsed;
-            btnChooseBatch.IsEnabled = btnFixAllModule.IsEnabled;
+            btnChooseBatch.Visibility = CanPreviewBatch ? Visibility.Visible : Visibility.Collapsed;
+            btnChooseBatch.Content = CanBatchRepair ? "选规则" : "看原因";
+            btnChooseBatch.IsEnabled = idle && CanPreviewBatch;
             if (panelRepairs.Visibility == Visibility.Visible) RefreshRepairPage();
             if (!IsCurrentWindow) return;
             EventBus.PublishReviewState(new ReviewState

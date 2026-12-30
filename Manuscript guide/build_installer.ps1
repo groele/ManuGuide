@@ -1,6 +1,10 @@
 ﻿# PowerShell Script to Build VSTO Release & Package into EXE Installer
 
-param([string]$SigningThumbprint = $env:MANUGUIDE_SIGNING_THUMBPRINT)
+param(
+    [string]$SigningThumbprint = $env:MANUGUIDE_SIGNING_THUMBPRINT,
+    [switch]$UsePrivateTools,
+    [switch]$BuildTests
+)
 
 $ErrorActionPreference = "Stop"
 $SigningThumbprint = ($SigningThumbprint -replace '\s','').ToUpperInvariant()
@@ -10,6 +14,9 @@ if ($SigningThumbprint -notmatch '^[A-F0-9]{40}$') {
 $signer = Get-Item -LiteralPath "Cert:/CurrentUser/My/$SigningThumbprint"
 if (-not $signer.HasPrivateKey -or $signer.NotBefore -gt (Get-Date) -or $signer.NotAfter -le (Get-Date)) {
     throw 'The selected signing certificate is outside its validity period or lacks a private key.'
+}
+if (-not (Get-ChildItem Cert:/CurrentUser/My -CodeSigningCert | Where-Object Thumbprint -eq $SigningThumbprint)) {
+    throw 'The selected certificate is not available for code signing.'
 }
 
 Write-Host "==================================================" -ForegroundColor Cyan
@@ -45,9 +52,50 @@ $projectPath = Join-Path $PSScriptRoot "Manuscript guide.csproj"
 $releaseBinDir = Join-Path $PSScriptRoot "bin\Release"
 $targetDll = Join-Path $releaseBinDir "Manuscript guide.dll"
 
-if (-not $msBuildExe) { throw 'MSBuild with Office Tools is required.' }
-& $msBuildExe $projectPath /p:Configuration=Release /p:Platform=AnyCPU /p:ManuGuidePackageOnly=true /p:UseSharedCompilation=false /p:SignManifests=true "/p:ManifestCertificateThumbprint=$SigningThumbprint" /v:m
-if ($LASTEXITCODE -ne 0) { throw 'Release build failed. Refusing to package old binaries.' }
+$options = @('/nologo', '/nr:false', '/v:minimal', '/p:Configuration=Release', '/p:Platform=AnyCPU',
+    '/p:ManuGuidePackageOnly=true', '/p:UseSharedCompilation=false', '/p:SignManifests=true',
+    "/p:ManifestCertificateThumbprint=$SigningThumbprint")
+$oldPath, $oldReferencePath, $oldFrameworkRoot = $env:PATH, $env:ReferencePath, $env:TargetFrameworkRootPath
+try {
+    if ($UsePrivateTools) {
+        $tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'obj\OfficeBuild'
+        $msBuildExe = Join-Path $tools 'MSBuild\Current\Bin\MSBuild.exe'
+        $refs = Join-Path $tools 'Common7\IDE\ReferenceAssemblies\v4.0'
+        $vsTools = Join-Path $tools 'MSBuild\Microsoft\VisualStudio\v17.0'
+        $roslyn = Join-Path $tools 'Roslyn\tasks\net472'
+        $framework = Join-Path $tools 'Framework\build'
+        foreach ($required in @($msBuildExe, "$vsTools\OfficeTools\Microsoft.VisualStudio.Tools.Office.targets",
+            "$refs\Microsoft.Office.Tools.Word.dll", "$roslyn\csc.exe", "$framework\.NETFramework\v4.7.2\mscorlib.dll",
+            "$tools\SignTool\signtool.exe")) {
+            if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+                throw "Missing $required. Run Tools\Prepare-OfficeBuild.ps1 in Windows PowerShell first."
+            }
+        }
+        $env:ReferencePath = "$refs;$refs\Office15"
+        $env:TargetFrameworkRootPath = $framework + '\'
+        $env:PATH = "$tools\SignTool;" + $oldPath
+        $options += @("/p:VSToolsPath=$vsTools", "/p:RoslynTargetsPath=$roslyn", "/p:CscToolPath=$roslyn",
+            '/p:LangVersion=latest', "/p:FrameworkPathOverride=$framework\.NETFramework\v4.7.2", '/p:VisualStudioVersion=17.0')
+    }
+    if (-not $msBuildExe) { throw 'Install Visual Studio with Office Tools or prepare the private tools and use -UsePrivateTools.' }
+    & $msBuildExe $projectPath @options
+    if ($LASTEXITCODE -ne 0) { throw 'Release build failed. Refusing to package old binaries.' }
+    if ($BuildTests) {
+        $tests = Join-Path (Split-Path -Parent $PSScriptRoot) 'Tests\ManuscriptGuide.RegressionTests'
+        & $msBuildExe "$tests\ManuscriptGuide.RegressionTests.csproj" @options /p:BuildProjectReferences=false
+        if ($LASTEXITCODE -ne 0) { throw 'Regression build failed.' }
+        foreach ($name in 'Manuscript guide.dll', 'Microsoft.Office.Tools.Common.v4.0.Utilities.dll') {
+            $source = Join-Path $releaseBinDir $name
+            $tested = Join-Path "$tests\bin\Release" $name
+            Copy-Item -LiteralPath $source -Destination $tested -Force
+            if ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $tested).Hash) {
+                throw "Regression payload mismatch: $name"
+            }
+        }
+    }
+} finally {
+    $env:PATH, $env:ReferencePath, $env:TargetFrameworkRootPath = $oldPath, $oldReferencePath, $oldFrameworkRoot
+}
 $payload = @('Manuscript guide.dll','Manuscript guide.vsto','Manuscript guide.dll.manifest','Microsoft.Office.Tools.Common.v4.0.Utilities.dll')
 foreach ($file in $payload) {
     if (-not (Test-Path -LiteralPath (Join-Path $releaseBinDir $file))) { throw "Missing $file" }
@@ -103,6 +151,7 @@ $scratch = Join-Path $PSScriptRoot ("obj/installer-" + [Guid]::NewGuid().ToStrin
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $tempZip = Join-Path $scratch "payload.zip"
 $csSourcePath = Join-Path $scratch "installer.cs"
+$candidate = Join-Path $scratch ([IO.Path]::GetFileName($outputExe))
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
 $archive = [System.IO.Compression.ZipFile]::Open($tempZip, [System.IO.Compression.ZipArchiveMode]::Create)
@@ -118,14 +167,12 @@ $csCode = @"
 [assembly: System.Reflection.AssemblyFileVersion("$version")]
 "@
 [System.IO.File]::WriteAllText($csSourcePath, $csCode, [System.Text.Encoding]::UTF8)
-& "$cscExe" /nologo /target:winexe /out:"$outputExe" "/res:$tempZip,payload.zip" /r:System.Windows.Forms.dll /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Xml.Linq.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$csSourcePath" "$installerSource"
+& "$cscExe" /nologo /target:winexe /out:"$candidate" "/res:$tempZip,payload.zip" /r:System.Windows.Forms.dll /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Xml.Linq.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$csSourcePath" "$installerSource"
 if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed." }
 Remove-Item $tempZip -Force -ErrorAction SilentlyContinue
 Remove-Item $csSourcePath -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $scratch
-
-if (Test-Path $outputExe) {
-    $signature = Set-AuthenticodeSignature -LiteralPath $outputExe -Certificate $signer -HashAlgorithm SHA256
+if (Test-Path -LiteralPath $candidate) {
+    $signature = Set-AuthenticodeSignature -LiteralPath $candidate -Certificate $signer -HashAlgorithm SHA256
     if ($null -eq $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $SigningThumbprint -or
         $signature.Status -in @('HashMismatch','NotSigned','NotSupportedFileFormat','Incompatible')) {
         throw "Installer signature check failed: $($signature.Status)"
@@ -134,6 +181,29 @@ if (Test-Path $outputExe) {
         throw "Installer publisher verification failed: $($signature.StatusMessage)"
     }
     Write-Host "Installer signature status on this computer: $($signature.Status) $($signature.StatusMessage)"
+    $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $candidate).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$candidate.sha256", "$digest  $([IO.Path]::GetFileName($outputExe))" + [Environment]::NewLine, [Text.Encoding]::ASCII)
+    # A real backup path also avoids Windows PowerShell 5.1 coercing null to an empty string.
+    $previousExe = Join-Path $scratch 'previous.exe'
+    $previousSum = Join-Path $scratch 'previous.sha256'
+    if ([IO.File]::Exists($outputExe)) { [IO.File]::Replace($candidate, $outputExe, $previousExe) }
+    else { [IO.File]::Move($candidate, $outputExe) }
+    try {
+        if ([IO.File]::Exists("$outputExe.sha256")) {
+            [IO.File]::Replace("$candidate.sha256", "$outputExe.sha256", $previousSum)
+        } else {
+            [IO.File]::Move("$candidate.sha256", "$outputExe.sha256")
+        }
+    } catch {
+        if ([IO.File]::Exists($previousExe)) { [IO.File]::Replace($previousExe, $outputExe, $candidate) }
+        else { [IO.File]::Move($outputExe, $candidate) }
+        throw
+    }
+    foreach ($backup in $previousExe, $previousSum) {
+        if ([IO.File]::Exists($backup)) { [IO.File]::Delete($backup) }
+    }
+    Remove-Item -LiteralPath $scratch
+    Write-Host "SHA-256: $digest"
     Write-Host ""
     Write-Host "==================================================" -ForegroundColor Green
     Write-Host "  SUCCESS! EXE Installer built successfully:" -ForegroundColor Green

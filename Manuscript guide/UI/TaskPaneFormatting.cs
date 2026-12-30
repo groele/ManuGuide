@@ -33,14 +33,24 @@ namespace Manuscript_guide.UI
 
         private void ResetFontChoices()
         {
+            if (fmtLatin.ItemsSource == null)
+                fmtLatin.ItemsSource = fmtEastAsian.ItemsSource = LocalFontFamilies.Current.Names;
             fmtLatin.SelectedItem = LocalFontFamilies.Current.Resolve("Times New Roman");
             fmtEastAsian.SelectedItem = LocalFontFamilies.Current.Resolve("宋体");
         }
 
-        private void InitializeFormatting()
+        private void EnsureFontChoices()
         {
-            fmtLatin.ItemsSource = fmtEastAsian.ItemsSource = LocalFontFamilies.Current.Names;
-            ResetFontChoices();
+            if (fmtLatin.ItemsSource != null) return;
+            bool previous = settingPreset;
+            settingPreset = true;
+            try { ResetFontChoices(); }
+            finally { settingPreset = previous; }
+        }
+
+        private void InitializeFormatting(bool loadFonts)
+        {
+            if (loadFonts) EnsureFontChoices();
             builtInPresets = formatPreset.Items.Cast<ComboBoxItem>().ToArray();
             builtInPresetNames = builtInPresets.Select(item => (string)item.Content).ToArray();
             profileName.TextChanged += (sender, args) => UpdateProfileActions();
@@ -515,6 +525,13 @@ namespace Manuscript_guide.UI
                 VerifyProfileSource(version);
                 if (apply)
                 {
+                    txtFooterStatus.Text = "正在检查排版前恢复点…";
+                    bool created = await CreateOperationPointAsync(doc, BackupOperation.Formatting, operation.Token);
+                    EnsureOperationDocumentIsActive(doc, operation.Token);
+                    VerifyProfileSource(version);
+                    if (!options.Matches(ReadFormatOptions()) || panelFormat.Visibility != Visibility.Visible)
+                        throw new InvalidOperationException("排版选项已变化，请重新预览。");
+                    txtFooterStatus.Text = "正在复核选区并应用格式…";
                     try { await SelectionFormatting.ApplyAsync(doc, options, preview, operation.Token, () => writing = true); }
                     finally
                     {
@@ -523,7 +540,8 @@ namespace Manuscript_guide.UI
                         if (writing && displayedReview != null) ClearCurrentDocumentView("请重新扫描以核对排版。", false);
                     }
                     if (!operation.CanReport) return;
-                    SetFormatMessage("已应用选区排版。按 Ctrl+Z 可一次撤销。");
+                    SetFormatMessage("已应用选区排版。按 Ctrl+Z 可一次撤销。" +
+                        (created ? "已保留排版前恢复点。" : "本次未创建恢复点。"));
                 }
                 else
                 {

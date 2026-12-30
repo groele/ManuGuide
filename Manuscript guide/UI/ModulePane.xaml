@@ -3,7 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{DynamicResource PaneSurface}" Foreground="{DynamicResource PaneText}"
     FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" FontSize="13"
-    UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
@@ -14,11 +14,12 @@
         <Border x:Name="notice" Visibility="Collapsed" Background="{DynamicResource PaneStatus}" IsHitTestVisible="False"
                 CornerRadius="4" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                 Margin="12,0,12,20" Padding="12,8" MaxWidth="280">
-            <TextBlock x:Name="message" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PaneOnAccent}"/>
+            <TextBlock x:Name="message" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PaneOnAccent}"
+                       AutomationProperties.LiveSetting="Polite"/>
         </Border>
-        <Button x:Name="results" Grid.Row="2" HorizontalAlignment="Left" Padding="8,4" Margin="6,3"
+        <Button x:Name="results" Grid.Row="2" HorizontalAlignment="Left" Padding="8,4" Margin="6,3" MinHeight="30"
                 Style="{DynamicResource GhostButton}" Foreground="{DynamicResource PaneAccent}"
-                ToolTip="打开全文校对窗格，继续查看当前筛选的结果">
+                AutomationProperties.Name="查看校对结果" ToolTip="打开全文校对窗格，继续查看当前筛选的结果">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="&#xE8BC;" VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0"/>
                 <TextBlock Text="查看校对结果"/>
@@ -29,12 +30,16 @@
             <StackPanel>
                 <DockPanel>
                     <Button x:Name="cancel" DockPanel.Dock="Right" Style="{DynamicResource GhostButton}"
+                            AutomationProperties.Name="取消当前任务" AutomationProperties.AcceleratorKey="Esc"
+                            AutomationProperties.HelpText="{Binding Text, ElementName=description}"
                             Content="取消" Padding="8,3" ToolTip="取消当前任务 (Esc)"/>
                     <TextBlock x:Name="description" VerticalAlignment="Center" Margin="0,0,8,0"
-                               FontSize="12" TextWrapping="Wrap"/>
+                               FontSize="12" TextWrapping="Wrap" LineHeight="18" MaxHeight="54"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </DockPanel>
                 <ProgressBar x:Name="progress" Maximum="100" Height="3" Margin="0,6,0,0"
-                             Foreground="{DynamicResource PaneAccent}" Background="{DynamicResource PaneHover}"/>
+                             AutomationProperties.LabeledBy="{Binding ElementName=description}"
+                             Foreground="{DynamicResource PanePrimary}" Background="{DynamicResource PaneHover}"/>
             </StackPanel>
         </Border>
     </Grid>

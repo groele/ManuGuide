@@ -97,6 +97,7 @@ namespace Manuscript_guide.UI
             if (module != null)
             {
                 if (!IsCurrentWindow) return;
+                if (panelName == "format") EnsureFontChoices();
                 // Transfer this page exactly once. It remains mounted in its own ElementHost
                 // when Word hides the pane or the user opens another group.
                 if (!modules.TryGetValue(panelName, out var view))

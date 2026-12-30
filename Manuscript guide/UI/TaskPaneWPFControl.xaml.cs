@@ -62,7 +62,6 @@ namespace Manuscript_guide.UI
         private bool updatingFilter;
         private ReviewPlan displayedReview;
         private ReviewPlan.Index reviewIndex;
-        private string lastBackupIdentity;
         private string lastBackupFile;
 
         private readonly Word.Application host;
@@ -168,7 +167,9 @@ namespace Manuscript_guide.UI
             ApplyPanePalette(SystemParameters.HighContrast);
             ShowRuntimeInfo();
             BuildHomePanel();
-            InitializeFormatting();
+            // Standalone hosts expose every page immediately. A Word module
+            // host can defer the font catalogue until formatting is requested.
+            InitializeFormatting(loadFonts: open == null);
             ShowPanel("overview");
 
             openModule = open;
@@ -288,6 +289,7 @@ namespace Manuscript_guide.UI
             this.Dispatcher.Invoke(async () =>
             {
                 if (!operations.CanStartScan) return;
+                if (ReturnToBatchPreview()) return;
                 this.Visibility = Visibility.Visible;
                 ShowPanel("active");
                 if (selectionSession != null)
@@ -305,7 +307,7 @@ namespace Manuscript_guide.UI
                     return;
                 }
                 string backup = SettingsManager.IsRuleEnabled("global", "auto_backup_before_bulk_fix")
-                    ? "修改前会先备份，本地有未保存内容时会先保存。" : "注意，自动备份已关闭。";
+                    ? "修改前会在本稿专属目录建立恢复点，原稿不会自动保存。" : "注意，自动备份已关闭。";
                 string prompt = $"本次将修改全文 {review.Changes.Count} 处，保留 {review.ManualCount} 处供人工确认。\n{backup}\n\n确认执行全文修复吗？";
                 if (notify != null) { notify(prompt); return; }
                 if (MessageBox.Show(prompt, "全文修复", MessageBoxButton.YesNo, MessageBoxImage.Question,

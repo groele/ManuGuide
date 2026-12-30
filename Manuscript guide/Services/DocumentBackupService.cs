@@ -14,6 +14,8 @@ using Word = Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Services
 {
+    internal enum BackupOperation { Repair, Formatting, Restore }
+
     internal interface IBackupSource
     {
         string FullName { get; }
@@ -21,7 +23,6 @@ namespace Manuscript_guide.Services
         bool Saved { get; }
         bool ReadOnly { get; }
         bool CanExportDocx { get; }
-        void Save();
         string ExportFlatOpc();
     }
 
@@ -63,7 +64,6 @@ namespace Manuscript_guide.Services
                 return false;
             }
 
-            public void Save() { document.Save(); }
             public string ExportFlatOpc() => document.WordOpenXML;
         }
 
@@ -85,13 +85,14 @@ namespace Manuscript_guide.Services
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ManuGuide", "Backups");
 
         internal static Task<string> CreateAsync(Word.Document document, CancellationToken token) =>
-            CreateAsync(new WordSource(document), RecoveryDirectory, token);
+            CreateAsync(new WordSource(document), RecoveryDirectory, token, operation: BackupOperation.Repair);
 
         internal static Task<string> CreateManualAsync(Word.Document document, CancellationToken token) =>
             CreateAsync(new WordSource(document), RecoveryDirectory, token, true);
 
         internal static async Task<string> CreateAsync(IBackupSource source, string recoveryDirectory,
-            CancellationToken token, bool preserveOriginal = false, TimedBackupPlan timed = null)
+            CancellationToken token, bool preserveOriginal = false, TimedBackupPlan timed = null,
+            BackupOperation? operation = null, bool liveSnapshot = false)
         {
             token.ThrowIfCancellationRequested();
             if (source.ReadOnly) throw new IOException("当前文档为只读。");
@@ -104,7 +105,13 @@ namespace Manuscript_guide.Services
             string flatOpc = null;
             string name = source.Name;
             bool saved = source.Saved;
-            bool snapshot = timed != null || cloud || (preserveOriginal && !saved);
+            bool docx = name != null && name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase);
+            bool snapshot = timed != null || cloud || !saved || liveSnapshot;
+            if (!cloud && docx && (operation.HasValue || !saved))
+            {
+                ReadVersion(path);
+                if (!source.CanExportDocx) throw new IOException("当前文档不支持创建备份。");
+            }
             if (timed != null && !timed.Matches(path))
                 throw new IOException("文档路径已改变，请重新设置定时备份。");
             if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
@@ -114,19 +121,6 @@ namespace Manuscript_guide.Services
                 if (!string.Equals(Path.GetExtension(name), ".docx", StringComparison.OrdinalIgnoreCase) ||
                     !source.CanExportDocx)
                     throw new IOException("快照备份仅支持无密码、未受保护且不含宏或签名的普通 .docx 文档。");
-            }
-            else if (!saved)
-            {
-                // Save() can silently recreate a deleted or moved file. Never
-                // initiate it when the local source is no longer accessible.
-                await Task.Run(() => ReadVersion(path), token);
-                token.ThrowIfCancellationRequested();
-                if (source.FullName != path || source.ReadOnly || source.Saved)
-                    throw new IOException("备份前文档状态或路径改变，请重新扫描。");
-                source.Save();
-                saved = true;
-                if (!source.Saved || source.FullName != path)
-                    throw new IOException("保存未完成或保存位置已变更，请重新扫描。");
             }
 
             token.ThrowIfCancellationRequested();
@@ -138,12 +132,16 @@ namespace Manuscript_guide.Services
             token.ThrowIfCancellationRequested();
             string stem = Path.GetFileNameWithoutExtension(name);
             if (stem.Length > 48) stem = stem.Substring(0, char.IsHighSurrogate(stem[47]) ? 47 : 48);
-            bool indexed = timed == null && Path.GetExtension(name).Equals(".docx", StringComparison.OrdinalIgnoreCase);
+            bool indexed = timed == null && docx;
+            var identity = timed == null ? BackupIdentity.Resolve(path, recoveryDirectory) : null;
+            string destination = timed?.Folder ?? (preserveOriginal ? identity.Folders.Manual : identity.Folders.Points);
+            string marker = operation == BackupOperation.Formatting ? "_F_" :
+                operation == BackupOperation.Restore ? "_R_" : preserveOriginal ? "_M_" : "_B_";
             // Reserve the final digest's space before choosing a MAX_PATH-safe directory.
             const string digestSuffix = "000000000000000000000000.docx";
             string fileName = stem + "_backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)
                 + "_" + Guid.NewGuid().ToString("N").Substring(0, 8)
-                + (indexed ? (preserveOriginal ? "_M_" : "_B_") + TimedBackupPlan.SourceKey(path) + "_" + digestSuffix :
+                + (indexed ? marker + identity.Key + "_" + digestSuffix :
                     Path.GetExtension(name));
             string target = null, temp = null;
             FileInfo version = null;
@@ -162,8 +160,20 @@ namespace Manuscript_guide.Services
                         fileName = timed.NextFileName(flatOpc);
                         if (fileName == null) return;
                     }
-                    staged = OpenTemporary(cloud || timed != null ? null : Path.GetDirectoryName(path),
-                        timed?.Folder ?? recoveryDirectory, fileName, out target, out temp);
+                    // Stage privately under the same recovery root. Only publish into
+                    // the verified manuscript folder, never beside the source.
+                    string staging = timed?.Folder ?? identity.Folders.Root;
+                    if (identity != null) identity.Folders.IsAvailable();
+                    Directory.CreateDirectory(staging);
+                    PackageReader.ValidateLocal(staging);
+                    target = Path.Combine(destination, fileName);
+                    int suffix = fileName.LastIndexOf("_backup_", StringComparison.Ordinal);
+                    if (target.Length >= 260 && suffix > 0)
+                        target = Path.Combine(destination, "mg" + fileName.Substring(suffix));
+                    if (target.Length >= 260)
+                        throw new IOException("备份路径过长，无法生成可识别的副本。");
+                    temp = Path.Combine(staging, Guid.NewGuid().ToString("N") + ".part");
+                    staged = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
                     var binaries = snapshot ? WritePackage(flatOpc, staged, token) : null;
                     if (!snapshot) CopyLocal(path, version, staged, token);
                     staged.Flush(true);
@@ -191,6 +201,15 @@ namespace Manuscript_guide.Services
                 {
                     if (!snapshot) VerifyVersion(path, version);
                     token.ThrowIfCancellationRequested();
+                    timed?.CheckSource();
+                    if (identity != null)
+                    {
+                        if (docx && !cloud) identity.CheckCurrent();
+                        identity.Remember();
+                        identity.Folders.Prepare(destination);
+                        identity.Folders.RequireOwner();
+                    }
+                    token.ThrowIfCancellationRequested();
                     staged.Dispose();
                     File.Move(temp, target);
                 }, token);
@@ -205,36 +224,6 @@ namespace Manuscript_guide.Services
                     if (File.Exists(temp)) File.Delete(temp);
                 }
             }
-        }
-
-        private static FileStream OpenTemporary(string preferred, string recovery, string fileName,
-            out string target, out string temp)
-        {
-            // Only a failure to create the destination is recoverable. Source
-            // read errors and integrity failures must never trigger a retry.
-            if (!string.IsNullOrEmpty(preferred))
-            {
-                try
-                {
-                    target = Path.Combine(preferred, fileName);
-                    temp = target + ".part";
-                    if (temp.Length < 260)
-                        return new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                    ex is System.Security.SecurityException) { }
-            }
-            if (string.IsNullOrEmpty(recovery) || !Path.IsPathRooted(recovery))
-                throw new IOException("未找到本地备份目录。");
-            Directory.CreateDirectory(recovery);
-            target = Path.Combine(recovery, fileName);
-            int marker = fileName.LastIndexOf("_backup_", StringComparison.Ordinal);
-            if (target.Length + 5 >= 260 && marker > 0)
-                target = Path.Combine(recovery, "mg" + fileName.Substring(marker));
-            if (target.Length + 5 >= 260)
-                target = Path.Combine(recovery, "mg_" + Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
-            temp = target + ".part";
-            return new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         }
 
         private static FileInfo ReadVersion(string path)

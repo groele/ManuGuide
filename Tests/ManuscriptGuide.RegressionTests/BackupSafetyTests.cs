@@ -30,6 +30,225 @@ namespace ManuscriptGuide.RegressionTests
             RunBackupTest("Pins survive rotation, stale writes and damaged annotation records", TestPinnedHistory);
             RunBackupTest("Cleanup rechecks pins, file integrity, newest copy and scope after confirmation", TestSpace);
             RunBackupTest("DOCX comparison distinguishes formatting, images, resized pictures and run splits", TestLayout);
+            RunBackupTest("Smart timing reacts to edits, preserves retry deadlines and backs off without duplicate exports", TestSmartPlan);
+            RunBackupTest("Retention buckets preserve the latest verified copy, pins and changed files across 30 days", TestTiered);
+            RunBackupTest("Frequent rotation retains hourly and daily history for three days", TestRollingHistory);
+            RunBackupTest("Local manuscript identity follows moves, isolates identical copies and reused paths", TestIdentity);
+            RunBackupTest("An orphaned manuscript folder cannot be claimed through its file name", TestLostRegistration);
+            RunBackupTest("Pinned manual backups and legacy notes survive a whole-folder move", TestFolderMove);
+            RunBackupTest("Existing 3.10 schedules and time points remain readable without moving or deleting originals", TestLegacySchedule);
+            RunManuscriptFolderTests();
+            RunBackupTransferTests();
+            RunBackupTest("Operation points preserve pending changes without saving and separate all three operations", TestOperationPoints);
+        }
+
+        private static async Task TestSmartPlan(string root)
+        {
+            var token = CancellationToken.None;
+            var now = DateTime.UtcNow;
+            var source = new BackupSource { FullName = Path.Combine(root, "draft.docx"), Saved = false };
+            File.WriteAllText(source.FullName, "on disk");
+            string folder = Path.Combine(root, "Timed");
+            var plan = new TimedBackupPlan(source.FullName, folder, now);
+            plan.Configure(TimedBackupPlan.Smart, now);
+            plan = new TimedBackupPlan(source.FullName, folder, now);
+            CheckBackup(plan.Adaptive && plan.Tiered && plan.EffectiveMinutes == 10, "smart defaults");
+            plan.Observe(now, 10, true);
+            plan.Observe(now.AddMinutes(1), 510, false);
+            CheckBackup(plan.DueUtc == now.AddMinutes(5), "large paste did not advance deadline");
+            CheckBackup(await plan.RunIfDueAsync(source, plan.DueUtc, token), "missing initial snapshot");
+            await plan.RunIfDueAsync(source, plan.DueUtc, token);
+            await plan.RunIfDueAsync(source, plan.DueUtc, token);
+            CheckBackup(plan.EffectiveMinutes == 30 && Directory.GetFiles(plan.Folder, "*.docx").Length == 1, "idle backoff");
+            var last = plan.DueUtc.AddMinutes(-30);
+            for (int i = 1; i <= 4; i++) plan.Observe(last.AddSeconds(i * 15), 510 + i, false);
+            CheckBackup(plan.DueUtc == last.AddMinutes(5), "frequent edits missed");
+            source.CanExportDocx = false;
+            var due = plan.DueUtc;
+            await plan.RunIfDueAsync(source, due, token);
+            plan.Observe(due.AddSeconds(10), 6000, false);
+            CheckBackup(plan.DueUtc == due.AddMinutes(1), "retry lost");
+            plan.Configure(15, now, false);
+            plan.Observe(now, 9999, true);
+            CheckBackup(plan.DueUtc == now.AddMinutes(15) && !plan.Tiered, "fixed timing changed");
+        }
+
+        private static async Task TestTiered(string root)
+        {
+            var token = CancellationToken.None;
+            var source = new BackupSource { FullName = Path.Combine(root, "sample.docx"), Saved = false };
+            File.WriteAllText(source.FullName, "draft");
+            var now = DateTime.UtcNow;
+            var plan = new TimedBackupPlan(source.FullName, Path.Combine(root, "Timed"), now);
+            plan.Configure(5, now, true);
+            await plan.RunIfDueAsync(source, plan.DueUtc, token);
+            string template = Directory.GetFiles(plan.Folder, "*.docx").Single();
+            now = new DateTime(2032, 1, 30, 12, 59, 59, DateTimeKind.Utc);
+            string Copy(int minutes)
+            {
+                string name = "mg_" + now.AddMinutes(-minutes).ToString("yyyyMMdd_HHmmss_fffffff",
+                    System.Globalization.CultureInfo.InvariantCulture) + Path.GetFileName(template).Substring(26);
+                string copy = Path.Combine(plan.Folder, name);
+                File.Copy(template, copy);
+                return copy;
+            }
+            string current = Copy(0);
+            var keep = new[] { current, Copy(5), Copy(59), Copy(60), Copy(120), Copy(1440), Copy(1440 * 29) };
+            var remove = new[] { Copy(3), Copy(6), Copy(105), Copy(1500), Copy(1440 * 30) };
+            string pinned = Copy(1440 * 40), altered = Copy(1440 * 41);
+            File.Delete(template);
+            var entry = BackupTimeline.List(source.FullName, root, token).Single(x => x.FileName == pinned);
+            entry.Details.Save(entry, "投稿", "", true, token);
+            File.AppendAllText(altered, "changed");
+            plan.Trim(current, now, token);
+            CheckBackup(keep.All(File.Exists) && !remove.Any(File.Exists) && File.Exists(pinned) && File.Exists(altered),
+                "tier retention boundary or safety failure");
+        }
+
+        private static Task TestRollingHistory(string root)
+        {
+            var start = new DateTime(2032, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var history = new System.Collections.Generic.List<DateTime>();
+            for (int i = 0; i <= 72 * 12; i++)
+            {
+                var now = start.AddMinutes(i * 5);
+                history.Insert(0, now);
+                var buckets = new System.Collections.Generic.HashSet<long>();
+                history.RemoveAll(created => !buckets.Add(TimedBackupPlan.Bucket(now, created)));
+            }
+            CheckBackup(history.Contains(start.AddDays(1).AddMinutes(-5)) &&
+                history.Contains(start.AddDays(2).AddMinutes(-5)) && history.Contains(start.AddHours(60).AddMinutes(-5)),
+                "a rolling boundary displaced hourly or daily history");
+            return Task.CompletedTask;
+        }
+
+        private static async Task TestIdentity(string root)
+        {
+            var token = CancellationToken.None;
+            var now = DateTime.UtcNow;
+            string recovery = Path.Combine(root, "Backups"), folder = Path.Combine(recovery, "Timed");
+            string original = Path.Combine(root, "first.docx");
+            File.WriteAllText(original, "same content");
+            var source = new BackupSource { FullName = original, Saved = false };
+            var plan = new TimedBackupPlan(original, folder, now);
+            plan.Configure(TimedBackupPlan.Smart, now);
+            await plan.RunIfDueAsync(source, plan.DueUtc, token);
+            var manual = await DocumentBackupService.CreateAsync(source, recovery, token, true);
+            string moved = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "new")).FullName, "renamed.docx");
+            File.Move(original, moved);
+            var renamed = new TimedBackupPlan(moved, folder, now);
+            var history = BackupTimeline.List(moved, recovery, token);
+            CheckBackup(renamed.Adaptive && renamed.Folder == plan.Folder && renamed.OriginalPath == original &&
+                history.Count == 2 && history.Any(x => x.FileName == manual), "rename lost history");
+            Directory.CreateDirectory(original);
+            bool rejected = false;
+            try { BackupTimeline.List(original, recovery, token); }
+            catch (IOException) { rejected = true; }
+            CheckBackup(rejected, "unidentifiable occupant inherited the previous file");
+            Directory.Delete(original);
+            File.Copy(moved, original);
+            var clone = new TimedBackupPlan(original, folder, now);
+            CheckBackup(!clone.Enabled && clone.Folder != plan.Folder && BackupTimeline.List(original, recovery, token).Count == 0,
+                "same bytes at reused path inherited another manuscript");
+            clone.Configure(5, now);
+            CheckBackup(new TimedBackupPlan(moved, folder, now).Adaptive, "independent preferences lost");
+            CheckBackup(!await plan.RunIfDueAsync(source, plan.DueUtc, token) && plan.Status.Contains("未完成"),
+                "stale plan wrote into history of a different manuscript");
+        }
+
+        private static async Task TestLostRegistration(string root)
+        {
+            var token = CancellationToken.None;
+            string recovery = Path.Combine(root, "Backups");
+            var source = new BackupSource { FullName = Path.Combine(root, "Manuscript.docx"), Saved = false };
+            File.WriteAllText(source.FullName, "saved");
+            string point = await DocumentBackupService.CreateAsync(source, recovery, token, true);
+            var plan = new TimedBackupPlan(source.FullName, Path.Combine(recovery, "Timed"), DateTime.UtcNow);
+            plan.Configure(5, DateTime.UtcNow);
+            Directory.Move(Path.Combine(recovery, "Identity"), Path.Combine(root, "missing-index"));
+            CheckBackup(!await plan.RunIfDueAsync(source, plan.DueUtc, token), "stale plan accepted an orphaned home");
+            File.Move(source.FullName, Path.Combine(root, "old.docx"));
+            File.Copy(Path.Combine(root, "old.docx"), source.FullName);
+            bool refused = false;
+            try { await DocumentBackupService.CreateAsync(source, recovery, token, true); }
+            catch (IOException) { refused = true; }
+            CheckBackup(refused && File.Exists(point) && Directory.GetFiles(recovery, "*.docx", SearchOption.AllDirectories).Length == 1,
+                "a replacement inherited backups through a missing index");
+        }
+
+        private static async Task TestFolderMove(string root)
+        {
+            var token = CancellationToken.None;
+            string recovery = Path.Combine(root, "Backups"), moved = Path.Combine(root, "moved");
+            string original = Directory.CreateDirectory(Path.Combine(root, "drafts")).FullName;
+            var source = new BackupSource { FullName = Path.Combine(original, "sample.docx"), Saved = false };
+            File.WriteAllText(source.FullName, "draft");
+            string manual = await DocumentBackupService.CreateAsync(source, recovery, token, true);
+            var entry = BackupTimeline.List(source.FullName, recovery, token).Single();
+            entry.Details.Save(entry, "送审", "第一版", true, token);
+            string other = await DocumentBackupService.CreateAsync(source, recovery, token, true);
+            // Simulate v3.10 full-path metadata alongside a new stable record.
+            string oldLocation = Path.Combine(original, Path.GetFileName(other));
+            File.Move(other, oldLocation);
+            other = oldLocation;
+            var legacy = new BackupEntry(new FileInfo(other), DateTime.Now, "手动备份", null, entry.DetailsFolder);
+            legacy.Details.Save(legacy, "校对", "第二版", true, token);
+            await DocumentBackupService.CreateAsync(source, recovery, token, true);
+            Directory.Move(original, moved);
+            source.FullName = Path.Combine(moved, "sample.docx");
+            var history = BackupTimeline.List(source.FullName, recovery, token);
+            var pins = new BackupSpace(history).Items.Where(i => i.Entry.Pinned).ToArray();
+            CheckBackup(history.Count == 3 && pins.Length == 2 && pins.All(i => !i.CanRemove) &&
+                pins.Any(i => i.Entry.Notes == "第一版" && Path.GetFileName(i.Entry.FileName) == Path.GetFileName(manual)) &&
+                pins.Any(i => i.Entry.Notes == "第二版"), "moving a folder lost pin or annotation");
+        }
+
+        private static async Task TestLegacySchedule(string root)
+        {
+            var now = DateTime.UtcNow;
+            var token = CancellationToken.None;
+            string recovery = Path.Combine(root, "backups");
+            string oldRoot = Path.Combine(recovery, "Timed");
+            var source = new BackupSource { FullName = Path.Combine(root, "legacy.docx"), Saved = false };
+            File.WriteAllText(source.FullName, "old");
+            string old = Directory.CreateDirectory(Path.Combine(oldRoot, TimedBackupPlan.SourceKey(source.FullName))).FullName;
+            string pref = Path.Combine(old, "interval.txt");
+            File.WriteAllText(pref, "15");
+            byte[] bytes = DocumentBackupService.ComparisonSnapshot(FlatOpc, token);
+            string file;
+            using (var stream = new MemoryStream(bytes, false))
+                file = Path.Combine(old, "mg_20250101_012345_0000000_0123456789ABCDEF01234567_" + TimedBackupPlan.Digest(stream) + ".docx");
+            File.WriteAllBytes(file, bytes);
+            var plan = new TimedBackupPlan(source.FullName, oldRoot, now);
+            CheckBackup(plan.Minutes == 15 && !plan.Tiered && plan.Folder != old, "lost fixed interval");
+            var entry = BackupTimeline.List(source.FullName, recovery, token).Single();
+            entry.Details.Save(entry, "旧版", "", true, token);
+            plan.Configure(TimedBackupPlan.Smart, now);
+            CheckBackup(await plan.RunIfDueAsync(source, plan.DueUtc, token), "first new-format backup failed");
+            var list = BackupTimeline.List(source.FullName, recovery, token);
+            CheckBackup(File.ReadAllText(pref) == "15" && File.Exists(file) && list.Count == 2 &&
+                list.Any(e => e.FileName == file && e.Pinned && e.Title == "旧版") &&
+                list.Any(e => Path.GetDirectoryName(e.FileName) == plan.Folder) &&
+                new TimedBackupPlan(source.FullName, oldRoot, now).Adaptive, "legacy settings or copies changed");
+        }
+
+        private static async Task TestOperationPoints(string root)
+        {
+            var token = CancellationToken.None;
+            string recovery = Path.Combine(root, "copies");
+            var source = new BackupSource { FullName = Path.Combine(root, "draft.docx"), Saved = false };
+            File.WriteAllText(source.FullName, "saved");
+            foreach (var kind in new[] { BackupOperation.Formatting, BackupOperation.Restore, BackupOperation.Repair })
+                await DocumentBackupService.CreateAsync(source, recovery, token, operation: kind);
+            var points = BackupTimeline.List(source.FullName, recovery, token);
+            CheckBackup(points.Count == 3 && points.All(p => p.IsRecoveryPoint && p.HasDigest &&
+                PackageReader.VersionText(p.Read(token), token).Contains("fixture123")) && points.Select(p => p.Kind).Distinct().Count() == 3 &&
+                !source.Saved && source.SaveCalls == 0 && File.ReadAllText(source.FullName) == "saved", "point changed source");
+            source.CanExportDocx = false;
+            bool refused = false;
+            try { await DocumentBackupService.CreateAsync(source, recovery, token, operation: BackupOperation.Formatting); }
+            catch (IOException) { refused = true; }
+            CheckBackup(refused && BackupTimeline.List(source.FullName, recovery, token).Count == 3, "unprotected point");
         }
 
         private static async Task TestPinnedHistory(string root)
@@ -156,7 +375,8 @@ namespace ManuscriptGuide.RegressionTests
         {
             var token = CancellationToken.None;
             string recovery = Path.Combine(root, "copies");
-            var source = new BackupSource { FullName = Path.Combine(root, "sample.docx") };
+            string project = Directory.CreateDirectory(Path.Combine(root, "薄膜光谱测量")).FullName;
+            var source = new BackupSource { FullName = Path.Combine(project, "Manuscript.docx"), Name = "Manuscript.docx" };
             var original = DocumentBackupService.ComparisonSnapshot(FlatOpc, token);
             File.WriteAllBytes(source.FullName, original);
             string batch = await DocumentBackupService.CreateAsync(source, recovery, token);
@@ -166,9 +386,9 @@ namespace ManuscriptGuide.RegressionTests
             var plan = new TimedBackupPlan(source.FullName, Path.Combine(recovery, "Timed"), DateTime.UtcNow);
             plan.Configure(5, DateTime.UtcNow);
             await plan.RunIfDueAsync(source, plan.DueUtc, token);
-            File.Copy(batch, Path.Combine(root, "sample_backup_20251118_184352_342_0123abcd.docx"));
+            File.Copy(batch, Path.Combine(project, "Manuscript_backup_20251118_184352_342_0123abcd.docx"));
             Directory.CreateDirectory(recovery);
-            File.Copy(batch, Path.Combine(recovery, "sample_backup_20251119_184352_342_0123abcd.docx"));
+            File.Copy(batch, Path.Combine(recovery, "Manuscript_backup_20251119_184352_342_0123abcd.docx"));
             await DocumentBackupService.CreateAsync(new BackupSource(), recovery, token, true);
             var entries = BackupTimeline.List(source.FullName, recovery, token);
             CheckBackup(entries.Count == 4 && entries.Select(e => e.Kind).Distinct().Count() == 4 &&
@@ -195,7 +415,7 @@ namespace ManuscriptGuide.RegressionTests
                 try
                 {
                     await pane.RunReviewCommandAsync(ReviewCommand.Backups);
-                    ((TextBlock)pane.FindName("historySource")).Text = "薄膜光谱测量.docx";
+                    pane.ShowHistorySource(source.Name, source.FullName, null, plan.Folders);
                     pane.BindHistory(entries, null);
                     void Render(string name)
                     {
@@ -212,6 +432,11 @@ namespace ManuscriptGuide.RegressionTests
                     Render("timeline");
                     CheckBackup(((ListBox)pane.FindName("historyList")).ActualHeight > 180 &&
                         ((ComboBox)pane.FindName("compareTarget")).Items.Count == 4, "timeline did not fit");
+                    pane.ShowInspection(BackupInspection.Scan(source.FullName, recovery, null, token));
+                    Render("backup-inspection");
+                    CheckBackup(((Button)pane.FindName("applyManagement")).Visibility == Visibility.Collapsed,
+                        "inspection exposed a write command");
+                    Click("timelineBack");
                     pane.ShowPreview("薄膜光谱测量\r\n\r\n在室温下，样品的吸收峰位于 520 nm。");
                     Render("preview");
                     CheckBackup(((TextBox)pane.FindName("previewBody")).IsReadOnly, "preview was editable");
@@ -273,8 +498,21 @@ namespace ManuscriptGuide.RegressionTests
                     Render("timeline-images");
                     CheckBackup(((TextBlock)pane.FindName("afterText")).Text.Contains("内容和尺寸变化"), "missing picture changes");
                     Click("timelineBack");
+                    await DocumentBackupService.CreateAsync(source, recovery, token, operation: BackupOperation.Formatting);
+                    await DocumentBackupService.CreateAsync(source, recovery, token, operation: BackupOperation.Restore);
+                    pane.BindHistory(BackupTimeline.List(source.FullName, recovery, token), null, kind: "操作恢复点");
+                    CheckBackup(list.Items.Count == 3 && list.Items.OfType<BackupEntry>().All(e => e.IsRecoveryPoint),
+                        "operation filter");
+                    Render("recovery-points");
                     Click("timelineBack");
                     CheckBackup(((Grid)pane.FindName("timeline")).Visibility == Visibility.Collapsed, "settings not restored");
+                    plan.Configure(TimedBackupPlan.Smart, DateTime.UtcNow);
+                    pane.RefreshTimedBackup(plan);
+                    CheckBackup(((TextBlock)pane.FindName("backupLocationName")).Text == Path.GetFileName(plan.Folders.Home) &&
+                        (string)((Button)pane.FindName("openBackupLocation")).ToolTip == plan.Folders.Home, "wrong backup home");
+                    CheckBackup(((ComboBox)pane.FindName("timedRetention")).SelectedIndex == 1 &&
+                        ((TextBlock)pane.FindName("timedStatus")).Text.Contains("10 分钟"), "missing smart settings");
+                    Render("smart-plan");
                 }
                 finally { pane.Shutdown(); }
             }
@@ -284,6 +522,73 @@ namespace ManuscriptGuide.RegressionTests
             try { altered.Read(token); }
             catch (InvalidOperationException) { refused = true; }
             CheckBackup(refused, "modified backup accepted");
+        }
+
+        private static async Task TestWordTwins(string root)
+        {
+            var ct = CancellationToken.None;
+            string recovery = Path.Combine(root, "copies");
+            var files = new[] { "试验一", "试验二" }.Select(name =>
+                Path.Combine(Directory.CreateDirectory(Path.Combine(root, name)).FullName, "Manuscript.docx")).ToArray();
+            // Some Word editions disallow matching document names in one process.
+            // Create independent automation instances. Never attach to an existing document.
+            var apps = new Word.Application[2];
+            var docs = new Word.Document[2];
+            var plans = new TimedBackupPlan[2];
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    apps[i] = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                    apps[i].AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
+                }
+                docs[0] = apps[0].Documents.Add();
+                docs[0].Content.Text = "Shared draft.";
+                docs[0].SaveAs2(files[0], Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
+                var bytes = new ManuscriptVersionStore(files[0]).ReadSource(ct);
+                File.WriteAllBytes(files[1], bytes);
+                docs[1] = apps[1].Documents.Open(files[1], AddToRecentFiles: false, ReadOnly: false);
+                CheckBackup(docs[0].Name == docs[1].Name && docs[0].FullName != docs[1].FullName &&
+                    apps[0].ActiveWindow.Hwnd != apps[1].ActiveWindow.Hwnd, "expected two distinct document windows");
+                for (int i = 0; i < 2; i++)
+                {
+                    var doc = docs[i];
+                    plans[i] = TimedBackupPlan.ForDocument(doc, recovery);
+                    CheckBackup(!plans[i].Enabled, "schedule inherited from another project");
+                    plans[i].Configure(i == 0 ? TimedBackupPlan.Smart : 15, DateTime.UtcNow);
+                    doc.Range(0, 0).InsertBefore("Same unsaved text. ");
+                    var source = new DocumentBackupService.WordSource(doc);
+                    CheckBackup(await plans[i].RunIfDueAsync(source, plans[i].DueUtc, ct), "scheduled export failed");
+                    await DocumentBackupService.CreateAsync(source, recovery, ct, true);
+                    await DocumentBackupService.CreateAsync(source, recovery, ct);
+                }
+                var first = BackupTimeline.List(files[0], recovery, ct);
+                var second = BackupTimeline.List(files[1], recovery, ct);
+                var pin = first.Single(x => x.Kind == "手动备份");
+                pin.Details.Save(pin, "仅试验一", "双窗口", true, ct);
+                var blocked = BackupSpace.Clean(files[0], recovery, second.ToArray(), ct);
+                CheckBackup(plans[0].Folder != plans[1].Folder && plans[0].Adaptive && !plans[1].Adaptive &&
+                    plans[1].Minutes == 15 && blocked.Removed == 0 && blocked.Skipped == 3 &&
+                    !first.Select(x => x.FileName).Intersect(second.Select(x => x.FileName)).Any(), "shared storage or cleanup");
+                for (int i = 0; i < 2; i++)
+                {
+                    var history = BackupTimeline.List(files[i], recovery, ct);
+                    CheckBackup(history.Count == 3 && history.Count(x => x.Pinned) == (i == 0 ? 1 : 0) &&
+                        history.All(x => PackageReader.VersionText(x.Read(ct), ct).Contains("Same unsaved text.")) &&
+                        !docs[i].Saved && bytes.SequenceEqual(new ManuscriptVersionStore(files[i]).ReadSource(ct)),
+                        "one manuscript saved or changed the other's data");
+                }
+            }
+            finally
+            {
+                void CloseTwin(int index)
+                {
+                    try { docs[index]?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    finally { apps[index]?.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                }
+                try { CloseTwin(1); }
+                finally { CloseTwin(0); }
+            }
         }
 
         private static async Task TestWordTimeline(string root)
@@ -317,6 +622,14 @@ namespace ManuscriptGuide.RegressionTests
                     {
                         await pane.RunReviewCommandAsync(ReviewCommand.Backups);
                         CheckBackup(((ListBox)pane.FindName("historyList")).Items.Count == 1, "ribbon history not bound");
+                        var folders = BackupIdentity.Resolve(path, recovery).Folders;
+                        CheckBackup(((TextBlock)pane.FindName("historyProject")).Text == folders.ProjectCaption &&
+                            (string)((TextBlock)pane.FindName("historyProject")).ToolTip == folders.Home, "wrong project label");
+                        await pane.InspectHistoryAsync();
+                        CheckBackup(((TextBlock)pane.FindName("inspectionSummary")).Text.Contains("1 / 1") &&
+                            ((Button)pane.FindName("applyManagement")).Visibility == Visibility.Collapsed &&
+                            !doc.Saved, "inspection changed the original or showed a transfer command");
+                        Click("timelineBack");
                         await pane.PreviewBackupAsync();
                         CheckBackup(((TextBox)pane.FindName("previewBody")).Text.Contains("Pending edit"), "preview missing");
                         await pane.CompareBackupAsync();
@@ -357,6 +670,11 @@ namespace ManuscriptGuide.RegressionTests
                         CheckBackup(question != null && question.Contains("永久删除") && question.Contains("无法撤销") &&
                             File.Exists(candidate.Entry.FileName) && files.Items.Count == 3, "cancelling cleanup removed a file");
                         Click("timelineBack");
+                        CheckBackup(await pane.CreateOperationPointAsync(doc, BackupOperation.Formatting, token) &&
+                            await pane.CreateOperationPointAsync(doc, BackupOperation.Restore, token), "operation point disabled");
+                        await pane.OpenTimelineAsync(points: true);
+                        CheckBackup(list.Items.Count == 2 && list.Items.OfType<BackupEntry>().All(e => e.IsRecoveryPoint) &&
+                            !doc.Saved, "operation point changed document or filtering");
                         var lost = new BackupSource { FullName = Path.Combine(root, "lost.docx"), Name = "lost.docx" };
                         File.WriteAllBytes(lost.FullName, entry.Read(token));
                         await DocumentBackupService.CreateAsync(lost, recovery, token, true);
@@ -378,6 +696,16 @@ namespace ManuscriptGuide.RegressionTests
                 copy = app.Documents.Open(destination, ReadOnly: true, AddToRecentFiles: false, Visible: false);
                 CheckBackup(copy.Content.Text == before && copy.Comments.Count == 1 && !doc.Saved &&
                     doc.FullName == path && doc.Content.Text.Contains("Later change"), "restore disrupted pending edits");
+                var prior = BackupIdentity.Resolve(path, recovery);
+                doc.Save();
+                prior.AfterWordSave(doc.FullName);
+                CheckBackup(BackupTimeline.List(path, recovery, token).Any(e => e.Pinned && e.Title == "送审稿"),
+                    "ordinary Word save lost history");
+                string next = Path.Combine(root, "save-as.docx");
+                doc.SaveAs2(next, Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
+                CheckBackup(!prior.AfterWordSave(doc.FullName) && BackupTimeline.List(next, recovery, token).Count == 0,
+                    "Save As unexpectedly inherited history");
+                await CheckWordTransfer(app, doc, next, recovery);
             }
             finally
             {
@@ -545,10 +873,11 @@ namespace ManuscriptGuide.RegressionTests
             File.WriteAllBytes(source.FullName, original);
             string recovery = Path.Combine(root, "recovery");
             string backup = await DocumentBackupService.CreateAsync(source, recovery, CancellationToken.None);
-            CheckBackup(Path.GetDirectoryName(backup) == recovery && File.ReadAllBytes(backup).SequenceEqual(original),
+            CheckBackup(Path.GetDirectoryName(backup) == BackupIdentity.Resolve(source.FullName, recovery).Folders.Points &&
+                File.ReadAllBytes(backup).SequenceEqual(original),
                 "long destination did not fall back to an exact local copy");
-            CheckBackup(source.SaveCalls == 0 && source.ExportCalls == 0 &&
-                Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 2, "unexpected long-path side effects");
+            CheckBackup(source.SaveCalls == 0 && source.ExportCalls == 0, "unexpected long-path side effects");
+            CheckBackupFiles(root, recovery, new[] { source.FullName, backup }, "long destination");
         }
 
         // Inject changes on the caller's synchronization context immediately
@@ -602,7 +931,7 @@ namespace ManuscriptGuide.RegressionTests
                 try { await DocumentBackupService.CreateAsync(new BackupSource { FullName = local }, recovery, CancellationToken.None); }
                 catch (IOException) { rejected = true; }
             }
-            CheckBackup(rejected && !Directory.Exists(recovery) &&
+            CheckBackup(rejected &&
                 Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 1, "source failure retried or left files");
         }
 
@@ -620,8 +949,9 @@ namespace ManuscriptGuide.RegressionTests
                 catch (IOException) { locked = true; }
             };
             string backup = await DocumentBackupService.CreateAsync(source, root, CancellationToken.None);
-            CheckBackup(locked && File.Exists(backup) && Directory.GetFiles(root).Length == 1,
+            CheckBackup(locked && File.Exists(backup) && Directory.GetFiles(root).Length == 0,
                 "verified temporary file was replaceable or not fully published");
+            CheckBackupFiles(root, root, new[] { backup }, "exclusive publication");
         }
     }
 }

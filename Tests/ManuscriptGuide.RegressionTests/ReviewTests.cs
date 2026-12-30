@@ -27,6 +27,17 @@ namespace ManuscriptGuide.RegressionTests
             };
         }
 
+        private static Button BatchToggle(DependencyObject parent, string label)
+        {
+            if (parent is Button button && button.Content as string == label) return button;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var found = BatchToggle(VisualTreeHelper.GetChild(parent, i), label);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
         private static void RunReviewTests()
         {
             Run("Embedded ribbon images match the custom artwork and command sizes", () =>
@@ -84,7 +95,7 @@ namespace ManuscriptGuide.RegressionTests
             {
                 var first = Row(0, "A₂", "A2");
                 var second = Row(4, "B₂", "B2");
-                second.RuleId = "second";
+                second.RuleId = "data.value_unit_spacing";
                 var last = Row(8, "C₂", "C2");
                 var conflict = Row(12, "D₂", "D2");
                 var hidden = Row(13, "₂", "2");
@@ -119,6 +130,374 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(picker.SelectedRules(filtered).Count == 0, "stale batch accepted after filter change");
                 picker.Display(filtered, "全文校对");
                 AssertTrue(filtered.ChangesForRules(picker.SelectedRules(filtered)).Single() == second, "filtered batch");
+            });
+            Run("Batch preview counts protected and overlapping rows, skips individual items and rejects stale edits", () =>
+            {
+                const string text = " A₂ B₂ C₂ D₂ E₂ F₂";
+                var snapshot = CreateSnapshot(text);
+                snapshot.ContentStart = 100;
+                snapshot.ContentEnd += 100;
+                snapshot.ProtectedRanges = new ProtectedRangeIndex(new List<ProtectedTextRange>
+                {
+                    new ProtectedTextRange { Start = 104, End = 106 }
+                });
+                var first = Row(1, "A₂", "A2");
+                var blocked = Row(4, "B₂", "B2");
+                var overlap = Row(7, "C₂", "C2");
+                var hidden = Row(8, "₂", "2");
+                hidden.RuleId = "hidden";
+                var manual = Row(10, "D₂", "D2", false);
+                manual.AutoFixReason = "需核对含义。";
+                var last = Row(13, "E₂", "E2");
+                var outside = Row(16, "F₂", "F2");
+                var plan = ReviewPlan.Create(new[] { last, hidden, overlap, first, blocked, outside, manual },
+                    "", ReviewFilter.All, first.RuleId, new ReviewScope(1, 15));
+                var picker = new BatchRulePicker();
+                int requests = 0;
+                picker.ApplyRequested += (s, e) => requests++;
+                picker.Display(plan, "选区校对", snapshot);
+                var preview = picker.Preview;
+                var rows = preview.Rows;
+                AssertTrue(rows.Length == 5 && rows[0].Position == "正文第 2–3 位" &&
+                    rows[0].Before == "A₂" && rows[0].After == "A2（角标）" && rows[0].Rule == first.RuleTitle &&
+                    rows[1].Reason.Contains("保护") && rows[2].Reason.Contains("重叠") && rows[3].Reason == manual.AutoFixReason &&
+                    preview.Changes.SequenceEqual(new[] { last, first }), "reading order, hidden conflict, protection or scope");
+                var apply = (Button)picker.FindName("applyRules");
+                var filter = (ComboBox)picker.FindName("previewFilter");
+                var list = (ListBox)picker.FindName("previewList");
+                ((Expander)picker.FindName("preview")).IsExpanded = true;
+                var host = new Border { Background = SystemColors.WindowBrush, Child = picker };
+                RenderProfileElement(host, 248, 820, "batch-scope");
+                AssertTrue(list.Items.Count == 5 && apply.Content.ToString().Contains("2 处"), "preview count");
+                BatchToggle(list, "本次跳过").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(requests == 0 && preview.Select(picker.SelectedRules(plan), picker.Omitted).Single() == last &&
+                    apply.Content.ToString().Contains("1 处"), "single omission changed the wrong range");
+                filter.SelectedIndex = 2;
+                host.UpdateLayout();
+                AssertTrue(list.Items.Count == 4 &&
+                    ((TextBlock)picker.FindName("previewHint")).Text.Contains("1 处未显示的建议仍将修复"),
+                    "skipped filter did not count omission or explain the hidden repair in a small list");
+                BatchToggle(list, "重新加入").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                filter.SelectedIndex = 1;
+                AssertTrue(list.Items.Count == 2 && preview.Select(picker.SelectedRules(plan), picker.Omitted)
+                    .SequenceEqual(new[] { last, first }) && requests == 0, "re-include widened the review or wrote to Word");
+                AssertTrue(!preview.IsCurrent(plan, CreateSnapshot(text)), "accepted a different document snapshot");
+                last.RecommendFix = "changed";
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(requests == 0 && !apply.IsEnabled && picker.SelectedRules(plan).Count == 0 &&
+                    rows.Last().After == "E2（角标）", "stale replacement authorized or rewrote the preview");
+            });
+            Run("Large journal preview filters 5000 findings without losing scope or rebuilding rows on a single omission", () =>
+            {
+                // Literal, configurable manuscript conventions, not a publisher's
+                // complete style guide. These 2,000 rows go through the scanner.
+                var settings = CustomJournal(CustomRule("Fig.", "Figure", "图号"),
+                    CustomRule("colour", "color", "拼写"), CustomRule("wt.%", "wt%", "单位"),
+                    CustomRule("sulphate", "sulfate", "术语"));
+                using (SettingsManager.UseReadSnapshot(settings))
+                {
+                    const string sentence = "Fig. 4 shows the colour of a 5 wt.% sulphate solution. ";
+                    var text = new System.Text.StringBuilder(string.Concat(Enumerable.Repeat(sentence, 500)));
+                    var findings = CustomScan(text.ToString());
+                    AssertTrue(findings.Count == 2000 && findings.All(i => i.CanAutoFix), "journal scanner fixture");
+                    void Add(string original, string replacement, string id)
+                    {
+                        var item = Row(text.Length, original, replacement);
+                        item.RuleId = id;
+                        item.RuleTitle = DiagnosticRuleRegistry.FindByKey(id).Title;
+                        item.Type = id.Split('.')[0];
+                        item.Subtype = id.Substring(id.IndexOf('.') + 1);
+                        findings.Add(item);
+                        text.Append(original).Append(" ");
+                    }
+                    for (int i = 0; i < 500; ++i)
+                    {
+                        Add("MoSe₂", "MoSe2", "sub.unicode_subsup_to_native");
+                        Add("300K", "300 K", "data.value_unit_spacing");
+                        Add("2x10", "2×10", "data.scientific_notation");
+                        Add("，", ",", "punc.fullwidth_punctuation");
+                        Add(",a", ", a", "punc.punctuation_spacing");
+                        Add("µ", "μ", "punc.greek_mu_encoding");
+                    }
+                    var source = CreateSnapshot(text.ToString());
+                    var plan = ReviewPlan.Create(findings, "", ReviewFilter.All);
+                    var picker = new BatchRulePicker();
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    picker.Display(plan, "全文校对", source);
+                    var filter = (ComboBox)picker.FindName("previewFilter");
+                    var query = (TextBox)picker.FindName("previewSearch");
+                    var list = (ListBox)picker.FindName("previewList");
+                    ((Expander)picker.FindName("preview")).IsExpanded = true;
+                    var host = new Border { Background = SystemColors.WindowBrush, Child = picker };
+                    RenderProfileElement(host, 280, 1040, "batch-journal-large");
+                    double firstMs = watch.Elapsed.TotalMilliseconds;
+                    AssertTrue(list.Items.Count == 5000 && picker.Preview.Changes.Length == 5000 &&
+                        list.ItemContainerGenerator.ContainerFromIndex(4999) == null, "all preview controls were materialized");
+                    var view = list.ItemsSource;
+                    var summary = (TextBlock)picker.FindName("searchSummary");
+                    query.Text = "COLOUR";
+                    host.UpdateLayout();
+                    var first = list.Items[0];
+                    var skip = BatchToggle(list, "本次跳过");
+                    AssertTrue(list.Items.Count == 500 && skip != null && summary.Text.Contains("4500 处未显示的建议仍将修复") &&
+                        System.Windows.Automation.AutomationProperties.GetName(skip).Contains("拼写"), "search or accessible toggle");
+                    skip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AssertTrue(ReferenceEquals(first, list.Items[0]) && ReferenceEquals(view, list.ItemsSource) &&
+                        summary.Text.Contains("4500 处未显示的建议仍将修复") &&
+                        picker.Preview.Select(picker.SelectedRules(plan), picker.Omitted).Count == 4999,
+                        "search changed the write list or a toggle rebuilt the view");
+                    watch.Restart();
+                    for (int i = 0; i < 10; ++i)
+                    {
+                        filter.SelectedIndex = 1;
+                        AssertTrue(list.Items.Count == 499 && summary.Text.Contains("4500 处未显示"), "ready query");
+                        filter.SelectedIndex = 3;
+                        AssertTrue(list.Items.Count == 1 && ReferenceEquals(first, list.Items[0]), "restore filter");
+                        query.Text = "不存在";
+                        AssertTrue(list.Items.Count == 0 && summary.Text.Contains("4999 处未显示"), "empty search");
+                        query.Text = "colour";
+                        filter.SelectedIndex = 0;
+                    }
+                    Console.WriteLine($"BATCH PREVIEW rows=5000 journal=2000 first={firstMs:F1}ms " +
+                        $"filters50={watch.Elapsed.TotalMilliseconds:F1}ms");
+                    AssertTrue(ReferenceEquals(view, list.ItemsSource) && picker.Omitted.Count == 1 &&
+                        !findings.Any(i => i.IsFixed), "filter cycle changed the selection or triggered repair");
+                    if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1")
+                    {
+                        var pane = new TaskPaneWPFControl(null, _ => { });
+                        try
+                        {
+                            host.Resources.MergedDictionaries.Add(pane.Resources);
+                            host.SetResourceReference(Border.BackgroundProperty, "PaneSurface");
+                            host.Padding = new Thickness(14);
+                            picker.FontFamily = pane.FontFamily;
+                            picker.FontSize = pane.FontSize;
+                            picker.UseLayoutRounding = true;
+                            RenderProfileElement(host, 360, 940, "batch-journal-search");
+                        }
+                        finally { pane.Shutdown(); }
+                    }
+                    query.Text = "不存在";
+                    AssertTrue(summary.Text.Contains("4999 处未显示"), "empty all-items search hid the repair scope");
+                    ((Button)picker.FindName("clearRules")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AssertTrue(!summary.Text.Contains("未显示"), "no selected rules but a repair warning remained");
+                    ((Button)picker.FindName("allRules")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AssertTrue(summary.Text.Contains("4999 处未显示"), "reselecting rules lost the single omission");
+                    query.Clear();
+                    AssertTrue(list.Items.Count == 5000 && !summary.Text.Contains("未显示"), "clearing search kept a false warning");
+                    var narrowed = ReviewPlan.Create(findings, "colour", ReviewFilter.All);
+                    picker.Display(null, "", source);
+                    picker.Display(narrowed, "全文校对", source);
+                    AssertTrue(picker.Preview.Select(picker.SelectedRules(narrowed), picker.Omitted).Count == 499,
+                        "return from an empty review lost the draft");
+                    picker.Display(plan, "全文校对", source);
+                    AssertTrue(picker.Preview.Select(picker.SelectedRules(plan), picker.Omitted).Count == 4999,
+                        "restoring the previous filter lost hidden choices");
+                    var newScan = CreateSnapshot(source.FullText);
+                    picker.Display(plan, "全文校对", newScan);
+                    AssertTrue(picker.Omitted.Count == 0 && !picker.HasPendingScope(plan, newScan),
+                        "an identical new scan inherited a previous omission");
+                }
+            });
+            Run("Ribbon and module repair commands reopen narrowed previews without losing skipped rows or rule choices", () =>
+            {
+                var pane = new TaskPaneWPFControl();
+                try
+                {
+                    const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var rows = new List<IssueItem> { Row(0, "A₂", "A2"), Row(3, "B₂", "B2"), Row(6, "C₂", "C2") };
+                    var snapshot = CreateSnapshot("A₂ B₂ C₂");
+                    var type = pane.GetType();
+                    type.GetField("currentIssues", flags).SetValue(pane, rows);
+                    type.GetField("currentModuleType", flags).SetValue(pane, "sub");
+                    type.GetField("currentSnapshot", flags).SetValue(pane, snapshot);
+                    type.GetField("scanComplete", flags).SetValue(pane, true);
+                    type.GetMethod("RefreshReview", flags).Invoke(pane, null);
+                    var query = (TextBox)pane.FindName("txtIssueFilter");
+                    rows[0].Desc = rows[1].Desc = "命中";
+                    query.Text = "命中";
+                    var plan = (ReviewPlan)type.GetField("displayedReview", flags).GetValue(pane);
+                    var picker = (BatchRulePicker)pane.FindName("batchPicker");
+                    var panel = (Grid)pane.FindName("panelRepairs");
+                    var preview = (Expander)picker.FindName("preview");
+                    var list = (ListBox)picker.FindName("previewList");
+                    int requests = 0;
+                    picker.ApplyRequested += (s, e) => requests++;
+                    pane.RunReviewCommandAsync(ReviewCommand.OpenRepairs).GetAwaiter().GetResult();
+                    AssertTrue(!picker.HasPendingScope(plan, snapshot), "unchanged selection intercepted normal repair");
+                    preview.IsExpanded = true;
+                    RenderProfileElement(pane, 320, 780, "batch-command");
+                    BatchToggle(list, "本次跳过").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    preview.IsExpanded = false;
+                    pane.ShowReviewPanel();
+                    query.Text = "没有这样的结果";
+                    pane.RunReviewCommandAsync(ReviewCommand.FixVisible).GetAwaiter().GetResult();
+                    AssertTrue(((TextBlock)pane.FindName("txtToastMessage")).Text.Contains("调整筛选") && requests == 0,
+                        "empty filter discarded the draft or started another operation");
+                    query.Clear();
+                    plan = (ReviewPlan)type.GetField("displayedReview", flags).GetValue(pane);
+                    pane.RunReviewCommandAsync(ReviewCommand.FixVisible).GetAwaiter().GetResult();
+                    AssertTrue(panel.Visibility == Visibility.Visible && preview.IsExpanded &&
+                        picker.Preview.Select(picker.SelectedRules(plan), picker.Omitted).Single() == rows[1] && picker.Omitted.Count == 2 &&
+                        requests == 0, "ribbon widened a single omission");
+                    pane.UpdateLayout();
+                    BatchToggle(list, "重新加入").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    ((ComboBox)picker.FindName("previewFilter")).SelectedIndex = 3;
+                    pane.UpdateLayout();
+                    BatchToggle(list, "重新加入").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    ((Button)picker.FindName("clearRules")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    pane.ShowReviewPanel();
+                    pane.FixCurrentIssuesAsync(false).GetAwaiter().GetResult();
+                    AssertTrue(panel.Visibility == Visibility.Visible && picker.SelectedRules(plan).Count == 0 &&
+                        !((Button)picker.FindName("applyRules")).IsEnabled && requests == 0,
+                        "module repair reset clear-all or confirmed a write");
+                    ((Button)picker.FindName("allRules")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AssertTrue(!picker.HasPendingScope(plan, snapshot) && rows.All(row => !row.IsFixed),
+                        "restoring all choices left a stale interception");
+                }
+                finally { pane.Shutdown(); }
+            });
+            RunBackupTest("A journal switch blocks mixed profiles and an edited rule invalidates a displayed batch", root =>
+            {
+                var rule = CustomRule("ABC", "XYZ");
+                var journal = CustomJournal(rule);
+                var other = CustomJournal(rule);
+                var store = new BatchRuleProfiles(root);
+                var picker = new BatchRulePicker(store);
+                var first = Row(4, "A₂", "A2");
+                var snapshot = CreateSnapshot("ABC A₂");
+                int requests = 0;
+                picker.ApplyRequested += (s, e) => requests++;
+                void Click(string id) => ((Button)picker.FindName(id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ReviewPlan Plan() => ReviewPlan.Create(new[] { CustomScan("ABC").Single(), first }, "", ReviewFilter.All);
+                using (SettingsManager.UseReadSnapshot(journal))
+                {
+                    picker.Display(Plan(), "全文校对", snapshot);
+                    ((Expander)picker.FindName("profiles")).IsExpanded = true;
+                    Click("newProfile");
+                    ((TextBox)picker.FindName("profileName")).Text = "期刊方案";
+                    Click("confirmProfile");
+                    AssertTrue(store.Read().Single().Keys.Length == 2, "missing journal rule");
+                    Click("useProfile");
+                    rule.Replacement = "QRS";
+                    Click("applyRules");
+                    AssertTrue(requests == 0 && !((Button)picker.FindName("applyRules")).IsEnabled,
+                        "same ID with changed replacement authorized an old entry");
+                }
+                using (SettingsManager.UseReadSnapshot(other))
+                {
+                    var next = Plan();
+                    picker.Display(next, "全文校对", snapshot);
+                    ((Expander)picker.FindName("profiles")).IsExpanded = true;
+                    Click("useProfile");
+                    AssertTrue(picker.SelectedRules(next).Count == 0 && requests == 0 &&
+                        ((TextBlock)picker.FindName("profileStatus")).Text.Contains("期刊"), "cross-journal partial selection");
+                }
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            RunBackupTest("Batch profiles persist only rule keys, narrow filtered reviews and never trigger a repair", root =>
+            {
+                var store = new BatchRuleProfiles(root);
+                var picker = new BatchRulePicker(store);
+                int requests = 0;
+                picker.ApplyRequested += (s, e) => requests++;
+                void Click(string id) => ((Button)picker.FindName(id)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var expander = (Expander)picker.FindName("profiles");
+                var editor = (TextBox)picker.FindName("profileName");
+                var apply = (Button)picker.FindName("applyRules");
+                var list = (ComboBox)picker.FindName("profileList");
+                var a = Row(0, "PRIVATE_A", "replace_A");
+                var b = Row(11, "PRIVATE_B", "replace_B");
+                b.RuleId = "data.value_unit_spacing";
+                var plan = ReviewPlan.Create(new[] { a, b }, "", ReviewFilter.All);
+                picker.Display(plan, "全文校对");
+                expander.IsExpanded = true;
+                Click("newProfile");
+                AssertTrue(!apply.IsEnabled && picker.SelectedRules(plan).Count == 0, "editor enabled a repair");
+                editor.Text = "   ";
+                Click("confirmProfile");
+                AssertTrue(store.Read().Count == 0, "blank profile name persisted");
+                editor.Text = "  投稿前  ";
+                Click("confirmProfile");
+                var profile = new BatchRuleProfiles(root).Read().Single();
+                AssertTrue(profile.Name == "投稿前" && profile.Keys.Length == 2 &&
+                    !File.ReadAllText(Path.Combine(root, "rules.xml")).Contains("PRIVATE_"), "profile leaked manuscript text");
+                Click("newProfile");
+                editor.Text = "投稿前";
+                Click("confirmProfile");
+                AssertTrue(!apply.IsEnabled && store.Read().Single().Revision == profile.Revision, "duplicate replaced a profile");
+                Click("cancelProfile");
+
+                // Same caption, another rule: only stable IDs can authorize a selection.
+                var c = Row(22, "PRIVATE_C", "replace_C");
+                c.RuleId = "punc.fullwidth_punctuation";
+                var conflict = Row(12, "R", "r");
+                conflict.RuleId = c.RuleId;
+                var limited = ReviewPlan.Create(new[] { a, b, c, conflict }, "PRIVATE_", ReviewFilter.All);
+                picker.Display(limited, "全文校对");
+                expander.IsExpanded = true;
+                Click("useProfile");
+                var host = new Border { Background = SystemColors.WindowBrush, Child = picker };
+                RenderProfileElement(host, 248, 680, "batch-saved-rules");
+                AssertTrue(limited.ChangesForRules(picker.SelectedRules(limited)).SequenceEqual(new[] { a }) &&
+                    ((Expander)picker.FindName("unmatched")).Visibility == Visibility.Visible && requests == 0,
+                    "profile admitted hidden overlap or wrote to Word");
+                Click("updateProfile");
+                editor.Text = "送审";
+                Click("confirmProfile");
+                AssertTrue(store.Read().Single().Name == "送审" && store.Read().Single().Keys.Single() == a.RuleId,
+                    "rename or update did not preserve the checked subset");
+                var none = ReviewPlan.Create(new[] { c }, "", ReviewFilter.All);
+                picker.Display(none, "全文校对");
+                expander.IsExpanded = true;
+                Click("useProfile");
+                AssertTrue(!apply.IsEnabled && picker.SelectedRules(none).Count == 0 && picker.SelectedRules(limited).Count == 0,
+                    "empty match widened to all or accepted a stale review");
+                Click("deleteProfile");
+                Click("cancelProfile");
+                AssertTrue(store.Read().Count == 1, "delete did not require confirmation");
+                Click("deleteProfile");
+                Click("confirmProfile");
+                AssertTrue(list.Items.Count == 0 && store.Read().Count == 0 && requests == 0, "delete or explicit confirmation boundary");
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            RunBackupTest("Batch profiles reject stale changes, damaged storage and overlapping custom categories", root =>
+            {
+                var store = new BatchRuleProfiles(root);
+                var before = store.Save("单位", new[] { "data.value_unit_spacing" });
+                var picker = new BatchRulePicker(store);
+                var plan = ReviewPlan.Create(new[] { Row(0, "A", "B") }, "", ReviewFilter.All);
+                picker.Display(plan, "全文校对");
+                ((Expander)picker.FindName("profiles")).IsExpanded = true;
+                var another = new BatchRuleProfiles(root);
+                var after = another.Save("单位", new[] { "data.scientific_notation" }, before);
+                ((Button)picker.FindName("useProfile")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(!((Button)picker.FindName("applyRules")).IsEnabled && picker.SelectedRules(plan).Count == 0,
+                    "stale profile left a full repair enabled");
+                bool rejected = false;
+                try { store.Delete(before); }
+                catch (InvalidOperationException) { rejected = true; }
+                AssertTrue(rejected && store.Read().Single().Revision == after.Revision, "stale delete removed revised profile");
+                string Key(string journal, params string[] ids)
+                {
+                    using (SettingsManager.UseReadSnapshot(new PluginSettings { ActiveJournalId = journal }))
+                    {
+                        var items = ids.Select(id => new IssueItem { RuleId = "custom.缩写", Type = "custom",
+                            Subtype = id, JournalRuleStamp = journal + "\u001Fexample" });
+                        return BatchRuleProfiles.KeyFor(items.GroupBy(i => i.RuleId).Single());
+                    }
+                }
+                string group = Key("first", "A", "B");
+                AssertTrue(group != null && group == Key("first", "B", "A", "A") &&
+                    group != Key("second", "A", "B") && group != Key("first", "A"),
+                    "category match changed with order or leaked across journals");
+                string file = Path.Combine(root, "rules.xml");
+                File.WriteAllText(file, "<profiles version='2'/>");
+                rejected = false;
+                try { store.Save("新方案", new[] { "data.scientific_notation" }); }
+                catch (InvalidDataException) { rejected = true; }
+                AssertTrue(rejected && File.ReadAllText(file) == "<profiles version='2'/>", "unknown format was overwritten");
+                return System.Threading.Tasks.Task.CompletedTask;
             });
             Run("HTML review escapes manuscript fragments and respects selection", () =>
             {
@@ -284,13 +663,15 @@ namespace ManuscriptGuide.RegressionTests
                 rows[2].RuleId = "sub.descriptive_subscript";
                 rows[2].Subtype = "DescriptiveSubscript";
                 rows[2].OriginalText = "Vth";
+                rows[2].End = rows[2].Start + 3;
                 rows[2].RecommendFix = "Vth";
                 rows[2].Context = "The threshold voltage 【Vth】 was extracted from the transfer curve.";
                 rows[2].Desc = "请结合上下文确认描述性下标。";
                 rows[2].AutoFixReason = "需人工确认变量含义。";
                 type.GetField("currentIssues", flags).SetValue(pane, rows);
                 type.GetField("currentModuleType", flags).SetValue(pane, "sub");
-                type.GetField("currentSnapshot", flags).SetValue(pane, new DocumentSnapshot());
+                type.GetField("currentSnapshot", flags).SetValue(pane, CreateSnapshot("MoSe₂".PadRight(20) +
+                    "CuInP₂S₆".PadRight(25) + "Vth"));
                 type.GetField("scanComplete", flags).SetValue(pane, true);
                 type.GetMethod("ShowPanel", flags).Invoke(pane, new object[] { "active" });
                 type.GetMethod("PopulateModuleConfigPanel", flags).Invoke(pane, new object[] { "sub" });
@@ -309,6 +690,12 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(picker.Visibility == Visibility.Visible &&
                     ((Grid)pane.FindName("panelRepairs")).Visibility == Visibility.Visible, "rule chooser not opened");
                 RenderProfilePage(pane, "batch-rules", "batchPicker");
+                var preview = (Expander)picker.FindName("preview");
+                preview.IsExpanded = true;
+                RenderProfilePage(pane, "batch-preview", "batchPicker");
+                ((ComboBox)picker.FindName("previewFilter")).SelectedIndex = 2;
+                RenderProfilePage(pane, "batch-skipped", "batchPicker");
+                preview.IsExpanded = false;
                 ((Button)pane.FindName("btnQuickResults")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 AssertTrue(((Grid)pane.FindName("panelActiveScan")).Visibility == Visibility.Visible &&
                     list.Items.Count == 3, "results shortcut lost list");
@@ -383,6 +770,10 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(list.Items.Count == 0 && !fix.IsEnabled && !export.IsEnabled, "empty filter");
                 query.Clear();
                 AssertTrue(list.Items.Count == 1 && !fix.IsEnabled && export.IsEnabled, "manual filter");
+                ((Button)pane.FindName("btnChooseBatch")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(preview.IsExpanded && !((Button)picker.FindName("applyRules")).IsEnabled &&
+                    ((ListBox)picker.FindName("previewList")).Items.Count == 1, "manual-only preview disappeared or enabled repair");
+                ((Button)pane.FindName("btnQuickResults")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 state.SelectedIndex = 0;
                 type.GetField("scanTruncated", flags).SetValue(pane, true);
                 type.GetMethod("RefreshReview", flags).Invoke(pane, null);
@@ -408,7 +799,8 @@ namespace ManuscriptGuide.RegressionTests
                         int id = app.ActiveWindow.Hwnd;
                         var views = new Dictionary<string, FrameworkElement>();
                         a = new TaskPaneWPFControl(app, _ => { }, (key, title, view) => views[key] = view,
-                            () => TaskPaneWPFControl.IsActiveFrame(app, id, first));
+                            () => TaskPaneWPFControl.IsActiveFrame(app, id, first))
+                            { TimelineDirectory = Path.Combine(root, "Backups") };
                         await a.RunReviewCommandAsync(ReviewCommand.OpenRepairs);
                         await a.RunReviewCommandAsync(ReviewCommand.OpenSearch);
                         await a.RunReviewCommandAsync(ReviewCommand.OpenReview);
@@ -430,7 +822,8 @@ namespace ManuscriptGuide.RegressionTests
                         CheckBackup(id != secondId && !TaskPaneWPFControl.IsActiveFrame(app, secondId, first),
                             "incorrect frame or document association");
                         b = new TaskPaneWPFControl(app, _ => { }, (key, title, view) => { },
-                            () => TaskPaneWPFControl.IsActiveFrame(app, secondId, second));
+                            () => TaskPaneWPFControl.IsActiveFrame(app, secondId, second))
+                            { TimelineDirectory = Path.Combine(root, "Backups") };
                         CheckBackup(!EventBus.CurrentReviewState.CanFix && !await a.RunScanAsync("sub"),
                             "inactive window read a different document");
                         await a.FixCurrentIssuesAsync(false);
@@ -465,7 +858,7 @@ namespace ManuscriptGuide.RegressionTests
                         doc.Content.Text = original;
                         doc.SaveAs2(Path.Combine(root, "pane.docx"), Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
                         var notices = new List<string>();
-                        pane = new TaskPaneWPFControl(word, notices.Add);
+                        pane = new TaskPaneWPFControl(word, notices.Add) { TimelineDirectory = Path.Combine(root, "Backups") };
                         var query = (TextBox)pane.FindName("txtIssueFilter");
                         var list = (ListBox)pane.FindName("itemsIssueList");
                         var button = (Button)pane.FindName("btnFixAllModule");
@@ -504,6 +897,8 @@ namespace ManuscriptGuide.RegressionTests
                         var open = (Button)pane.FindName("btnOpenBackup");
                         CheckBackup(open.Visibility == Visibility.Visible && File.Exists((string)open.Tag), "backup missing");
                         string backup = (string)open.Tag;
+                        var folders = CheckBackupHome(doc.FullName, pane.TimelineDirectory);
+                        CheckBackup(Path.GetDirectoryName(backup) == folders.Points, "filtered repair did not create an operation point");
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
                         CheckBackup(list.Items.Count == 0 && rules.SelectedIndex == 1 &&
                             query.Text == "MoSe" && !button.IsEnabled, "successful rescan changed filter or re-reported fixed items");
@@ -512,13 +907,18 @@ namespace ManuscriptGuide.RegressionTests
                         doc.Range(0, 1).Text = "X";
                         string edited = doc.Content.Text;
                         await pane.FixCurrentIssuesAsync(false);
-                        int backupCount = Directory.GetFiles(root, "*_backup_*.docx").Length;
+                        int backupCount = Directory.GetFiles(pane.TimelineDirectory, "*.docx", SearchOption.AllDirectories).Length;
                         CheckBackup(doc.Content.Text == edited && notices.Count == 1 && backupCount == 1 && !button.IsEnabled,
                             $"stale guard: unchanged={doc.Content.Text == edited}, notices={notices.Count}, backups={backupCount}, button={button.IsEnabled}");
                         await pane.RunReviewCommandAsync(ReviewCommand.Backup);
                         string manual = (string)open.Tag;
                         CheckBackup(doc.Content.Text == edited && !doc.Saved && File.Exists(manual) && manual != backup,
                             "manual backup changed or saved open source " + status.Text);
+                        CheckBackup(Path.GetDirectoryName(manual) == folders.Manual &&
+                            Directory.GetFiles(pane.TimelineDirectory, "*.docx", SearchOption.AllDirectories).Length == 2 &&
+                            !Directory.EnumerateFiles(root, "*.part", SearchOption.AllDirectories).Any() &&
+                            !Directory.EnumerateFiles(root, "*_backup_*.docx").Any(),
+                            "repair and manual snapshots did not stay in separate folders under one manuscript home");
                         var dirtyCopy = word.Documents.Open(manual, ConfirmConversions: false, ReadOnly: true, AddToRecentFiles: false, Visible: false);
                         try { CheckBackup(dirtyCopy.Content.Text == edited, "manual snapshot missing dirty contents"); }
                         finally { dirtyCopy.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
@@ -609,7 +1009,7 @@ namespace ManuscriptGuide.RegressionTests
                         doc = word.Documents.Add();
                         doc.Content.Text = "alpha beta";
                         var notices = new List<string>();
-                        pane = new TaskPaneWPFControl(word, notices.Add);
+                        pane = new TaskPaneWPFControl(word, notices.Add) { TimelineDirectory = Path.Combine(root, "Backups") };
                         var input = (TextBox)pane.FindName("txtKeywordInput");
                         var output = (TextBlock)pane.FindName("txtSearchStatsResult");
                         ((RadioButton)pane.FindName("radColorPink")).IsChecked = true;
@@ -650,14 +1050,15 @@ namespace ManuscriptGuide.RegressionTests
                     using (SettingsManager.UseReadSnapshot(new PluginSettings()))
                     {
                         doc = word.Documents.Add();
-                        pane = new TaskPaneWPFControl(word, notices.Add);
+                        pane = new TaskPaneWPFControl(word, notices.Add) { TimelineDirectory = Path.Combine(root, "Backups") };
                         var list = (ListBox)pane.FindName("itemsIssueList");
                         var status = (TextBlock)pane.FindName("txtFooterStatus");
                         for (int mode = 0; mode < 2; mode++)
                         {
-                            doc.Content.Text = "X " + string.Concat(Enumerable.Repeat("MoSe₂. ", 27));
+                            int total = mode == 0 ? 400 : 27;
+                            doc.Content.Text = "X " + string.Concat(Enumerable.Repeat("MoSe₂. ", total));
                             doc.SaveAs2(Path.Combine(root, "interrupt" + mode + ".docx"), Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
-                            CheckBackup(await pane.RunScanAsync("sub") && list.Items.Count == 27, "cannot scan interrupt fixture");
+                            CheckBackup(await pane.RunScanAsync("sub") && list.Items.Count == total, "cannot scan interrupt fixture");
                             bool triggered = false;
                             var items = list.Items.Cast<IssueItem>().ToList();
                             foreach (var item in items)
@@ -678,8 +1079,10 @@ namespace ManuscriptGuide.RegressionTests
                             CheckBackup(triggered && done > 0 && done <= 8 && !EventBus.CurrentReviewState.Busy &&
                                 !EventBus.CurrentReviewState.CanFix, "partial write controls " + mode + " done=" + done + " " + status.Text);
                             CheckBackup(doc.Content.Text.StartsWith(mode == 0 ? "X " : "Y ") &&
-                                doc.Content.Text.Count(c => c == '₂') == 27 - done, "external edit or pending rows overwritten");
-                            CheckBackup(status.Text.Contains(mode == 0 ? "取消" : "改动"), "wrong stop reason " + status.Text);
+                                doc.Content.Text.Count(c => c == '₂') == total - done, "external edit or pending rows overwritten");
+                            CheckBackup(status.Text.Contains(mode == 0 ? "取消" : "改动") &&
+                                status.Text.Contains($"已修复 {done} 处") && status.Text.Contains($"未处理 {total - done} 处"),
+                                "wrong stop reason or count " + status.Text);
                             CheckBackup(File.Exists((string)((Button)pane.FindName("btnOpenBackup")).Tag), "verified backup lost after interrupt");
                         }
                     }

@@ -27,16 +27,39 @@ namespace Manuscript_guide
             private readonly ThisAddIn owner;
             private readonly Word.Window frame;
             internal readonly Word.Document Document;
-            private readonly Dictionary<string, CustomTaskPane> panes = new Dictionary<string, CustomTaskPane>();
+            private readonly Dictionary<string, HostedPane> panes = new Dictionary<string, HostedPane>();
+            private DispatcherTimer layoutTimer;
             internal readonly int Handle;
             internal TaskPaneWPFControl Controller { get; private set; }
 
-            internal WindowPanes(ThisAddIn addIn, Word.Window window)
+            private sealed class HostedPane
+            {
+                internal readonly CustomTaskPane Pane;
+                internal readonly TaskPaneHost Host;
+                internal readonly PaneWidthPreferences Width;
+                internal bool Pending;
+
+                internal HostedPane(CustomTaskPane pane, TaskPaneHost host, string module)
+                {
+                    Pane = pane;
+                    Host = host;
+                    Width = new PaneWidthPreferences(module);
+                }
+
+                internal bool SideDocked()
+                {
+                    var side = Pane.DockPosition;
+                    return side == Microsoft.Office.Core.MsoCTPDockPosition.msoCTPDockPositionLeft ||
+                        side == Microsoft.Office.Core.MsoCTPDockPosition.msoCTPDockPositionRight;
+                }
+            }
+
+            internal WindowPanes(ThisAddIn addIn, Word.Window window, int handle, Word.Document document)
             {
                 owner = addIn;
                 frame = window;
-                Handle = frame.Hwnd;
-                Document = frame.Document;
+                Handle = handle;
+                Document = document;
             }
 
             internal bool IsCurrent() => !owner.stopped && owner.active == this &&
@@ -52,33 +75,114 @@ namespace Manuscript_guide
             private void Show(string module, string title, System.Windows.FrameworkElement content)
             {
                 if (!IsCurrent()) return;
-                if (!panes.TryGetValue(module, out var pane))
+                if (!panes.TryGetValue(module, out var view))
                 {
-                    var host = new TaskPaneHost(content);
+                    var viewport = new PaneViewport(content);
+                    TaskPaneHost host = null;
                     try
                     {
-                        pane = owner.CustomTaskPanes.Add(host, "ManuCheck · " + title, frame);
-                        panes.Add(module, pane);
+                        host = new TaskPaneHost(viewport);
+                        var pane = owner.CustomTaskPanes.Add(host, "ManuCheck · " + title, frame);
+                        panes.Add(module, view = new HostedPane(pane, host, module));
                     }
                     catch
                     {
-                        host.Dispose();
+                        viewport.Release();
+                        host?.Dispose();
                         throw;
                     }
-                    // Set defaults once. Word keeps each pane's docking and size when hidden.
-                    try { pane.Width = 376; }
-                    catch (COMException ex) { Debug.WriteLine(ex); }
+                    // Only a new pane gets a default. Word owns the size and docking
+                    // of every existing pane, including one hidden by the user.
+                    try { TrackWidth(view); }
+                    catch (Exception ex) when (ex is COMException || ex is InvalidOperationException ||
+                        ex is System.Security.SecurityException) { Debug.WriteLine(ex); }
                 }
-                pane.Visible = true;
+                if (!view.Host.Visible || !view.Pane.Visible) view.Pane.Visible = true;
+            }
+
+            private void TrackWidth(HostedPane view)
+            {
+                if (layoutTimer == null)
+                {
+                    layoutTimer = new DispatcherTimer(DispatcherPriority.Background, owner.dispatcher)
+                        { Interval = TimeSpan.FromMilliseconds(400) };
+                    layoutTimer.Tick += SampleWidths;
+                }
+                view.Host.SizeChanged += HostResized;
+                view.Host.VisibleChanged += LayoutChanged;
+                view.Host.DpiChangedAfterParent += LayoutChanged;
+                view.Pane.DockPositionChanged += LayoutChanged;
+                if (view.SideDocked() && view.Width.InitialWidth(frame.Width) is int initial) view.Pane.Width = initial;
+                ResetWidths();
+            }
+
+            private void HostResized(object sender, EventArgs args) => QueueWidths(sender);
+            private void LayoutChanged(object sender, EventArgs args) => ResetWidths();
+            internal void ResetWidths() => QueueWidths(null);
+
+            // One timer per frame, even when all seven hosts move together. Never
+            // query Word during a drag. A new docking state starts a fresh baseline.
+            private void QueueWidths(object resizedHost)
+            {
+                if (layoutTimer == null) return;
+                bool activeFrame = !owner.stopped && owner.active == this;
+                bool pending = false;
+                foreach (var view in panes.Values)
+                {
+                    if (resizedHost == null) view.Width.Reset();
+                    if (resizedHost == null || ReferenceEquals(resizedHost, view.Host))
+                        view.Pending = activeFrame && !view.Host.IsDisposed && view.Host.Visible;
+                    pending |= view.Pending;
+                }
+                layoutTimer.Stop();
+                if (activeFrame && pending) layoutTimer.Start();
+            }
+
+            private void SampleWidths(object sender, EventArgs args)
+            {
+                layoutTimer.Stop();
+                try
+                {
+                    if (!IsCurrent()) return;
+                    int width = frame.Width;
+                    string display = System.Windows.Forms.Screen.FromHandle(new IntPtr(Handle)).DeviceName;
+                    foreach (var view in panes.Values.ToArray())
+                    {
+                        if (!view.Pending) continue;
+                        view.Pending = false;
+                        var host = view.Host;
+                        if (!host.IsDisposed && host.Visible && view.Pane.Visible && view.SideDocked())
+                            view.Width.Observe(width, view.Pane.Width, host.DeviceDpi, display);
+                        else view.Width.Reset();
+                    }
+                }
+                catch (Exception ex) when (ex is COMException || ex is InvalidOperationException ||
+                    ex is System.Security.SecurityException || ex is System.ComponentModel.Win32Exception)
+                {
+                    foreach (var view in panes.Values) view.Width.Reset();
+                    Debug.WriteLine(ex);
+                }
             }
 
             internal void Retire(bool shutdown)
             {
+                if (layoutTimer != null)
+                {
+                    layoutTimer.Stop();
+                    layoutTimer.Tick -= SampleWidths;
+                    layoutTimer = null;
+                }
+                foreach (var view in panes.Values)
+                    HostCleanup.Run(
+                        () => view.Host.SizeChanged -= HostResized,
+                        () => view.Host.VisibleChanged -= LayoutChanged,
+                        () => view.Host.DpiChangedAfterParent -= LayoutChanged,
+                        () => view.Pane.DockPositionChanged -= LayoutChanged);
                 Controller?.Shutdown();
                 // VSTO disposes the collection itself during add-in shutdown.
                 if (!shutdown)
-                    foreach (var pane in panes.Values)
-                        HostCleanup.Run(() => owner.CustomTaskPanes.Remove(pane));
+                    foreach (var view in panes.Values)
+                        HostCleanup.Run(() => owner.CustomTaskPanes.Remove(view.Pane));
                 panes.Clear();
             }
         }
@@ -96,6 +200,7 @@ namespace Manuscript_guide
             Application.WindowActivate += WindowActivated;
             Application.WindowDeactivate += WindowDeactivated;
             Application.DocumentBeforeClose += DocumentClosing;
+            Application.DocumentBeforeSave += DocumentSaving;
             Application.DocumentChange += ScheduleRefresh;
             backupTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle, dispatcher)
             {
@@ -117,9 +222,11 @@ namespace Manuscript_guide
                 if (!session.IsCurrent() || windows.Values.Any(w => w.Controller?.BusyForBackup == true)) return;
                 session.Controller?.CheckTimelineSource(session.Document.FullName);
                 var plan = TimedBackupPlan.ForDocument(session.Document);
-                session.Controller?.RefreshTimedBackup(plan);
                 var now = DateTime.UtcNow;
-                if (plan == null || plan.Minutes == 0 || now < plan.DueUtc || Application.BackgroundSavingStatus != 0) return;
+                if (plan?.Adaptive == true && !plan.Running)
+                    plan.Observe(now, session.Document.Content.End, session.Document.Saved);
+                session.Controller?.RefreshTimedBackup(plan);
+                if (plan == null || !plan.Enabled || now < plan.DueUtc || Application.BackgroundSavingStatus != 0) return;
                 using (var cancellation = new CancellationTokenSource())
                 {
                     pendingBackup = cancellation;
@@ -167,8 +274,9 @@ namespace Manuscript_guide
                 session = null;
             }
             bool created = session == null;
-            if (created) windows.Add(id, session = new WindowPanes(this, frame));
+            if (created) windows.Add(id, session = new WindowPanes(this, frame, id, document));
             active = session;
+            session.ResetWidths();
             if (created && SettingsManager.Current.OpenPaneOnStartup)
                 session.GetController().ShowHome();
             else if (session.Controller == null)
@@ -183,6 +291,7 @@ namespace Manuscript_guide
             var previous = active;
             active = null;
             pendingBackup?.Cancel();
+            previous?.ResetWidths();
             previous?.Controller?.DeactivateWindow();
         }
 
@@ -200,6 +309,42 @@ namespace Manuscript_guide
             try { if (active?.Handle == window.Hwnd) Deactivate(); }
             catch (COMException) { Deactivate(); }
             ScheduleRefresh();
+        }
+
+        private void DocumentSaving(Word.Document doc, ref bool saveAsUi, ref bool cancel)
+        {
+            if (stopped || saveAsUi || cancel) return;
+            try
+            {
+                if (string.IsNullOrEmpty(doc.Path) || !doc.Name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase)) return;
+                var identity = BackupIdentity.Resolve(doc.FullName, DocumentBackupService.RecoveryDirectory);
+                if (!identity.Registered)
+                {
+                    TimedBackupPlan.ForgetInactive(doc);
+                    return;
+                }
+                // A moved manuscript may be saved before its pane has ever opened.
+                identity.Remember();
+                int attempts = 0;
+                var poll = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromMilliseconds(350) };
+                poll.Tick += (s, args) =>
+                {
+                    poll.Stop();
+                    if (stopped) return;
+                    try
+                    {
+                        if (Application.BackgroundSavingStatus != 0 || !doc.Saved)
+                        {
+                            if (++attempts < 20) poll.Start();
+                            return;
+                        }
+                        if (identity.AfterWordSave(doc.FullName)) TimedBackupPlan.RefreshAfterSave(doc);
+                    }
+                    catch (Exception ex) { Debug.WriteLine(ex); }
+                };
+                poll.Start();
+            }
+            catch (Exception ex) { Debug.WriteLine(ex); }
         }
 
         private void DocumentClosing(Word.Document doc, ref bool cancel)
@@ -263,6 +408,7 @@ namespace Manuscript_guide
                 () => Application.WindowActivate -= WindowActivated,
                 () => Application.WindowDeactivate -= WindowDeactivated,
                 () => Application.DocumentBeforeClose -= DocumentClosing,
+                () => Application.DocumentBeforeSave -= DocumentSaving,
                 () => Application.DocumentChange -= ScheduleRefresh);
             foreach (var session in windows.Values) HostCleanup.Run(() => session.Retire(true));
             windows.Clear();

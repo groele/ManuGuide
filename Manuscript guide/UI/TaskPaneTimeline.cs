@@ -17,7 +17,7 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private string historyPath, anchorPath, restoredFile;
+        private string historyPath, anchorPath, restoredFile, interruptedSource;
         internal string TimelineDirectory { get; set; } = DocumentBackupService.RecoveryDirectory;
         private IReadOnlyList<BackupEntry> allBackups = Array.Empty<BackupEntry>();
         private bool updatingList, hasNewBackup;
@@ -44,11 +44,14 @@ namespace Manuscript_guide.UI
             historyList.ItemsSource = null;
             compareTarget.ItemsSource = null;
             historyFilter.Items.Clear();
-            historyPath = anchorPath = restoredFile = null;
+            historyPath = anchorPath = restoredFile = interruptedSource = null;
             hasNewBackup = false;
             historyEmpty.Visibility = Visibility.Collapsed;
             historySource.Text = "";
             historySource.ToolTip = null;
+            historyProject.Visibility = Visibility.Collapsed;
+            historyProject.Text = "";
+            historyProject.ToolTip = null;
             lookupBackups.Content = "按原路径查找…";
             historyFolder.IsEnabled = true;
             saveFromHistory.IsEnabled = false;
@@ -73,6 +76,7 @@ namespace Manuscript_guide.UI
                 var picker = new OpenFileDialog
                 {
                     Title = "选择或输入稿件原来的完整路径（文件可以已移动或删除）",
+                    FileName = interruptedSource ?? "",
                     Filter = "Word 文档 (*.docx)|*.docx", DefaultExt = ".docx",
                     CheckFileExists = false, CheckPathExists = false, RestoreDirectory = true
                 };
@@ -92,7 +96,7 @@ namespace Manuscript_guide.UI
         }
 
         internal async Task OpenTimelineAsync(string lookup = null, bool refresh = false, string select = null,
-            string cleanupReport = null)
+            string cleanupReport = null, bool points = false)
         {
             if (!IsIdle || ManagingBackups) return;
             settingsBody.Visibility = settingsActions.Visibility = Visibility.Collapsed;
@@ -102,27 +106,65 @@ namespace Manuscript_guide.UI
             string target = (compareTarget.SelectedItem as BackupEntry)?.FileName;
             string kind = FilterKind;
             if (!refresh) ResetHistory();
-            string path = null, name = null;
+            string path = null, name = null, origin = null, interrupted = null;
+            BackupFolders folders = null;
             await TimelineWork("正在读取备份…", (doc, token) =>
             {
                 anchorPath = doc.FullName;
                 if (lookup == null && (string.IsNullOrEmpty(doc.Path) || !doc.Name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("请先保存为 DOCX，或按原路径查找已有备份。");
                 path = lookup == null || lookup.Equals(anchorPath, StringComparison.OrdinalIgnoreCase) ? anchorPath : lookup;
-                name = path == anchorPath ? doc.Name : Path.GetFileName(path);
-                return Task.Run(() => BackupTimeline.List(path, TimelineDirectory, token), token);
+                bool activePath = path == anchorPath;
+                name = activePath ? doc.Name : Path.GetFileName(path);
+                return Task.Run(() =>
+                {
+                    var identity = BackupIdentity.Resolve(path, TimelineDirectory);
+                    if (activePath && (interrupted = BackupIdentity.Transfer.InterruptedSource(identity)) != null)
+                        return Array.Empty<BackupEntry>();
+                    origin = identity.PreviousPath;
+                    folders = identity.Folders;
+                    var history = BackupTimeline.List(path, TimelineDirectory, token);
+                    if (lookup == null && (origin != null || history.Count > 0)) identity.Remember();
+                    return history;
+                }, token);
             }, entries =>
             {
+                if (interrupted != null)
+                {
+                    string active = anchorPath;
+                    ResetHistory();
+                    anchorPath = active;
+                    interruptedSource = interrupted;
+                    historySource.Text = name;
+                    historySource.ToolTip = path;
+                    historyEmpty.Visibility = Visibility.Visible;
+                    historyEmptyTitle.Text = "上次接续未完成";
+                    historyEmptyHint.Text = "原备份仍保留在原位置。点击“按原路径查找…”，核对已填入的路径，再选“检查与接续”。";
+                    historyStatus.Text = "已暂停关联，请勿手动删除登记文件。";
+                    historyFolder.IsEnabled = false;
+                    return;
+                }
+                interruptedSource = null;
                 historyPath = path;
-                historySource.Text = name;
-                historySource.ToolTip = historyPath;
+                ShowHistorySource(name, historyPath, origin, folders);
                 lookupBackups.Content = LookingUp ? "返回当前稿件" : "按原路径查找…";
                 saveFromHistory.IsEnabled = !LookingUp;
                 bool keep = refresh && historyPath == previousPath;
-                BindHistory(entries, keep ? prior : select, keep ? target : null, keep ? kind : null);
+                BindHistory(entries, keep ? prior : select, keep ? target : null, points ? PointsFilter : keep ? kind : null);
+                if (origin != null && !keep && SelectedBackup != null)
+                    historyStatus.Text = "已识别移动或改名的稿件，包含原路径的备份。";
                 if (cleanupReport != null) historyStatus.Text = cleanupReport +
                     (SelectedBackup == null && entries.Count != 0 ? "请重新选择备份。" : "");
             });
+        }
+
+        internal void ShowHistorySource(string name, string path, string origin, BackupFolders folders)
+        {
+            historySource.Text = name;
+            historySource.ToolTip = path + (origin == null ? "" : "\n已关联原路径 " + origin);
+            historyProject.Text = folders.ProjectCaption;
+            historyProject.ToolTip = folders.Home;
+            historyProject.Visibility = Visibility.Visible;
         }
 
         internal void BindHistory(IReadOnlyList<BackupEntry> entries, string prior, string target = null, string kind = null)
@@ -140,6 +182,13 @@ namespace Manuscript_guide.UI
                 {
                     historyFilter.Items.Add(new ComboBoxItem { Content = $"已固定 ({pinned})", Tag = PinnedFilter });
                     if (kind == PinnedFilter) historyFilter.SelectedIndex = 1;
+                }
+                int count = entries.Count(x => x.IsRecoveryPoint);
+                if (count > 0 || kind == PointsFilter)
+                {
+                    var item = new ComboBoxItem { Content = $"{PointsFilter} ({count})", Tag = PointsFilter };
+                    historyFilter.Items.Add(item);
+                    if (kind == PointsFilter) historyFilter.SelectedItem = item;
                 }
                 foreach (var group in entries.GroupBy(x => x.Kind))
                 {
@@ -161,7 +210,7 @@ namespace Manuscript_guide.UI
         }
 
         private static bool MatchesFilter(BackupEntry item, string kind) =>
-            kind == null || (kind == PinnedFilter ? item.Pinned : item.Kind == kind);
+            kind == null || (kind == PinnedFilter ? item.Pinned : kind == PointsFilter ? item.IsRecoveryPoint : item.Kind == kind);
 
         private void ApplyHistoryFilter(string prior, string target)
         {
@@ -169,7 +218,9 @@ namespace Manuscript_guide.UI
             var entries = allBackups.Where(x => MatchesFilter(x, kind)).ToList();
             historyList.ItemsSource = entries;
             historyEmpty.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            historyEmptyHint.Text = LookingUp ? "请核对原文件名和目录，确认备份仍保存在本机。" : "点“保存副本”开始，或返回设置开启定时备份。";
+            historyEmptyTitle.Text = kind == PointsFilter ? "暂无操作恢复点" : "未找到备份";
+            historyEmptyHint.Text = kind == PointsFilter ? PointSummary() :
+                LookingUp ? "请核对原文件名和目录，确认备份仍保存在本机。" : "点“保存副本”开始，或返回设置开启定时备份。";
             historyList.SelectedItem = prior == null ? entries.FirstOrDefault() : entries.FirstOrDefault(x => x.FileName == prior);
             if (SelectedBackup != null) historyList.ScrollIntoView(SelectedBackup);
             if (target != null && target != SelectedBackup?.FileName)
@@ -250,7 +301,7 @@ namespace Manuscript_guide.UI
                 historyStatus.Text = txtFooterStatus.Text = message;
                 progressAudit.IsIndeterminate = true;
                 var result = await start(doc, lease.Token);
-                EnsureOperationDocumentIsActive(doc, result is BackupSpace.Result && lease.CanReport ?
+                EnsureOperationDocumentIsActive(doc, (result is BackupSpace.Result || result is BackupIdentity.Transfer) && lease.CanReport ?
                     CancellationToken.None : lease.Token);
                 if (InTimeline && anchorPath == doc.FullName) done(result);
                 else if (InTimeline) historyStatus.Text = "稿件路径已变更，请刷新时间线。";
@@ -309,6 +360,8 @@ namespace Manuscript_guide.UI
             historyTools.Visibility = Visibility.Visible;
             refreshHistory.Content = hasNewBackup ? "有新备份" : "刷新";
             historyTitle.Text = "恢复时间线";
+            inspectHistory.Content = LookingUp ? "检查与接续" : "检查备份";
+            inspectHistory.Visibility = historyPath == null ? Visibility.Collapsed : Visibility.Visible;
             historyFolder.Content = "打开备份目录";
             compareBackup.Content = "比较差异";
             var selected = SelectedBackup;
@@ -321,7 +374,7 @@ namespace Manuscript_guide.UI
             historyTarget.Visibility = selected == null || compareTarget.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             historyStatus.Text = selected == null ? "" : selected.Kind == "旧版备份" ?
                 "旧版副本按文件名匹配，缺少原始校验信息，请先比较。" :
-                LookingUp ? "正在查看原路径备份，恢复时另存为新稿。" : "双击可预览正文，恢复时另存为新稿。";
+                LookingUp ? "跨盘移动后可点“检查与接续”。恢复时另存为新稿。" : "双击可预览正文，恢复时另存为新稿。";
             UpdateVersionActions();
         }
 
@@ -339,7 +392,7 @@ namespace Manuscript_guide.UI
         internal void ShowPreview(string text)
         {
             ClearComparison();
-            versionCommands.Visibility = Visibility.Collapsed;
+            inspectHistory.Visibility = versionCommands.Visibility = Visibility.Collapsed;
             historyTools.Visibility = Visibility.Collapsed;
             refreshHistory.Content = "重新读取";
             historyList.Visibility = Visibility.Collapsed;
@@ -378,7 +431,7 @@ namespace Manuscript_guide.UI
         internal void ShowComparison(ManuscriptComparison result)
         {
             ClearComparison();
-            versionCommands.Visibility = Visibility.Collapsed;
+            inspectHistory.Visibility = versionCommands.Visibility = Visibility.Collapsed;
             historyTools.Visibility = Visibility.Collapsed;
             refreshHistory.Content = "重新比较";
             historyTitle.Text = "比较差异";
@@ -503,14 +556,19 @@ namespace Manuscript_guide.UI
                 picker.OverwritePrompt = false;
                 if (picker.ShowDialog() != true || original != historyPath || selected != SelectedBackup) return;
                 string destination = picker.FileName;
-                await TimelineWork("正在校验并恢复副本…", (doc, token) => Task.Run(() =>
+                bool protectedOriginal = false;
+                await TimelineWork("正在校验并恢复副本…", async (doc, token) =>
                 {
-                    selected.Restore(original, destination, token);
+                    if (!LookingUp)
+                        protectedOriginal = await CreateOperationPointAsync(doc, BackupOperation.Restore, token);
+                    EnsureOperationDocumentIsActive(doc, token);
+                    await Task.Run(() => selected.Restore(original, destination, token), token);
                     return destination;
-                }, token), path =>
+                }, path =>
                 {
                     restoredFile = path;
-                    historyStatus.Text = "已恢复为 " + Path.GetFileName(path) + "。原稿未改动。";
+                    historyStatus.Text = "已恢复为 " + Path.GetFileName(path) +
+                        (protectedOriginal ? "。已保留恢复前的稿件。" : "。原稿未改动。");
                     historyFolder.Content = "查看恢复的文件";
                 });
             }
@@ -523,6 +581,7 @@ namespace Manuscript_guide.UI
             {
                 string file = restoredFile ?? SelectedBackup?.FileName;
                 if (file == null) { OpenCurrentBackupDirectory(); return; }
+                if (restoredFile == null) SelectedBackup.CheckUnchanged();
                 PackageReader.ValidateLocal(file);
                 Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + file + "\"") { UseShellExecute = true });
             }

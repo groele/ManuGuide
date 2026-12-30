@@ -19,6 +19,8 @@ namespace ManuscriptGuide.RegressionTests
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == TransferExitCommand)
+                return RunTransferExitChild(args);
             if (args.Length > 0 && args[0] == "--workspace")
             {
                 RunKeywordSearchTests();
@@ -151,12 +153,18 @@ namespace ManuscriptGuide.RegressionTests
                 RunBackupSafetyTests();
                 RunBackupTest("Cloud Word backups export without saving", TestCloudBackup);
                 RunBackupTest("Local Word backup preserves original bytes", TestLocalBackup);
-                RunBackupTest("Rejected or cancelled backups leave no files", TestRejectedBackups);
+                RunBackupTest("Rejected or cancelled backups leave no copies or temporary files", TestRejectedBackups);
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--paragraph-word")
+            {
+                RunParagraphRestoreWordTests();
                 return failures == 0 ? 0 : 1;
             }
             if (args.Length > 0 && args[0] == "--timeline-word")
             {
                 RunBackupTest("Word timeline compares pending edits and recovers earlier DOCX with comments", TestWordTimeline);
+                RunBackupTest("Two concurrent Word manuscripts with identical names and content keep separate schedules, pins and cleanup", TestWordTwins);
                 return failures == 0 ? 0 : 1;
             }
             if (args.Length > 0 && args[0] == "--backup-word")
@@ -260,7 +268,7 @@ namespace ManuscriptGuide.RegressionTests
             Run("Scientific identifiers and abbreviations", TestScientificLabels);
             RunBackupTest("Cloud Word backups export without saving", TestCloudBackup);
             RunBackupTest("Local Word backup preserves original bytes", TestLocalBackup);
-            RunBackupTest("Rejected or cancelled backups leave no files", TestRejectedBackups);
+            RunBackupTest("Rejected or cancelled backups leave no copies or temporary files", TestRejectedBackups);
             Run("Shared WPF cancellation controls", TestOperationControls);
             Run("Cancellation during regex enumeration", TestCancellation);
             Run("Formatting interval compaction", TestFormattingIndex);
@@ -424,18 +432,50 @@ namespace ManuscriptGuide.RegressionTests
             if (!condition) throw new BackupCheckException(reason);
         }
 
+        private static BackupFolders CheckBackupHome(string original, string recovery)
+        {
+            var identity = BackupIdentity.Resolve(original, recovery);
+            var folders = identity.Folders;
+            folders.RequireOwner();
+            string owner = Path.Combine(folders.Home, ".mg-id");
+            CheckBackup(folders.Home == Path.Combine(recovery, "稿件", folders.Label + " [" + identity.Key.Substring(0, 10) + "]") &&
+                folders.Points == Path.Combine(folders.Home, "操作恢复点") &&
+                folders.Manual == Path.Combine(folders.Home, "手动备份") &&
+                folders.Timed == Path.Combine(folders.Home, "定时备份") &&
+                (File.GetAttributes(owner) & FileAttributes.Hidden) != 0, "missing private backup folder or hidden owner marker");
+            return folders;
+        }
+
+        private static void CheckBackupFiles(string root, string recovery, IEnumerable<string> expected, string scenario)
+        {
+            // Registration may survive an interrupted export. No staged file or extra copy may remain.
+            bool Metadata(string file)
+            {
+                string name = Path.GetFileName(file);
+                if (name == ".mg-id") return Path.GetDirectoryName(Path.GetDirectoryName(file)) == Path.Combine(recovery, "稿件");
+                return Path.GetDirectoryName(file) == Path.Combine(recovery, "Identity") &&
+                    (name.StartsWith("p-", StringComparison.Ordinal) || name.StartsWith("f-", StringComparison.Ordinal)) &&
+                    name.EndsWith(".xml", StringComparison.Ordinal);
+            }
+            var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(file => !Metadata(file));
+            CheckBackup(new HashSet<string>(expected, StringComparer.OrdinalIgnoreCase).SetEquals(files),
+                scenario + " missing expected output or left unexpected files");
+        }
+
         private static async System.Threading.Tasks.Task TestCloudBackup(string root)
         {
             string recovery = Path.Combine(root, "recovery");
             var created = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var url in new[] { OneDrivePath, SharePointPath })
+            var homes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var url in new[] { OneDrivePath, SharePointPath, OneDrivePath.Replace("0123456789ABCDEF", "ABCDEF0123456789") })
             {
                 var source = new BackupSource { FullName = url };
                 string path = await DocumentBackupService.CreateAsync(source, recovery, System.Threading.CancellationToken.None);
+                var folders = CheckBackupHome(url, recovery);
                 CheckBackup(source.SaveCalls == 0 && source.ExportCalls == 1, "cloud export must not save the source");
                 CheckBackup(Path.IsPathRooted(path) && File.Exists(path) &&
-                    string.Equals(Path.GetDirectoryName(path), recovery, StringComparison.OrdinalIgnoreCase) &&
-                    created.Add(path), "cloud output path or collision");
+                    Path.GetDirectoryName(path) == folders.Points && homes.Add(folders.Home) &&
+                    created.Add(path), "different cloud URLs shared a home or operation point");
                 CheckBackup(string.Equals(Path.GetExtension(path), ".docx", StringComparison.OrdinalIgnoreCase),
                     "unexpected cloud backup format");
                 using (var package = System.IO.Packaging.Package.Open(path, FileMode.Open, FileAccess.Read))
@@ -446,9 +486,12 @@ namespace ManuscriptGuide.RegressionTests
                     using (var reader = new StreamReader(package.GetPart(part).GetStream(FileMode.Open, FileAccess.Read)))
                         CheckBackup(reader.ReadToEnd().Contains("fixture123"), "document part was not preserved");
                 }
+                string manual = await DocumentBackupService.CreateAsync(source, recovery, System.Threading.CancellationToken.None,
+                    preserveOriginal: true);
+                CheckBackup(source.SaveCalls == 0 && source.ExportCalls == 2 && Path.GetDirectoryName(manual) == folders.Manual &&
+                    created.Add(manual), "cloud manual backup did not share the manuscript home");
             }
-            CheckBackup(created.SetEquals(Directory.GetFiles(root, "*", SearchOption.AllDirectories)),
-                "cloud export left unexpected files");
+            CheckBackupFiles(root, recovery, created, "cloud export");
         }
 
         private static async System.Threading.Tasks.Task TestLocalBackup(string root)
@@ -456,14 +499,19 @@ namespace ManuscriptGuide.RegressionTests
             var source = new BackupSource { FullName = Path.Combine(root, "sample.docx") };
             var bytes = new byte[] { 0, 255, 17, 2, 128, 0, 99 };
             File.WriteAllBytes(source.FullName, bytes);
-            string path = await DocumentBackupService.CreateAsync(source, Path.Combine(root, "recovery"),
-                System.Threading.CancellationToken.None);
+            string recovery = Path.Combine(root, "recovery");
+            string path = await DocumentBackupService.CreateAsync(source, recovery, System.Threading.CancellationToken.None);
+            var folders = CheckBackupHome(source.FullName, recovery);
+            string manual = await DocumentBackupService.CreateAsync(source, recovery, System.Threading.CancellationToken.None,
+                preserveOriginal: true);
             CheckBackup(source.SaveCalls == 0 && source.ExportCalls == 0, "saved local document was re-exported");
+            CheckBackup(Path.GetDirectoryName(path) == folders.Points && Path.GetDirectoryName(manual) == folders.Manual &&
+                File.ReadAllBytes(manual).SequenceEqual(bytes), "manual and operation copies in wrong folders");
             CheckBackup(Path.IsPathRooted(path) && File.Exists(path) &&
                 !string.Equals(path, source.FullName, StringComparison.OrdinalIgnoreCase) &&
                 File.ReadAllBytes(path).SequenceEqual(bytes) && File.ReadAllBytes(source.FullName).SequenceEqual(bytes),
                 "local backup was not a separate byte-for-byte copy");
-            CheckBackup(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 2, "local copy left unexpected files");
+            CheckBackupFiles(root, recovery, new[] { source.FullName, path, manual }, "local copy");
         }
 
         private static async System.Threading.Tasks.Task ExpectBackupFailure(string root, string scenario, BackupSource source,
@@ -475,7 +523,7 @@ namespace ManuscriptGuide.RegressionTests
             catch (Exception) when (!token.IsCancellationRequested) { rejected = true; }
             CheckBackup(rejected, scenario + " did not fail safely");
             CheckBackup(source.SaveCalls == 0 && source.ExportCalls == exports, scenario + " unexpected save/export");
-            CheckBackup(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 0, scenario + " left files behind");
+            CheckBackupFiles(root, Path.Combine(root, "recovery"), Array.Empty<string>(), scenario);
         }
 
         private static async System.Threading.Tasks.Task TestRejectedBackups(string root)
@@ -547,14 +595,18 @@ namespace ManuscriptGuide.RegressionTests
                 }
                 CheckBackup(doc.Saved && !doc.ReadOnly, "copy did not open saved and writable");
                 var source = new WordCloudFixture(doc);
-                string local = await DocumentBackupService.CreateAsync(doc, token);
+                string recovery = Path.Combine(root, "Backups");
+                var live = new DocumentBackupService.WordSource(doc);
+                string local = await DocumentBackupService.CreateAsync(live, recovery, token, operation: BackupOperation.Repair);
+                var folders = CheckBackupHome(file, recovery);
+                CheckBackup(Path.GetDirectoryName(local) == folders.Points, "local Word recovery point escaped the test home");
                 using (var inputFile = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var copy = File.OpenRead(local))
                 using (var digest = System.Security.Cryptography.SHA256.Create())
                     CheckBackup(digest.ComputeHash(inputFile).SequenceEqual(digest.ComputeHash(copy)), "local byte mismatch");
                 var scan = await ScannerOrchestrator.ScanAsync(doc, "sub", null, null, token);
                 CheckBackup(scan.IsComplete && !scan.WasTruncated, "incomplete subscript scan");
-                await ReopenBackup(word, doc, source, root, scan.Snapshot);
+                await ReopenBackup(word, doc, source, recovery, scan.Snapshot);
                 if (input == null)
                 {
                     var issues = MutationPlan.BuildDescending(scan.Issues).Where(i => i.CanAutoFix).ToList();
@@ -587,9 +639,9 @@ namespace ManuscriptGuide.RegressionTests
                     doc.Comments.Add(doc.Range(0, 7), "review");
                     doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Range.Text = "Round-trip header";
                     CheckBackup(!doc.Saved, "expected dirty document");
-                    var plan = new TimedBackupPlan(file, Path.Combine(root, "timed"), DateTime.UtcNow);
+                    var plan = new TimedBackupPlan(file, Path.Combine(recovery, "Timed"), DateTime.UtcNow);
                     plan.Configure(5, DateTime.UtcNow);
-                    var live = new DocumentBackupService.WordSource(doc);
+                    CheckBackup(plan.Folder == folders.Timed, "timed backup left the local Word manuscript home");
                     await plan.RunIfDueAsync(live, plan.DueUtc, token);
                     await plan.RunIfDueAsync(live, plan.DueUtc, token);
                     var copies = Directory.GetFiles(plan.Folder, "*.docx");
@@ -602,7 +654,7 @@ namespace ManuscriptGuide.RegressionTests
                             restored.Revisions.Count > 0, "timed copy lost unsaved edits, comments or revisions");
                     }
                     finally { restored.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
-                    await ReopenBackup(word, doc, source, root);
+                    await ReopenBackup(word, doc, source, recovery);
                     doc.TrackRevisions = false;
                     doc.Protect(Word.WdProtectionType.wdAllowOnlyReading, NoReset: true);
                     CheckBackup(!source.CanExportDocx, "protected document accepted for cloud export");
@@ -634,15 +686,17 @@ namespace ManuscriptGuide.RegressionTests
         }
 
         private static async System.Threading.Tasks.Task ReopenBackup(Word.Application word, Word.Document doc,
-            IBackupSource source, string root, DocumentSnapshot snapshot = null)
+            IBackupSource source, string recovery, DocumentSnapshot snapshot = null)
         {
             string text = doc.Content.Text, original = doc.FullName;
             bool saved = doc.Saved;
             string[] codes = doc.Fields.Cast<Word.Field>().Select(field => field.Code.Text).ToArray();
             string[] equations = doc.OMaths.Cast<Word.OMath>().Select(math => math.Range.Text).ToArray();
             var watch = Stopwatch.StartNew();
-            string backup = await DocumentBackupService.CreateAsync(source, root, System.Threading.CancellationToken.None);
+            string backup = await DocumentBackupService.CreateAsync(source, recovery, System.Threading.CancellationToken.None);
             watch.Stop();
+            CheckBackup(Path.GetDirectoryName(backup) == CheckBackupHome(source.FullName, recovery).Points,
+                "cloud Word recovery point escaped the test home");
             CheckBackup(doc.FullName == original && doc.Saved == saved && doc.Content.Text == text, $"backup changed original: same path={doc.FullName==original}, saved={doc.Saved}, same text={doc.Content.Text==text}");
             if (snapshot != null)
                 CheckBackup(DocumentStateManager.IsSnapshotCurrent(doc, snapshot, out string reason), "snapshot stale after export " + reason);

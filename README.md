@@ -17,7 +17,24 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.10.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.10.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[下载 Word 安装包 4.0.0](https://github.com/groele/ManuGuide/releases/download/v4.0.0/ManuscriptGuide_Setup_v4.0.0.exe) · [发行说明与校验值](RELEASE_NOTES_v4.0.0.md) · [构建与安装](Manuscript%20guide/README.md)
+
+## 4.0.0 · 稿件备份、逐项校对与选区恢复
+
+- **移动稿件**　跨盘移动后，在「恢复时间线」点「按原路径查找…」和「检查与接续」。原磁盘需在线，原路径应已无文件。卷标识不符或无法核实时会暂停接续。
+- **恢复选区**　打开已保存的本地普通 DOCX，关闭修订，在同一正文段落内选中文字。打开当前稿件的 Git 版本比较，点「恢复选区…」。核对来源段落后，插件会先建立恢复点，再用该段的纯文本替换选区。按 Ctrl+Z 可一次撤销。
+- **批量校对**　「逐项预览」列表有至少 30 项时可查找原文、建议和跳过原因。聚焦可修改的行后按空格切换勾选。同一轮扫描内切换筛选会保留选择。查找只筛选预览，执行前请核对主按钮上的修复总数。
+- **独立窗格**　窄屏和浮动窗格可用 Shift 加滚轮横向浏览。关键词和设置窗格获得焦点时可用 Ctrl+F 定位搜索框。
+
+### 智能备份与操作恢复点
+
+两个项目都使用 Manuscript.docx 时，侧栏以「项目名 · 稿名 [短编号]」区分。点击「备份位置」右侧的目录名即可进入本稿的专属文件夹。若目录尚未建立，请先点「保存副本」。详见[稿件识别与旧版兼容](Manuscript%20guide/README.md#每篇稿件的专属目录)。
+
+本地 DOCX 可在「备份与设置」选择智能检查或固定间隔。每次成功生成定时副本后，按最近 10 份或分级保留 30 天轮换，固定项另行保留。已关联的本地稿件在同盘移动、改名后可找回历史。批量修复、应用选区排版和恢复为新稿前可自动保留一份副本，打开「查看恢复点」即可比较和恢复。
+
+「修复与清理」可以复用常用规则方案。「稿件版本」并排比较时，可以复制其中一段，或将该段纯文本另存为新文档。各模块分别记住侧边栏宽度。
+
+[备份操作说明](Manuscript%20guide/README.md#本稿定时备份) · [4.0 开发与验收记录](ROADMAP_v4.0.md)
 
 ## 3.10.0 · Word 独立窗格与恢复时间线
 
@@ -64,7 +81,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ## 下载与核对示例
 
-[Windows 安装包 3.10.0](https://github.com/groele/ManuGuide/releases/download/v3.10.0/ManuscriptGuide_Setup_v3.10.0.exe) · [安装包校验值](https://github.com/groele/ManuGuide/releases/download/v3.10.0/SHA256SUMS.txt)
+[Windows 安装包 4.0.0](https://github.com/groele/ManuGuide/releases/download/v4.0.0/ManuscriptGuide_Setup_v4.0.0.exe) · [安装包校验值](https://github.com/groele/ManuGuide/releases/download/v4.0.0/SHA256SUMS.txt)
 
 [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Templates-v3.9.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Submission-Examples-v3.9.0.zip) · [3.9.0 工具与示例校验值](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
 
@@ -115,7 +132,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.10.0/ManuscriptGuide_Setup_v3.10.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [升级与验证](RELEASE_NOTES_v3.10.0.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.0/ManuscriptGuide_Setup_v4.0.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [升级与验证](RELEASE_NOTES_v4.0.0.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 
@@ -238,8 +255,8 @@ Requirements:
 |---|---|
 | Windows | Required |
 | Microsoft Word | 2013 or later recommended |
-| Visual Studio | 2022 with VSTO workload |
-| .NET Framework | 4.7.2 |
+| Build tools | Visual Studio 2022 with the VSTO workload or the [repository-local build tools](Manuscript%20guide/README.md#方式三在独立构建目录中打包) |
+| .NET Framework | Target 4.7.2. Preparing the local tools requires 4.8 and Windows PowerShell 5.1. |
 | VSTO Runtime | 4.0 |
 
 Development run:

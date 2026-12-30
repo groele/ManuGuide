@@ -49,7 +49,9 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("global", "mark_skipped_formula_regions", "标记已跳过的 LaTeX 公式区域", "使用插件专属高亮标记被保护的公式区域，便于检查；清除插件标记时可一键移除，不影响用户手动高亮。", false),
             new DiagnosticRuleDefinition("global", "preserve_user_highlights", "清除时保护用户手动标记", "执行清除插件痕迹时，只清除带有 Manuscript Guide 私有标识的书签、底纹和旧版本遗留审阅项，不清理用户手动添加的高亮或审阅内容。"),
             new DiagnosticRuleDefinition("global", "recover_orphan_shading", "清理无书签的旧版底纹", "清理时额外按颜色查找失去书签的标记。耗时会增加，也可能移除同色的手动底纹。仅在处理旧版痕迹时启用。", false),
-            new DiagnosticRuleDefinition("global", "auto_backup_before_bulk_fix", "一键修复前自动备份", @"本地文档优先备份到原目录，路径过长或目录不可写时改用本机备份目录。云端 .docx 在本机 %LOCALAPPDATA%\ManuGuide\Backups 保存副本。备份失败时停止批量修复。"),
+            new DiagnosticRuleDefinition("global", "auto_backup_before_bulk_fix", "一键修复前自动备份", "在本稿专属目录建立操作恢复点。普通 DOCX 可保留未保存的编辑。备份失败时停止批量修复。"),
+            new DiagnosticRuleDefinition("global", "point_before_format", "应用排版前建立恢复点", "对已保存到本机的普通 DOCX，在应用选区或全文排版前保留副本，包含未保存的编辑。"),
+            new DiagnosticRuleDefinition("global", "point_before_restore", "恢复稿件前建立恢复点", "恢复当前本地 DOCX 的备份或本机历史节点前保留当前稿。按原路径找回其他稿件时不备份当前文档。"),
 
             new DiagnosticRuleDefinition("punc", "fullwidth_punctuation", "全角标点识别", "识别英文论文中误用的中文全角逗号、句号、分号和冒号。"),
             new DiagnosticRuleDefinition("punc", "punctuation_spacing", "半角标点后空格", "识别英文半角逗号、分号、冒号、问号、感叹号后缺失空格的情况。"),

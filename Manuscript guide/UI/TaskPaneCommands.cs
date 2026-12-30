@@ -49,6 +49,7 @@ namespace Manuscript_guide.UI
             if (command == ReviewCommand.RevealPane) { RevealReview(); return; }
             if (command == ReviewCommand.Cancel) { CancelCurrentOperation_Click(null, null); return; }
             if (!IsIdle) return;
+            if (command == ReviewCommand.FixVisible && ReturnToBatchPreview()) return;
             if (command == ReviewCommand.ExportSettings) { ExportSettings_Click(null, null); return; }
             if (command == ReviewCommand.Backups)
             {
@@ -175,7 +176,6 @@ namespace Manuscript_guide.UI
 
         private void RememberBackup(Word.Document doc, string path)
         {
-            lastBackupIdentity = GetDocumentIdentitySafe(doc);
             lastBackupFile = path;
             NotifyTimelineBackup();
             btnOpenBackup.Tag = path;
@@ -195,7 +195,8 @@ namespace Manuscript_guide.UI
                 txtFooterStatus.Text = "正在创建文档副本…";
                 await YieldToWordUiAsync(operation.Token);
                 EnsureOperationDocumentIsActive(doc, operation.Token);
-                string path = await DocumentBackupService.CreateManualAsync(doc, operation.Token);
+                string path = await DocumentBackupService.CreateAsync(new DocumentBackupService.WordSource(doc),
+                    TimelineDirectory, operation.Token, preserveOriginal: true);
                 EnsureOperationDocumentIsActive(doc, operation.Token);
                 RememberBackup(doc, path);
                 txtFooterStatus.Text = "已单独保存副本，原稿未被改写。";
@@ -213,23 +214,43 @@ namespace Manuscript_guide.UI
             return null;
         }
 
-        private void OpenCurrentBackupDirectory()
+        private BackupFolders CurrentBackupFolders()
         {
-            var doc = GetActiveDocument();
-            string directory = DocumentBackupService.RecoveryDirectory;
-            if (doc != null && !string.IsNullOrEmpty(lastBackupFile) &&
-                string.Equals(lastBackupIdentity, GetDocumentIdentitySafe(doc), StringComparison.OrdinalIgnoreCase))
-                directory = Path.GetDirectoryName(lastBackupFile);
-            else if (doc != null)
+            string path = host == null && Globals.ThisAddIn == null ? null : GetActiveDocument()?.FullName;
+            if (string.IsNullOrWhiteSpace(path) ||
+                (!DocumentBackupService.IsCloudPath(path) && !Path.IsPathRooted(path))) return null;
+            return BackupIdentity.Resolve(path, TimelineDirectory).Folders;
+        }
+
+        internal void OpenCurrentBackupDirectory() => OpenBackupDirectory(null);
+
+        private void OpenBackupDirectory(string displayedHome)
+        {
+            try
             {
-                string path = doc.FullName;
-                if (!DocumentBackupService.IsCloudPath(path) && Path.IsPathRooted(path))
-                    directory = Path.GetDirectoryName(path);
+                // Resolve again after a possible Save As or window switch. The UI path is never a launch target.
+                var folders = CurrentBackupFolders();
+                if (displayedHome != null &&
+                    !string.Equals(displayedHome, folders?.Home, StringComparison.OrdinalIgnoreCase))
+                {
+                    LoadTimedBackup();
+                    ShowToast("当前稿件已切换，请确认新的备份位置。");
+                    return;
+                }
+                if (folders == null) { ShowToast("请先打开并保存稿件。"); return; }
+                if (!folders.IsAvailable())
+                {
+                    ShowNotice("本稿尚无备份目录。选择「保存副本」后即可查看。", "备份位置",
+                        MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                folders.RequireOwner();
+                Process.Start(new ProcessStartInfo { FileName = folders.Home, UseShellExecute = true });
             }
-            if (directory == DocumentBackupService.RecoveryDirectory) Directory.CreateDirectory(directory);
-            if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
-                throw new DirectoryNotFoundException("当前备份目录不可用。");
-            Process.Start(new ProcessStartInfo { FileName = directory, UseShellExecute = true });
+            catch (Exception ex)
+            {
+                ShowNotice(ex.Message, "无法打开本稿备份目录", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         private readonly Stack<IssueItem> ignoredSuggestions = new Stack<IssueItem>();
@@ -401,9 +422,9 @@ namespace Manuscript_guide.UI
         private void RefreshRepairPage()
         {
             bool ready = displayedReview != null;
-            batchPicker.Display(CanBatchRepair ? displayedReview : null, ReviewTitle);
-            repairHeading.Visibility = repairSummary.Visibility = CanBatchRepair ? Visibility.Collapsed : Visibility.Visible;
-            btnInspectReview.Visibility = CanBatchRepair ? Visibility.Collapsed : Visibility.Visible;
+            batchPicker.Display(CanPreviewBatch ? displayedReview : null, ReviewTitle, currentSnapshot);
+            repairHeading.Visibility = repairSummary.Visibility = CanPreviewBatch ? Visibility.Collapsed : Visibility.Visible;
+            btnInspectReview.Visibility = CanPreviewBatch ? Visibility.Collapsed : Visibility.Visible;
             btnInspectReview.SetResourceReference(StyleProperty, ready ? "SoftButton" : "PrimaryButton");
             repairSummary.Text = !ready ? "还没有校对结果。先检测，再逐条确认或批量修复。" :
                 !string.IsNullOrEmpty(txtReviewSummary.Text) ? txtReviewSummary.Text :
