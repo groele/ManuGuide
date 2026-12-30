@@ -39,7 +39,9 @@ namespace Manuscript_guide.UI
         internal void RefreshWindow()
         {
             if (!IsCurrentWindow) return;
-            HandleActiveDocumentChanged(GetActiveDocument());
+            var document = GetActiveDocument();
+            HandleActiveDocumentChanged(document);
+            if (InTimeline) CheckTimelineSource(document?.FullName);
             if (panelRules.Visibility == Visibility.Visible) LoadTimedBackup();
             UpdateReviewControls();
         }
@@ -90,7 +92,7 @@ namespace Manuscript_guide.UI
         private void ShowPanel(string panelName)
         {
             if (operations.IsClosed) return;
-            if (panelName == "rules" && IsIdle) CloseTimeline();
+            if (panelName == "rules" && IsIdle && !ManagingBackups) CloseTimeline();
             var module = openModule == null ? null : ModulePage(panelName);
             if (module != null)
             {

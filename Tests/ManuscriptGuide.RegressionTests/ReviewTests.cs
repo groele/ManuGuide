@@ -706,9 +706,15 @@ namespace ManuscriptGuide.RegressionTests
                     doc.Range(10, 18).Shading.BackgroundPatternColor = Word.WdColor.wdColorRed;
                     AssertTrue(!ShadingManager.CanMarkRange(doc.Range(10, 18)), "marker would overwrite red shading");
                     doc.Comments.Add(doc.Range(0, 5), "Manuscript Guide is the topic of this review.");
+                    // A hidden comment reference can shift all subsequent story offsets.
+                    // Follow the original characters even after the owned bookmark is removed.
+                    var shaded = doc.Bookmarks[owned].Range.Duplicate;
+                    AssertTrue(shaded.Text == "CuInP2S6" && shaded.Shading.BackgroundPatternColor == Word.WdColor.wdColorRed,
+                        "comment moved the test fixture away from the user's shading");
                     RunDispatcherOperation(() => ShadingManager.ClearPluginTracesAsync(doc, "all", System.Threading.CancellationToken.None));
                     AssertTrue(doc.Bookmarks.Exists("mg_sub_keep") && doc.Bookmarks.Exists("mg_note") && !doc.Bookmarks.Exists(owned), "bookmark identity");
-                    AssertTrue(doc.Comments.Count == 1 && doc.Range(10, 18).Shading.BackgroundPatternColor == Word.WdColor.wdColorRed, "user formatting removed");
+                    AssertTrue(doc.Comments.Count == 1 && shaded.Text == "CuInP2S6" &&
+                        shaded.Shading.BackgroundPatternColor == Word.WdColor.wdColorRed, "user formatting removed");
                 }
                 finally
                 {

@@ -1484,7 +1484,8 @@
                                 Click="SaveSettings_Click" ToolTip="保存所有设置并按新规则重新检测当前范围。"/>
                     </Grid>
                 </Border>
-                <Grid x:Name="timeline" Visibility="Collapsed" Grid.RowSpan="2" Margin="12,8,12,12" AutomationProperties.Name="恢复时间线">
+                <Grid x:Name="timeline" Visibility="Collapsed" Grid.RowSpan="2" Margin="12,8,12,12" AutomationProperties.Name="恢复时间线"
+                      PreviewKeyDown="Timeline_KeyDown">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1497,20 +1498,32 @@
                                 <Path Stroke="{DynamicResource PaneText}" StrokeThickness="1.4" Data="M7 1 L1 7 7 13 M1 7 H15"/>
                             </Button>
                             <Button x:Name="refreshHistory" Content="刷新" DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
-                                    Click="OpenTimeline_Click" ToolTip="重新读取本稿的备份记录"/>
+                                    Click="RefreshTimeline_Click" ToolTip="刷新当前视图 (F5)"/>
                             <TextBlock x:Name="historyTitle" Text="恢复时间线" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
                         </DockPanel>
-                        <TextBlock x:Name="historySource" Margin="2,6,0,10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PaneSecondary}"/>
+                        <DockPanel Margin="2,4,0,6">
+                            <Button x:Name="lookupBackups" DockPanel.Dock="Right" Content="按原路径查找…" Style="{StaticResource GhostButton}"
+                                    FontSize="12" Foreground="{DynamicResource PaneAccent}" Click="LookupBackups_Click"
+                                    ToolTip="稿件移动、改名或丢失后，可输入原本地 DOCX 完整路径。"/>
+                            <TextBlock x:Name="historySource" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PaneSecondary}"/>
+                        </DockPanel>
+                        <DockPanel x:Name="historyTools" Margin="0,0,0,8">
+                            <Button x:Name="saveFromHistory" Content="保存副本" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="9,4"
+                                    Click="TimelineSave_Click" ToolTip="保存此刻的稿件并在列表中选中新副本"/>
+                            <ComboBox x:Name="historyFilter" MinHeight="30" AutomationProperties.Name="按备份类型筛选"
+                                      SelectionChanged="HistoryFilter_Changed"/>
+                        </DockPanel>
                         <Separator Background="{DynamicResource PaneLine}"/>
                     </StackPanel>
                     <ListBox x:Name="historyList" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="0,5"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                             MouseDoubleClick="HistoryList_DoubleClick" IsSynchronizedWithCurrentItem="False"
                              SelectionChanged="HistorySelection_Changed" AutomationProperties.Name="本稿备份，按时间倒序排列">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="Foreground" Value="{DynamicResource PaneText}"/>
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                <Setter Property="ToolTip" Value="{Binding FullPath}"/>
+                                <Setter Property="ToolTip" Value="{Binding Hint}"/>
                                 <Setter Property="Template">
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
@@ -1537,19 +1550,28 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel>
-                                    <TextBlock Text="{Binding When}" FontWeight="SemiBold"/>
-                                    <DockPanel Margin="0,3,0,0" TextElement.Foreground="{DynamicResource PaneSecondary}" TextElement.FontSize="12">
-                                        <TextBlock Text="{Binding Size}" DockPanel.Dock="Right"/>
-                                        <TextBlock Text="{Binding Kind}"/>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PinLabel}" FontSize="12" Margin="6,0,0,0"
+                                                   Foreground="{DynamicResource PaneAccent}"/>
+                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
+                                    <DockPanel Margin="0,3,0,0" TextElement.Foreground="{DynamicResource PaneSecondary}" TextElement.FontSize="12">
+                                        <TextBlock Text="{Binding Size}" DockPanel.Dock="Right" Margin="5,0,0,0"/>
+                                        <TextBlock Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Notes}" Foreground="{DynamicResource PaneSecondary}" FontSize="12" Margin="0,3,0,0"
+                                               TextTrimming="CharacterEllipsis">
+                                        <TextBlock.Style><Style TargetType="TextBlock">
+                                            <Style.Triggers><DataTrigger Binding="{Binding Notes}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                                        </Style></TextBlock.Style>
+                                    </TextBlock>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <StackPanel x:Name="historyEmpty" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center" Margin="10">
-                        <TextBlock Text="还没有本稿的备份" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                        <TextBlock Text="保存一份副本，或返回设置开启定时备份。" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource PaneSecondary}" Margin="0,7,0,12"/>
-                        <Button Content="保存副本" Click="TimelineSave_Click" HorizontalAlignment="Center"/>
+                        <TextBlock Text="未找到备份" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="historyEmptyHint" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource PaneSecondary}" Margin="0,7,0,12"/>
                     </StackPanel>
                     <Grid x:Name="historyPreview" Grid.Row="1" Visibility="Collapsed">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -1564,13 +1586,18 @@
                         </TextBox>
                     </Grid>
                     <Grid x:Name="historyDiff" Grid.Row="1" Visibility="Collapsed">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                        <DockPanel Margin="0,7,0,5">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <ListBox x:Name="diffCategory" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource StateTab}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="DiffCategory_Changed"
+                                 AutomationProperties.Name="比较内容">
+                            <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                        </ListBox>
+                        <DockPanel Grid.Row="1" Margin="0,7,0,5">
                             <Button x:Name="nextChange" Content="下一处" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Click="MoveChange_Click"/>
                             <Button x:Name="previousChange" Content="上一处" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Click="MoveChange_Click"/>
                             <TextBlock x:Name="changeCount" VerticalAlignment="Center" FontWeight="SemiBold"/>
                         </DockPanel>
-                        <ScrollViewer x:Name="changeScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ScrollViewer x:Name="changeScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel Margin="1,6,6,8">
                                 <TextBlock x:Name="beforeLabel" TextWrapping="Wrap" Foreground="{DynamicResource PanePriority}" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="beforeText" TextWrapping="Wrap" LineHeight="21" Margin="0,6,0,12"/>
@@ -1580,12 +1607,89 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+                    <ScrollViewer x:Name="detailsEditor" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="1,12,3,4">
+                            <TextBlock x:Name="detailsWhen" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap"/>
+                            <TextBlock Text="版本名称" Margin="0,16,0,5" FontWeight="SemiBold"/>
+                            <TextBox x:Name="detailsName" MaxLength="60" Padding="7,6" AutomationProperties.Name="版本名称"/>
+                            <TextBlock Text="例如，首次投稿、第一轮返修、录用终稿" Margin="0,5,0,0" FontSize="12"
+                                       Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap"/>
+                            <TextBlock Text="修改说明" Margin="0,16,0,5" FontWeight="SemiBold"/>
+                            <TextBox x:Name="detailsNotes" MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                                     Height="128" VerticalScrollBarVisibility="Auto" Padding="7,6" AutomationProperties.Name="修改说明，最多500字"/>
+                            <CheckBox x:Name="detailsPin" Content="固定此版本" Margin="0,16,0,5"/>
+                            <TextBlock Text="固定后不参与定时轮换和空间清理。名称与说明仅保存在本机，不改动文档。"
+                                       Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" LineHeight="18" FontSize="12"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Grid x:Name="spacePage" Grid.Row="1" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <StackPanel Margin="0,10,0,8">
+                            <TextBlock x:Name="spaceTotal" FontSize="16" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="spaceBreakdown" Margin="0,6,0,9">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" ToolTip="{Binding}" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource PaneSecondary}" FontSize="12" Margin="0,2,4,2"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Separator Background="{DynamicResource PaneLine}"/>
+                            <TextBlock Text="选择要清理的备份" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                        </StackPanel>
+                        <ListBox x:Name="spaceList" Grid.Row="1" BorderThickness="0" Background="Transparent"
+                                 HorizontalContentAlignment="Stretch" AutomationProperties.Name="本稿备份占用"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="Template"><Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="1,6"/></ControlTemplate>
+                                    </Setter.Value></Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate><DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              AutomationProperties.Name="{Binding Label}" IsEnabled="{Binding CanRemove}"
+                                              Click="SpaceSelection_Click" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                    <StackPanel Grid.Column="1">
+                                        <DockPanel>
+                                            <TextBlock Text="{Binding Reason}" DockPanel.Dock="Right" Margin="4,0,0,0" FontSize="12"
+                                                       Foreground="{DynamicResource PaneSecondary}"/>
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PaneText}"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="12"
+                                                   Foreground="{DynamicResource PaneSecondary}" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate></ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
                     <StackPanel Grid.Row="2">
                         <Separator Background="{DynamicResource PaneLine}"/>
+                        <DockPanel x:Name="versionCommands" Margin="0,4,0,0">
+                            <Button x:Name="manageSpace" Content="管理空间" Style="{StaticResource GhostButton}" DockPanel.Dock="Right"
+                                    Click="ManageSpace_Click" FontSize="12" Padding="5,5"/>
+                            <Button x:Name="pinBackup" Content="固定" Click="PinBackup_Click" Style="{StaticResource GhostButton}" Padding="6,5"
+                                    ToolTip="固定的版本不会被自动轮换或清理"/>
+                            <Button x:Name="editDetails" Content="名称与备注" Style="{StaticResource GhostButton}" HorizontalAlignment="Left"
+                                    Click="EditDetails_Click" Padding="6,5"/>
+                        </DockPanel>
                         <TextBlock x:Name="historyStatus" TextWrapping="Wrap" Foreground="{DynamicResource PaneSecondary}" FontSize="12" LineHeight="18" Margin="1,7"/>
+                        <UniformGrid x:Name="managementButtons" Visibility="Collapsed" Columns="2" Margin="-3,3">
+                            <Button Content="取消" Click="CancelManagement_Click" Margin="3,0" Padding="4,7"/>
+                            <Button x:Name="applyManagement" Content="保存" Click="ApplyManagement_Click" Style="{StaticResource PrimaryButton}" Margin="3,0" Padding="4,7"/>
+                        </UniformGrid>
+                        <StackPanel x:Name="historyActions">
                         <DockPanel x:Name="historyTarget" Margin="0,2,0,10">
                             <TextBlock Text="比较对象" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <ComboBox x:Name="compareTarget" MinHeight="32" AutomationProperties.Name="选择比较对象"/>
+                            <ComboBox x:Name="compareTarget" MinHeight="32" AutomationProperties.Name="选择比较对象"
+                                      IsSynchronizedWithCurrentItem="False" SelectionChanged="CompareTarget_Changed"/>
                         </DockPanel>
                         <UniformGrid Columns="2" Margin="-3,0">
                             <Button x:Name="compareBackup" Margin="3,0" Content="比较差异" Padding="3,7" Click="CompareBackup_Click"/>
@@ -1598,6 +1702,7 @@
                             <Button x:Name="historyFolder" Content="打开备份目录" Padding="2,5"
                                     Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}" Click="HistoryFolder_Click"/>
                         </UniformGrid>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Grid>

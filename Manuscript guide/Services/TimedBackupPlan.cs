@@ -88,21 +88,21 @@ namespace Manuscript_guide.Services
             Status = null;
         }
 
-        internal async Task RunIfDueAsync(IBackupSource document, DateTime now, CancellationToken token)
+        internal async Task<bool> RunIfDueAsync(IBackupSource document, DateTime now, CancellationToken token)
         {
-            if (Running || Minutes == 0 || now < DueUtc) return;
+            if (Running || Minutes == 0 || now < DueUtc) return false;
             Running = true;
             try
             {
                 token.ThrowIfCancellationRequested();
-                if (!Matches(document.FullName)) return;
+                if (!Matches(document.FullName)) return false;
                 int current = ReadMinutes();
                 if (current != Minutes)
                 {
                     Minutes = current;
                     DueUtc = now.AddMinutes(current);
                     Status = null;
-                    return;
+                    return false;
                 }
                 PackageReader.ValidateLocal(source);
                 string path = await DocumentBackupService.CreateAsync(document, Folder, token, timed: this);
@@ -114,6 +114,7 @@ namespace Manuscript_guide.Services
                     catch (Exception ex) when (!(ex is OperationCanceledException))
                     { Status += "，旧副本清理未完成"; }
                 }
+                return path != null;
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
@@ -121,6 +122,7 @@ namespace Manuscript_guide.Services
                 System.Diagnostics.Debug.WriteLine(ex);
                 Status = "备份未完成，请检查文档保护、权限和磁盘空间";
                 DueUtc = now.AddMinutes(1);
+                return false;
             }
             finally { Running = false; }
         }
@@ -187,11 +189,19 @@ namespace Manuscript_guide.Services
                 .OrderByDescending(p => p, StringComparer.Ordinal).ToArray();
         }
 
-        private static bool Intact(string path)
+        internal static bool Intact(string path)
         {
-            PackageReader.ValidateLocal(path);
-            using (var input = File.OpenRead(path))
-                return path.EndsWith("_" + Digest(input) + ".docx", StringComparison.Ordinal);
+            try
+            {
+                PackageReader.ValidateLocal(path);
+                using (var input = File.OpenRead(path))
+                    return path.EndsWith("_" + Digest(input) + ".docx", StringComparison.Ordinal);
+            }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)
+            {
+                // A locked or missing copy cannot prove that a new snapshot is redundant.
+                return false;
+            }
         }
 
         internal string NextFileName(string xml)
@@ -210,10 +220,22 @@ namespace Manuscript_guide.Services
 
         private void Trim(string published, CancellationToken token)
         {
-            foreach (string path in Copies().Where(p => p != published).Skip(Keep - 1))
+            var files = Copies();
+            if (files.Length <= Keep) return;
+            int verified = 0;
+            string folder = Path.Combine(Folder, "Details");
+            foreach (string path in files)
             {
                 token.ThrowIfCancellationRequested();
-                if (Intact(path)) File.Delete(path);
+                if (BackupDetails.Load(folder, path).Pinned || !Intact(path)) continue;
+                if (++verified <= Keep || path == published) continue;
+                token.ThrowIfCancellationRequested();
+                using (BackupDetails.Lock(folder))
+                {
+                    if (BackupDetails.Load(folder, path).Pinned || !Intact(path)) continue;
+                    token.ThrowIfCancellationRequested();
+                    BackupDetails.Remove(folder, path);
+                }
             }
         }
     }

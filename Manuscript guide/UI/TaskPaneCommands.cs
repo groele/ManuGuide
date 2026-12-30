@@ -60,6 +60,11 @@ namespace Manuscript_guide.UI
             if (command == ReviewCommand.Formatting) { Visibility = Visibility.Visible; ShowPanel("format"); return; }
             if (command == ReviewCommand.Backup)
             {
+                if (InTimeline && !LookingUp && panelRules.IsVisible)
+                {
+                    await SaveFromHistoryAsync();
+                    return;
+                }
                 if (openModule != null) ShowPanel("rules");
                 await CreateManualBackupAsync();
                 return;
@@ -172,15 +177,16 @@ namespace Manuscript_guide.UI
         {
             lastBackupIdentity = GetDocumentIdentitySafe(doc);
             lastBackupFile = path;
+            NotifyTimelineBackup();
             btnOpenBackup.Tag = path;
             btnOpenBackup.ToolTip = path;
             btnOpenBackup.Visibility = Visibility.Visible;
         }
 
-        private async Task CreateManualBackupAsync()
+        private async Task<string> CreateManualBackupAsync()
         {
             Word.Document doc = GetActiveDocument();
-            if (doc == null) { ShowToast("请先打开要备份的文档。"); return; }
+            if (doc == null) { ShowToast("请先打开要备份的文档。"); return null; }
             OperationCoordinator.Lease operation = null;
             try
             {
@@ -194,15 +200,17 @@ namespace Manuscript_guide.UI
                 RememberBackup(doc, path);
                 txtFooterStatus.Text = "已单独保存副本，原稿未被改写。";
                 ShowToast("备份完成。可从「恢复时间线」查看。");
+                return path;
             }
             catch (OperationCanceledException) { if (operation?.CanReport == true) txtFooterStatus.Text = "已停止备份。"; }
             catch (Exception error)
             {
-                if (operation?.CanReport == false) return;
+                if (operation?.CanReport == false) return null;
                 txtFooterStatus.Text = "未能完成手动备份。";
                 ShowNotice(error.Message, "备份未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             finally { EndOperation(operation); }
+            return null;
         }
 
         private void OpenCurrentBackupDirectory()

@@ -57,7 +57,7 @@ namespace Manuscript_guide.Services
             foreach (string root in roots)
             {
                 if (root.Length < 3 || root[1] != ':' || root[2] != '\\') continue;
-                foreach (var platform in new[] { "mingw64", "mingw32", "clangarm64" })
+                foreach (var platform in new[] { "ucrt64", "mingw64", "mingw32", "clangarm64" })
                 {
                     string path = Path.Combine(root, platform, "bin", "git.exe");
                     if (File.Exists(path)) return path;

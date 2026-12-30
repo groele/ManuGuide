@@ -372,8 +372,15 @@ namespace Manuscript_guide.Services
             string a = PackageReader.VersionText(old, token);
             string b = identical ? a : PackageReader.VersionText(current, token);
             var result = ManuscriptVersionDiff.Detailed(a, b, token);
+            if (!identical) result.Layout = DocumentFormatComparison.Compare(old, current, result, token);
             if (identical && result.Complete) result.Summary = "两个版本的完整 DOCX 文件相同。";
-            else result.Summary += "\r\n按接受修订后的文字预览，未改动 Word 中的修订。";
+            else
+            {
+                result.Summary += "\r\n按接受修订后的文字预览，未改动 Word 中的修订。";
+                if (result.Layout.Formats.Count != 0 || result.Layout.Pictures.Count != 0)
+                    result.Summary += $"\r\n格式变化 {result.Layout.Formats.Count} 段，图片变化 {result.Layout.Pictures.Count} 处。";
+                if (result.Layout.Warning != null) result.Summary += "\r\n" + result.Layout.Warning;
+            }
             return result;
         }
 

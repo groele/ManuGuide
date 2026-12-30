@@ -139,6 +139,27 @@ namespace Manuscript_guide.UI
             return style;
         }
 
+        internal static Style ComparisonTabs()
+        {
+            if (SystemParameters.HighContrast) return null;
+            var frame = Frame();
+            frame.SetValue(Border.CornerRadiusProperty, new CornerRadius(0));
+            frame.SetValue(Border.PaddingProperty, new Thickness(18, 9, 18, 7));
+            var header = new FrameworkElementFactory(typeof(ContentPresenter));
+            header.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+            frame.AppendChild(header);
+            var style = new Style(typeof(TabItem));
+            style.Setters.Add(new Setter(Control.TemplateProperty, FocusTemplate(typeof(TabItem), frame, false)));
+            style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0, 0, 0, 2)));
+            style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
+            style.Setters.Add(BrushSetter(Control.ForegroundProperty, "PaneText"));
+            State(style, UIElement.IsMouseOverProperty, true, BrushSetter(Control.BackgroundProperty, "PaneHover"));
+            State(style, TabItem.IsSelectedProperty, true, BrushSetter(Control.ForegroundProperty, "PaneAccent"),
+                BrushSetter(Control.BorderBrushProperty, "PaneAccent"), new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
+            return style;
+        }
+
         private static Style ListRow()
         {
             var frame = Frame();
@@ -171,12 +192,33 @@ namespace Manuscript_guide.UI
             Width = Math.Min(1100, SystemParameters.WorkArea.Width * .94);
             Height = Math.Min(760, SystemParameters.WorkArea.Height * .90);
             var view = new ComparisonView(comparison, left, right);
-            Content = view;
+            var layout = comparison.Layout;
+            var tabs = new TabControl { Background = ComparisonView.Paper, BorderThickness = new Thickness(0) };
+            void Changes(string label, List<ComparisonRow> rows)
+            {
+                if (rows.Count == 0) return;
+                tabs.Items.Add(new TabItem
+                {
+                    Header = $"{label} ({rows.Count})",
+                    Content = new ComparisonView(new ManuscriptComparison(label, rows), left, right, label)
+                });
+            }
+            if (layout.Formats.Count != 0 || layout.Pictures.Count != 0)
+            {
+                tabs.ItemContainerStyle = VersionAppearance.ComparisonTabs();
+                tabs.Items.Add(new TabItem { Header = $"正文 ({comparison.Changes.Count})", Content = view });
+                Changes("格式", layout.Formats);
+                Changes("图片", layout.Pictures);
+                tabs.SelectedIndex = comparison.Changes.Count == 0 ? 1 : 0;
+                Content = tabs;
+            }
+            else Content = view;
             PreviewKeyDown += (s, e) =>
             {
                 if (e.Key != Key.Escape) return;
                 e.Handled = true;
-                if (!view.CloseFind()) Close();
+                var active = (tabs.SelectedItem as TabItem)?.Content as ComparisonView ?? view;
+                if (!active.CloseFind()) Close();
             };
         }
     }
@@ -234,14 +276,17 @@ namespace Manuscript_guide.UI
         private static Brush Bar => Shade("#F5F5F5", FluentPalette.Current == WordTheme.DarkGray ? "#404040" : "#292929", SystemColors.WindowBrush);
         internal static Brush Paper => Shade("#FFFFFF", FluentPalette.Current == WordTheme.DarkGray ? "#363636" : "#202020", SystemColors.WindowBrush);
 
-        internal ComparisonView(ManuscriptComparison model, string left, string right)
+        private readonly string subject;
+
+        internal ComparisonView(ManuscriptComparison model, string left, string right, string category = null)
         {
             this.model = model;
+            subject = category ?? "正文";
             original = left;
             comparison = right;
             var bar = new DockPanel { Margin = new Thickness(16, 12, 16, 12) };
             var commands = new StackPanel { Orientation = Orientation.Horizontal };
-            Find = Command("查找", "在当前显示的两栏正文中查找  Ctrl+F", OpenFind);
+            Find = Command("查找", $"查找两侧{subject}  Ctrl+F", OpenFind);
             Swap = Command("交换左右", "交换标题和段号，按新方向显示增删", SwapSides);
             Previous = Command("上一处", "上一处改动  Shift+F7", () => Jump(-1));
             Next = Command("下一处", "下一处改动  F7", () => Jump(1));
@@ -256,7 +301,7 @@ namespace Manuscript_guide.UI
             Filter = new CheckBox { Content = "只看改动", IsEnabled = model.Changes.Count > 0,
                 ToolTip = "隐藏未改段落，查找范围也会同步缩小", VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(16,0,0,0) };
-            commands.Children.Add(Filter);
+            if (category == null) commands.Children.Add(Filter);
             SetDock(commands, Dock.Right);
             bar.Children.Add(commands);
             position = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 14,
@@ -272,7 +317,7 @@ namespace Manuscript_guide.UI
                 if (row.Left == null) inserted++;
                 if (row.Right == null) deleted++;
             }
-            SizeChanged += (s,e) => metrics.Visibility = e.NewSize.Width >= 880 && model.Changes.Count != 0 ?
+            SizeChanged += (s,e) => metrics.Visibility = category == null && e.NewSize.Width >= 880 && model.Changes.Count != 0 ?
                 Visibility.Visible : Visibility.Collapsed;
             bar.Children.Add(info);
             Add(bar, Dock.Top);
@@ -280,7 +325,7 @@ namespace Manuscript_guide.UI
             searchBar = new DockPanel { Margin = new Thickness(16, 0, 16, 12), Visibility = Visibility.Collapsed };
             Query = new TextBox { MaxLength = 128, MinHeight = 32, Padding = new Thickness(8,4,8,4),
                 VerticalContentAlignment = VerticalAlignment.Center, ToolTip = "同时查找两侧可见段落，不区分大小写。Enter 下一个，Shift+Enter 上一个。" };
-            AutomationProperties.SetName(Query, "查找两侧正文");
+            AutomationProperties.SetName(Query, "查找两侧" + subject);
             AutomationProperties.SetAutomationId(Query, "ComparisonQuery");
             MatchCount = new TextBlock { Foreground = Muted, Margin = new Thickness(8,0,4,0), VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetLiveSetting(MatchCount, AutomationLiveSetting.Polite);
@@ -292,7 +337,7 @@ namespace Manuscript_guide.UI
                 SetDock(action, Dock.Right);
                 searchBar.Children.Add(action);
             }
-            searchBar.Children.Add(new Label { Content = "查找正文", Target = Query,
+            searchBar.Children.Add(new Label { Content = "查找" + subject, Target = Query,
                 Foreground = Ink, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0,2,10,2) });
             searchBar.Children.Add(Query);
             Add(searchBar, Dock.Top);
@@ -303,8 +348,8 @@ namespace Manuscript_guide.UI
             UpdateHeaders();
             Add(new Border { Child = headers, Background = Bar, BorderBrush = Rule,
                 BorderThickness = new Thickness(0,1,0,1) }, Dock.Top);
-            string scope = model.Complete ?
-                "按接受修订后的正文对齐，段号包含空段。仅比较文字，不含格式、图片、批注及页眉页脚。" :
+            string scope = category != null ? category + "变化按正文段号排列，不含页眉、页脚和批注。" : model.Complete ?
+                "按接受修订后的正文对齐。格式和图片有变化时，可切换相应标签。" + model.Layout.Warning :
                 "未完成对齐。可另存副本后使用 Word 的“比较”查看。";
             var footer = new DockPanel { Margin = new Thickness(16, 8, 16, 8) };
             var keys = new TextBlock { Text = "Ctrl+F  查找      F7  下一处      Shift+F7  上一处", Foreground = Muted,
@@ -316,7 +361,7 @@ namespace Manuscript_guide.UI
             Add(new Border { Child = footer, BorderThickness = new Thickness(0,1,0,0), BorderBrush = Rule }, Dock.Bottom);
             Body = new ListBox { BorderThickness = new Thickness(0), Background = Paper,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0) };
-            AutomationProperties.SetName(Body, "两个版本的正文，左右同步滚动");
+            AutomationProperties.SetName(Body, $"两个版本的{subject}，左右同步滚动");
             ScrollViewer.SetHorizontalScrollBarVisibility(Body, ScrollBarVisibility.Disabled);
             ScrollViewer.SetVerticalScrollBarVisibility(Body, ScrollBarVisibility.Visible);
             ScrollViewer.SetCanContentScroll(Body, true);
@@ -445,7 +490,7 @@ namespace Manuscript_guide.UI
             string query = Query.Text;
             if (query.Length == 0)
             {
-                MatchCount.Text = Filter.IsChecked == true ? "改动段落" : "两侧正文";
+                MatchCount.Text = Filter.IsChecked == true ? "改动段落" : "两侧" + subject;
                 return;
             }
             MatchCount.Text = "查找中…";

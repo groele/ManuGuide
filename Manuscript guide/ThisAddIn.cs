@@ -115,6 +115,7 @@ namespace Manuscript_guide
             try
             {
                 if (!session.IsCurrent() || windows.Values.Any(w => w.Controller?.BusyForBackup == true)) return;
+                session.Controller?.CheckTimelineSource(session.Document.FullName);
                 var plan = TimedBackupPlan.ForDocument(session.Document);
                 session.Controller?.RefreshTimedBackup(plan);
                 var now = DateTime.UtcNow;
@@ -124,7 +125,10 @@ namespace Manuscript_guide
                     pendingBackup = cancellation;
                     try
                     {
-                        await plan.RunIfDueAsync(new DocumentBackupService.WordSource(session.Document), now, cancellation.Token);
+                        bool created = await plan.RunIfDueAsync(new DocumentBackupService.WordSource(session.Document), now, cancellation.Token);
+                        if (created)
+                            foreach (var view in windows.Values.Where(w => ReferenceEquals(w.Document, session.Document)))
+                                view.Controller?.NotifyTimelineBackup();
                         if (!cancellation.IsCancellationRequested && session.IsCurrent())
                             session.Controller?.RefreshTimedBackup(TimedBackupPlan.ForDocument(session.Document));
                     }

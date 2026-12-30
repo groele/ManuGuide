@@ -10,7 +10,7 @@ namespace Manuscript_guide.Services
     {
         private const int MaxChars = 2000000, MaxParagraphs = 100000;
         private const int MaxEdits = 1024, MaxRows = 80, Excerpt = 240;
-        private const string Scope = "仅比较可见正文，按换行分段，空段计入。未比较格式、图像、批注、页眉和页脚。";
+        private const string Scope = "可见正文按换行分段，空段计入。正文差异不含格式、图像、批注、页眉和页脚。";
 
         internal static string Compare(string before, string after, CancellationToken token) =>
             Detailed(before, after, token).Summary;

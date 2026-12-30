@@ -17,13 +17,15 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[Download v3.9.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.9.0) · [Build and installation instructions](Manuscript%20guide/README.md)
+[Download v3.10.0 for Windows](https://github.com/groele/ManuGuide/releases/tag/v3.10.0) · [Build and installation instructions](Manuscript%20guide/README.md)
 
-## 3.10.0-rc.1 · Word 插件源码预览
+## 3.10.0 · Word 独立窗格与恢复时间线
 
 从 ManuCheck 功能区各组右下角直接打开对应侧栏。在校对结果中点「选规则」，按规则查看示例和可修复处数，勾选后一次应用。当前选区和筛选条件仍然有效，重叠建议留给人工复核。
 
-[预发行说明](RELEASE_NOTES_v3.10.0-rc.1.md) · [查看源码](https://github.com/groele/ManuGuide/tree/v3.10.0-rc.1) · 本次预发行不含安装包，Windows 安装版仍为 3.9.0。
+在「备份与设置」为本稿开启定时备份。打开「恢复时间线」，可以固定并命名重要版本、比较未保存的编辑、恢复为新文件或管理本稿占用的空间。格式和图片差异可单独查看。
+
+[Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.10.0/ManuscriptGuide_Setup_v3.10.0.exe) · [发行说明](RELEASE_NOTES_v3.10.0.md) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.10.0/SHA256SUMS.txt) · 离线工具、模板与投稿示例沿用 3.9.0。
 
 ## 3.9.0 · 投稿文件隐私复查
 
@@ -62,7 +64,9 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ## 下载与核对示例
 
-[Windows 安装包](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuscriptGuide_Setup_v3.9.0.exe) · [独立工具](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Templates-v3.9.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Submission-Examples-v3.9.0.zip) · [SHA-256](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
+[Windows 安装包 3.10.0](https://github.com/groele/ManuGuide/releases/download/v3.10.0/ManuscriptGuide_Setup_v3.10.0.exe) · [安装包校验值](https://github.com/groele/ManuGuide/releases/download/v3.10.0/SHA256SUMS.txt)
+
+[独立工具](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [六种稿件模板与示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Templates-v3.9.0.zip) · [投稿演练与自测](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Submission-Examples-v3.9.0.zip) · [3.9.0 工具与示例校验值](https://github.com/groele/ManuGuide/releases/download/v3.9.0/SHA256SUMS.txt)
 
 可以按期刊要求排除方法章节、计入独立图表注，可保存规范来源、版本与维护日期，并在主稿、图注及补充材料之间核对缩写释义差异。见 [Word 操作说明与统计范围](Manuscript%20guide/README.md) 和 [离线工具兼容约定](Core/README.md)。使用新脚本或 v3 期刊文件前请先备份配置。
 
@@ -82,7 +86,9 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 校对首页可直接点「比较文件」。按 Ctrl+F 搜索两栏文字，F3 与 Shift+F3 跳转，交换左右会同步更新段号与增删方向。在版本窗口可用说明、日期和节点编号组合检索全部本机历史。投稿核验按状态筛选后，按 Ctrl+F8 跳到下一条未看的问题。
 
-在 **ManuCheck → 校对 → 稿件版本** 点「比较两个文件」，依次选择左右两份 DOCX。也可以选两个历史节点，或将节点和当前已保存稿并排比较。按 F7 或 Shift+F7 切换改动，勾选「只看改动」收起相同段落。比较内容为提取的正文，不含图片及版式。
+在 **ManuCheck → 校对 → 稿件版本** 点「比较两个文件」，依次选择左右两份 DOCX。也可以选两个历史节点，或将节点和当前已保存稿并排比较。按 F7 或 Shift+F7 切换改动，勾选「只看改动」收起相同段落。检测到常用字体、段落属性或正文嵌入图片的变化时，可切换「格式」「图片」查看详情。
+
+在 **ManuCheck → 备份与设置 → 恢复时间线** 可为本稿的备份命名、写备注、固定重要副本、与未保存的编辑比较，或按需清理。详见[恢复时间线](Manuscript%20guide/README.md#恢复时间线)。
 
 接收后可用「另存并接续」保留截至所选节点的本机历史，新副本默认离线。上传和接收前检查可达历史中的稿件及包内关系。完整历史包含批注、修订与原文，请先确认云端目标为私有。
 
@@ -109,7 +115,7 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 | 规范版本对照 | 期刊规范 → 管理 → 版本 | 保留已保存的方案，按版本比较，恢复为未启用副本 |
 | 无 Word 的 Windows 环境 | [离线工具与 C# API](Core/README.md) | 分析已保存的 DOCX 和 UTF-8 文本，生成本地报告 |
 
-[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuscriptGuide_Setup_v3.9.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [升级与验证](RELEASE_NOTES_v3.9.0.md)
+[下载 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v3.10.0/ManuscriptGuide_Setup_v3.10.0.exe) · [下载独立工具及示例](https://github.com/groele/ManuGuide/releases/download/v3.9.0/ManuGuide-Offline-v3.9.0.zip) · [升级与验证](RELEASE_NOTES_v3.10.0.md)
 
 安装包和独立工具使用自签名证书，Windows 可能提示未知发布者。请在发行页核对 SHA-256。外部导入和版本恢复会清除修复权限，请先预览再授权。已有本机配置会保留。
 

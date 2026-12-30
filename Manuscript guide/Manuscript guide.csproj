@@ -350,6 +350,9 @@
     <Compile Include="Services\DocumentBackupService.cs" />
     <Compile Include="Services\TimedBackupPlan.cs" />
     <Compile Include="Services\BackupTimeline.cs" />
+    <Compile Include="Services\BackupDetails.cs" />
+    <Compile Include="Services\DocumentFormatComparison.cs" />
+    <Compile Include="UI\TaskPaneBackupDetails.cs" />
     <Compile Include="UI\TaskPaneTimeline.cs" />
     <Compile Include="Services\DocumentSnapshotBuilder.cs" />
     <Compile Include="Services\FormattingQueryPlan.cs" />

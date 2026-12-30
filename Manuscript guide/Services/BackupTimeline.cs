@@ -15,14 +15,27 @@ namespace Manuscript_guide.Services
         private readonly DateTime modified;
         private readonly long length;
         private readonly string digest;
+        internal readonly BackupDetails Details;
+        internal readonly string DetailsFolder;
+        internal bool HasDigest => digest != null;
+        internal long Length => length;
+        public string Title => Details.Title;
+        public string Notes => Details.Notes;
+        public bool Pinned => Details.Pinned;
+        public string DisplayName => Title.Length > 0 ? Title : When;
+        public string Subtitle => Title.Length > 0 ? When + " · " + Kind : Kind;
+        public string PinLabel => Details.Unavailable ? "受保护" : Pinned ? "已固定" : "";
+        public string Hint => (Notes.Length == 0 ? "" : Notes + "\n") + FileName;
         public string Kind { get; }
-        public string Size => length < 1048576 ? $"{Math.Max(1, (length + 1023) / 1024)} KB" : $"{length / 1048576d:0.0} MB";
+        public string Size => FormatSize(length);
+        internal static string FormatSize(long bytes) => bytes == 0 ? "0 KB" : bytes < 1048576 ?
+            $"{(bytes + 1023) / 1024} KB" : bytes < 1073741824 ? $"{bytes / 1048576d:0.0} MB" : $"{bytes / 1073741824d:0.00} GB";
         public string When => (Created.Date == DateTime.Today ? "今天" :
             Created.Date == DateTime.Today.AddDays(-1) ? "昨天" : Created.ToString("yyyy/M/d")) + Created.ToString("  HH:mm:ss");
         public string FullPath => FileName;
-        public override string ToString() => When + " · " + Kind;
+        public override string ToString() => (Title.Length > 0 ? Title + " · " : "") + When + " · " + Kind;
 
-        internal BackupEntry(FileInfo file, DateTime created, string kind, string digest)
+        internal BackupEntry(FileInfo file, DateTime created, string kind, string digest, string folder)
         {
             FileName = file.FullName;
             length = file.Length;
@@ -30,13 +43,21 @@ namespace Manuscript_guide.Services
             Created = created;
             Kind = kind;
             this.digest = digest;
+            DetailsFolder = folder;
+            Details = BackupDetails.Load(folder, FileName);
         }
 
-        internal byte[] Read(CancellationToken token)
+        internal void CheckUnchanged()
         {
             var info = new FileInfo(FileName);
             if (!info.Exists || info.Length != length || info.LastWriteTimeUtc != modified)
                 throw new InvalidOperationException("所选备份已变化或移走，请刷新时间线。");
+            PackageReader.ValidateLocal(FileName);
+        }
+
+        internal byte[] Read(CancellationToken token)
+        {
+            CheckUnchanged();
             byte[] bytes = new ManuscriptVersionStore(FileName).ReadSource(token);
             using (var data = new MemoryStream(bytes, false))
                 if (digest != null && TimedBackupPlan.Digest(data) != digest)
@@ -66,6 +87,7 @@ namespace Manuscript_guide.Services
             if (!cloud && (!Path.IsPathRooted(path) || !path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("请先将稿件保存为 DOCX。");
             string key = TimedBackupPlan.SourceKey(path);
+            string details = Path.Combine(recovery, "Details", key);
             string parent = cloud ? null : Path.GetDirectoryName(path);
             string stem = cloud ? null : Path.GetFileNameWithoutExtension(path);
             var entries = new List<BackupEntry>();
@@ -84,7 +106,7 @@ namespace Manuscript_guide.Services
                         if (DateTime.TryParseExact(file.Name.Substring(3, 23), "yyyyMMdd_HHmmss_fffffff",
                             CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc))
                             entries.Add(new BackupEntry(file, utc.ToLocalTime(), "定时备份",
-                                Path.GetFileNameWithoutExtension(file.Name).Split('_').Last()));
+                                Path.GetFileNameWithoutExtension(file.Name).Split('_').Last(), Path.Combine(folder, "Details")));
                         continue;
                     }
 
@@ -95,10 +117,10 @@ namespace Manuscript_guide.Services
                     {
                         if (match.Groups["source"].Value != key) continue;
                         entries.Add(new BackupEntry(file, created, match.Groups["kind"].Value == "M" ? "手动备份" : "批量修复前",
-                            match.Groups["digest"].Value));
+                            match.Groups["digest"].Value, details));
                     }
                     else if (local && stem.Length < 48 && match.Groups["stem"].Value.Equals(stem, StringComparison.OrdinalIgnoreCase))
-                        entries.Add(new BackupEntry(file, created, "旧版备份", null));
+                        entries.Add(new BackupEntry(file, created, "旧版备份", null, details));
                 }
             }
             Load(Path.Combine(recovery, "Timed", key), true, false);

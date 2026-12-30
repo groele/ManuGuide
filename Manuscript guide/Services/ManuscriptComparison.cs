@@ -9,6 +9,7 @@ namespace Manuscript_guide.Services
     internal sealed class ManuscriptComparison
     {
         internal string Summary { get; set; }
+        internal DocumentFormatComparison Layout { get; set; } = new DocumentFormatComparison();
         internal IReadOnlyList<ComparisonRow> Rows { get; }
         internal IReadOnlyList<ComparisonRow> Changes { get; }
         internal int IndexOf(ComparisonRow row) => row.Position;

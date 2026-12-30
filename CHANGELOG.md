@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.10.0 - 2026-12-30
+
+### Added
+
+- Schedule backups for a local DOCX, browse the recovery timeline and compare against unsaved Word edits. Restore a full copy to a new file, including when the original has moved.
+- Name, annotate and pin important backups. Review storage use and explicitly select copies for deletion after verification.
+- Compare common character and paragraph properties and embedded picture changes in both the timeline and the side-by-side version viewer.
+
+### Changed
+
+- Each of the seven ribbon groups now opens an independent task pane per Word window. The formatting pane lists only installed fonts. Includes the ribbon and rule-based batch changes from rc.1.
+- Retain ten verified, unpinned scheduled backups in addition to pinned copies. Protect unreadable metadata and recheck file integrity before cleanup.
+- Recognize Git for Windows installations with the ucrt64 layout.
+
 ## v3.10.0-rc.1 - 2026-12-30
 
 ### Added
