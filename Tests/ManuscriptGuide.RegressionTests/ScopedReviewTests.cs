@@ -14,6 +14,20 @@ namespace ManuscriptGuide.RegressionTests
 {
     internal static partial class Program
     {
+        private static async System.Threading.Tasks.Task PreviewAndApplyBatchAsync(
+            TaskPaneWPFControl pane, Word.Document doc, bool verifySelection = false)
+        {
+            var original = doc.Content.Text;
+            await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
+            var picker = (BatchRulePicker)pane.FindName("batchPicker");
+            CheckBackup(doc.Content.Text == original && ((Grid)pane.FindName("panelRepairs")).Visibility == Visibility.Visible &&
+                picker.Visibility == Visibility.Visible, "expected batch preview without document changes");
+            if (verifySelection)
+                CheckBackup(((TextBlock)picker.FindName("scopeSummary")).Text.Contains("选区"),
+                    "batch preview lost the selection indicator");
+            await pane.ApplySelectedBatchAsync();
+        }
+
         private static void RunScopedReviewTests()
         {
             Run("Review scope excludes partial matches but keeps cross-boundary conflicts", () =>
@@ -111,7 +125,10 @@ namespace ManuscriptGuide.RegressionTests
                         Click("btnReviewScope");
                         await pane.RunReviewCommandAsync(ReviewCommand.RestoreIgnored);
                         CheckBackup(outside.IsIgnored && !EventBus.CurrentReviewState.CanRestoreIgnored, "restored an outside item");
-                        CheckBackup(list.Items.Count == 2 && fix.Content.ToString().Contains("选区"), "filter selection");
+                        var scopeButton = (Button)pane.FindName("btnReviewScope");
+                        CheckBackup(list.Items.Count == 2 && list.Items.Cast<IssueItem>().All(i => i.Start >= 5 && i.End <= 14) &&
+                            scopeButton.Content.ToString().Contains("仅选区") && fix.IsEnabled &&
+                            fix.Content.ToString().Contains("批量修复 (2)"), "wrong scope or batch count " + scopeButton.Content + " " + fix.Content);
                         query.Text = "absent";
                         CheckBackup(list.Items.Count == 0 && !fix.IsEnabled, "filter empty");
                         Click("btnResetFilters");
@@ -129,7 +146,7 @@ namespace ManuscriptGuide.RegressionTests
                         CheckBackup(doc.Content.Text.TrimEnd('\r') == original && !first.IsFixed, "undo");
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
                         CheckBackup(list.Items.Count == 2 && fix.IsEnabled, "scope not reusable");
-                        await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
+                        await PreviewAndApplyBatchAsync(pane, doc, verifySelection: true);
                         CheckBackup(doc.Content.Text.TrimEnd('\r') == "300K 300 K 300 K 300K", "batch escaped scope " + status.Text);
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
                         CheckBackup(list.Items.Count == 0 && !fix.IsEnabled && status.Text.Contains("选区"), "rescan widened " + status.Text);
@@ -156,7 +173,7 @@ namespace ManuscriptGuide.RegressionTests
                                     EventBus.TriggerReview(ReviewCommand.Cancel);
                                 }
                             };
-                        await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
+                        await PreviewAndApplyBatchAsync(pane, doc, verifySelection: true);
                         int done = before.Count(row => row.IsFixed);
                         CheckBackup(before.Count == 18 && cancelled && done >= 1 && done <= 8 && status.Text.Contains("取消"),
                             "unbounded cancel " + done + " " + status.Text);

@@ -13,7 +13,7 @@ namespace Manuscript_guide.Services
         private const int ParagraphLength = 16384, HeadingLength = 256;
         private static readonly char[] Breaks = { '\r', '\n', '\v', '\f', '\a', '\u2028', '\u2029' };
         private static readonly char[] FieldMarks = { '\u0013', '\u0014', '\u0015' };
-        private enum Heading { None, Intro, Methods, Body, References, Appendix, Supplement, Captions, Statements, Thanks }
+        internal enum Heading { None, Intro, Methods, Body, References, Appendix, Supplement, Captions, Statements, Thanks }
 
         private static readonly Dictionary<string, Heading> Fixed = BuildHeadings();
         private static readonly bool[] HeadingInitials = BuildInitials();
@@ -66,7 +66,7 @@ namespace Manuscript_guide.Services
 
         // Bilingual titles must be a single standalone label. Never treat a
         // sentence beginning with a heading, or a numbered caption, as a boundary.
-        private static Heading Recognize(string key)
+        internal static Heading Recognize(string key)
         {
             Heading heading = StandardHeading(key);
             if (heading != Heading.None || key.Length == 0) return heading;

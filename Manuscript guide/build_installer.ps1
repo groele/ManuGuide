@@ -3,7 +3,9 @@
 param(
     [string]$SigningThumbprint = $env:MANUGUIDE_SIGNING_THUMBPRINT,
     [switch]$UsePrivateTools,
-    [switch]$BuildTests
+    [switch]$BuildTests,
+    [ValidatePattern('^https?://[^\s]+$')]
+    [string]$TimestampUrl
 )
 
 $ErrorActionPreference = "Stop"
@@ -173,6 +175,20 @@ Remove-Item $tempZip -Force -ErrorAction SilentlyContinue
 Remove-Item $csSourcePath -Force -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath $candidate) {
     $signature = Set-AuthenticodeSignature -LiteralPath $candidate -Certificate $signer -HashAlgorithm SHA256
+    if ($TimestampUrl) {
+        # RFC 3161 covers the embedded signature. A timestamp doesn't grant
+        # trust to a self-signed publisher. Verify signer and TSA separately.
+        if (!$signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $SigningThumbprint) {
+            throw 'Refusing to timestamp an unexpected installer signer.'
+        }
+        $signTool = if ($UsePrivateTools) { Join-Path $tools 'SignTool\signtool.exe' }
+            else { (Get-Command signtool.exe -CommandType Application -ErrorAction Stop).Source }
+        & $signTool timestamp /tr $TimestampUrl /td SHA256 $candidate
+        if ($LASTEXITCODE -ne 0) { throw 'RFC 3161 timestamp failed. Existing package retained.' }
+        $signature = Get-AuthenticodeSignature -LiteralPath $candidate
+        if (!$signature.TimeStamperCertificate) { throw 'Missing installer timestamp.' }
+        Write-Host "Installer timestamp authority: $($signature.TimeStamperCertificate.Subject)"
+    }
     if ($null -eq $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $SigningThumbprint -or
         $signature.Status -in @('HashMismatch','NotSigned','NotSupportedFileFormat','Incompatible')) {
         throw "Installer signature check failed: $($signature.Status)"

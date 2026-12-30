@@ -17,15 +17,44 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private async void FixAllModule_Click(object sender, RoutedEventArgs e)
+        private async void OpenBatch_Click(object sender, RoutedEventArgs e) => await OpenBatchPreviewAsync();
+
+        private async Task OpenBatchPreviewAsync()
         {
-            await FixCurrentIssuesAsync(false);
+            if (!IsIdle || !IsCurrentWindow) return;
+            if (OfferBatchRefresh)
+            {
+                await PrepareBatchAsync();
+                return;
+            }
+            if (!CanPreviewBatch || ReturnToBatchPreview()) return;
+            ShowPanel("repairs");
+            repairScroll.ScrollToTop();
         }
 
-        private void ChooseBatch_Click(object sender, RoutedEventArgs e)
+        // Deliberately stop at the new preview. A previous snapshot, ignored
+        // item or rule choice is never authorization to write a refreshed row.
+        internal async Task PrepareBatchAsync()
         {
-            if (!IsIdle || !btnChooseBatch.IsEnabled) return;
+            if (!IsIdle || !IsCurrentWindow) return;
+            bool refresh = displayedReview != null;
+            if (refresh && !NeedsBatchRefresh) return;
+            if (refresh && !IsResultForDocument(GetActiveDocument()))
+            {
+                ShowToast("稿件已切换，请在当前稿件中重新检测。");
+                return;
+            }
+            if (!refresh && selectionSession != null)
+            {
+                ShowToast(StaleScope);
+                return;
+            }
             ShowPanel("repairs");
+            repairScroll.ScrollToTop();
+            bool complete = await RunScanCoreAsync(refresh ? currentModuleType : "all", refresh,
+                refresh ? selectionSession : null, refreshMarkers: false);
+            if (!complete || !IsCurrentWindow || !IsIdle || !CanPreviewBatch) return;
+            RefreshRepairPage();
             repairScroll.ScrollToTop();
         }
 
@@ -48,20 +77,21 @@ namespace Manuscript_guide.UI
             return true;
         }
 
-        private async void ApplyBatchRules_Click(object sender, RoutedEventArgs e)
+        private async void ApplyBatchRules_Click(object sender, RoutedEventArgs e) => await ApplySelectedBatchAsync();
+
+        internal async Task ApplySelectedBatchAsync()
         {
-            if (!IsIdle || panelRepairs.Visibility != Visibility.Visible || !btnFixAllModule.IsEnabled) return;
+            if (!IsIdle || !CanPreviewBatch || panelRepairs.Visibility != Visibility.Visible) return;
             var plan = displayedReview;
-            var selected = batchPicker.SelectedRules(plan);
-            if (selected.Count == 0) return;
+            var approved = batchPicker.Approved(plan, currentSnapshot);
+            if (approved.Count == 0) return;
             var preview = batchPicker.Preview;
-            var omitted = batchPicker.Omitted;
             ShowReviewPanel();
-            if (ReferenceEquals(plan, displayedReview)) await FixCurrentIssuesAsync(false, selected, preview, omitted);
+            if (ReferenceEquals(plan, displayedReview)) await FixCurrentIssuesAsync(false, preview: preview, approved: approved);
         }
 
         internal async Task FixCurrentIssuesAsync(bool isFullFix, ISet<string> selectedRules = null,
-            BatchPreview preview = null, ISet<IssueItem> omitted = null)
+            BatchPreview preview = null, ISet<IssueItem> approved = null)
         {
             if (!IsIdle || currentIssues == null || currentIssues.Count == 0) return;
             if (preview == null && ReturnToBatchPreview()) return;
@@ -90,13 +120,14 @@ namespace Manuscript_guide.UI
             var batch = preview ?? new BatchPreview(plan, currentSnapshot);
             bool CurrentBatch() => ReferenceEquals(plan, displayedReview) && reviewIndex?.Matches(currentIssues) == true &&
                 (preview == null ? batch.IsCurrent(plan, currentSnapshot) :
-                    ReferenceEquals(preview, batchPicker.Preview) && batchPicker.Ready(plan, currentSnapshot));
+                    ReferenceEquals(preview, batchPicker.Preview) && approved?.Count > 0 &&
+                    batchPicker.Approved(plan, currentSnapshot).SetEquals(approved));
             if (!CurrentBatch())
             {
                 ShowToast("预览、方案或期刊已变化，请重新扫描后核对。");
                 return;
             }
-            var sortedIssues = batch.Select(selectedRules, omitted);
+            var sortedIssues = preview == null ? batch.Select(selectedRules) : batch.SelectApproved(approved);
             if (sortedIssues.Count == 0)
             {
                 ShowToast("当前列表没有可批量修复的建议。请逐条确认剩余项目。");
@@ -125,7 +156,7 @@ namespace Manuscript_guide.UI
 
             OperationCoordinator.Lease operation = null;
             int fixedCount = 0, failedCount = 0, skippedCount = 0;
-            int initialManual = plan.ManualCount + (plan.Changes.Count - batch.Changes.Length);
+            int initialManual = plan.ManualCount + plan.Changes.Count - batch.Changes.Length;
             int manualCount = initialManual;
             bool hasJournalRules = sortedIssues.Exists(i => i.Type == "custom");
             string journalId = SettingsManager.Current.ActiveJournalId;
@@ -191,6 +222,7 @@ namespace Manuscript_guide.UI
                     throw new InvalidOperationException("预览、方案或期刊已变化，尚未写入任何修改。");
                 if (selectionSession != null && !selectionSession.Matches(doc))
                     throw new InvalidOperationException(StaleScope);
+                WordTitleProtection.Validate(doc, currentSnapshot, sortedIssues);
                 BodyCheckpoint bodyAtYield = null;
                 const int batchSize = 8;
                 int batchEnd = 0;
@@ -210,12 +242,21 @@ namespace Manuscript_guide.UI
                             throw new InvalidOperationException("分批修复期间正文被其他操作改动，已保留完成的批次。");
                         int beforeBatch = fixedCount, scopedDelta = 0;
                         int limit = Math.Min(batchStart + batchSize, sortedIssues.Count);
+                        // The body checkpoint detects text changes only. A user
+                        // can also change the paragraph style while Word has control.
+                        if (bodyAtYield != null)
+                            WordTitleProtection.Validate(doc, currentSnapshot,
+                                sortedIssues.GetRange(batchStart, limit - batchStart));
                         Action<IssueItem> checkJournal = null;
                         var slice = System.Diagnostics.Stopwatch.StartNew();
                         RunWithWordUiPaused(() =>
                         {
-                            if (!TryStartUndoRecord("ManuCheck 批量修复"))
-                                throw new InvalidOperationException("Word 正在执行其他撤销操作或无法建立撤销记录。");
+                            // Hold the same COM record until this slice (text, bookmarks
+                            // and shading) has completed, including on early return.
+                            var undo = doc.Application.UndoRecord;
+                            if (undo.IsRecordingCustomRecord)
+                                throw new InvalidOperationException("Word 正在执行其他撤销操作，请稍后再试。");
+                            undo.StartCustomRecord("ManuCheck 批量修复");
                             try
                             {
                                 for (int i = batchStart; i < limit; i++)
@@ -231,7 +272,14 @@ namespace Manuscript_guide.UI
                                         checkJournal(issue);
                                     }
                                     else IssueMetadataService.Enrich(issue);
-                                    if (!issue.CanAutoFix)
+                                    var definition = DiagnosticRuleRegistry.FindByKey(issue.RuleId);
+                                    bool enabled = definition == null ||
+                                        SettingsManager.IsRuleEnabled(definition.ModuleType, definition.RuleId);
+                                    bool confirmed = preview != null && approved.Contains(issue) &&
+                                        batch.RequiresConfirmation(issue);
+                                    bool safe = issue.CanAutoFix && (!issue.IsHeading || confirmed);
+                                    if (issue.TitleUnknown || !enabled || !safe && !(confirmed && issue.CanConfirmInBatch &&
+                                        definition?.AutoFixPolicy == AutoFixPolicy.PreviewOnly))
                                     {
                                         manualCount++;
                                         continue;
@@ -276,7 +324,7 @@ namespace Manuscript_guide.UI
                             }
                             finally
                             {
-                                EndUndoRecord();
+                                undo.EndCustomRecord();
                                 if (selectionSession != null && fixedCount != beforeBatch)
                                 {
                                     RecordScopeEdit(doc, scopedDelta, false);
@@ -314,8 +362,9 @@ namespace Manuscript_guide.UI
                 UpdatePendingCount();
                 string scope = plan.Scope != null ? "选区" : plan.Filtered ? "筛选项" : isFullFix || currentModuleType == "all" ? "全部专项" : "本模块";
                 if (selectedRules != null) scope += $"所选 {selectedRules.Count} 条规则";
+                else if (preview != null) scope += "所选项";
                 txtFooterStatus.Text = $"{scope}批量修复完成：成功 {fixedCount}，人工确认 {manualCount}（含重叠 {plan.ConflictCount}），跳过 {skippedCount}，失败 {failedCount}。" +
-                    (selectedRules == null ? "" : $" 未选 {batch.Changes.Length - sortedIssues.Count} 处。") +
+                    (selectedRules == null && preview == null ? "" : $" 未选 {batch.Changes.Length - sortedIssues.Count} 处。") +
                     (string.IsNullOrEmpty(backupPath) ? string.Empty : " 备份已保存。");
                 ShowToast($"{scope}已修复 {fixedCount} 处，失败 {failedCount} 处。");
             }

@@ -85,6 +85,31 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(!filtered.Add(rows, false) && filtered.Count == 5099 && filtered.Rows.Count == 0,
                     "filtered preview leaked unfiltered rows");
             });
+            RunBackupTest("Keyword command keeps multiline terms and reserves Ctrl+Enter for search", root =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var pane = new TaskPaneWPFControl(null, _ => { });
+                    try
+                    {
+                        var input = (TextBox)pane.FindName("txtKeywordInput");
+                        string terms = "分析" + Environment.NewLine + "Analysis";
+                        input.Text = terms;
+                        pane.OnScanTriggered("keyword");
+                        CheckBackup(((FrameworkElement)pane.FindName("panelKeyword")).Visibility == Visibility.Visible &&
+                            input.AcceptsReturn && input.Text == terms, "keyword command lost existing input");
+                        const System.Windows.Input.Key enter = System.Windows.Input.Key.Enter;
+                        const System.Windows.Input.ModifierKeys control = System.Windows.Input.ModifierKeys.Control;
+                        CheckBackup(TaskPaneWPFControl.IsKeywordSearchGesture(enter, control) &&
+                            !TaskPaneWPFControl.IsKeywordSearchGesture(enter, System.Windows.Input.ModifierKeys.None) &&
+                            !TaskPaneWPFControl.IsKeywordSearchGesture(enter, control | System.Windows.Input.ModifierKeys.Shift) &&
+                            !TaskPaneWPFControl.IsKeywordSearchGesture(System.Windows.Input.Key.ImeProcessed, control),
+                            "keyword command stole a newline, IME input or a modified shortcut");
+                    }
+                    finally { pane.Shutdown(); }
+                }
+                return Task.CompletedTask;
+            });
             RunBackupTest("Rules open lazily, filter without losing state and refuse stale settings drafts", root =>
             {
                 string path = Path.Combine(root, "rules.json");
@@ -117,7 +142,9 @@ namespace ManuscriptGuide.RegressionTests
                         other.WhitelistAcronyms = "AFM";
                         CheckBackup(SettingsManager.TrySave(other, out _), "concurrent update");
                         ((Button)pane.FindName("btnSaveSettings")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        CheckBackup(notices.Count == 1 && notices[0].Contains("已更新") &&
+                        var warning = (TextBlock)pane.FindName("settingsWarning");
+                        CheckBackup(notices.Count == 0 && warning.Visibility == Visibility.Visible && warning.Text.Contains("已更新") &&
+                            unicode.IsChecked == true &&
                             SettingsManager.Current.WhitelistAcronyms == "AFM" && SettingsManager.Current.UseNativeSubscript,
                             "stale form overwrote newer preferences");
                         pane.ReloadSettings();
@@ -126,7 +153,7 @@ namespace ManuscriptGuide.RegressionTests
                             BindingFlags.NonPublic | BindingFlags.Instance).GetValue(pane);
                         fresh.IsChecked = true;
                         ((Button)pane.FindName("btnSaveSettings")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        CheckBackup(notices.Count == 1 && !SettingsManager.Current.UseNativeSubscript &&
+                        CheckBackup(notices.Count == 0 && !SettingsManager.Current.UseNativeSubscript &&
                             SettingsManager.Current.WhitelistAcronyms == "AFM", "fresh form did not persist both choices");
                     }
                     finally { pane.Shutdown(); }

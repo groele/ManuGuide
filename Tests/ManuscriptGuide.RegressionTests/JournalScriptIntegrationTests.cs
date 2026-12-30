@@ -279,7 +279,7 @@ namespace ManuscriptGuide.RegressionTests
                         CheckBackup(await pane.RunScanAsync("all") && Rows().Count(i => i.Type == "custom") == 4,
                             "full scan missed generated rules " + State());
                         CheckBackup(await pane.RunScanAsync("custom") && Rows().Length == 4, "before batch " + State());
-                        await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
+                        await PreviewAndApplyBatchAsync(pane, doc);
                         string corrected = original.Replace("shg film and", "SHG thin film and");
                         CheckBackup(doc.Content.Text == corrected && doc.Range(0, 7).Font.Italic == -1 &&
                             doc.Range(8, 11).Font.Italic == 0 && field.Code.Text == code && field.Result.Text == "shg" &&

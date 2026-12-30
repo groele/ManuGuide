@@ -185,7 +185,7 @@ namespace ManuscriptGuide.RegressionTests
                         CheckBackup(await pane.RunScanAsync("all") && list.Items.Cast<IssueItem>().Count(i => i.Type == "custom") == 5,
                             "custom missing from full scan " + State());
                         CheckBackup(await pane.RunScanAsync("custom"), "rescan " + State());
-                        await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
+                        await PreviewAndApplyBatchAsync(pane, doc);
                         CheckBackup(doc.Content.Text == original.Replace("shg bulk", "SHG bulk").Replace("Fig.", "Figure") + "\r" &&
                             doc.Range(0, 7).Font.Italic == -1 && doc.Range(8, 11).Font.Italic == 0 && doc.Range(12, 16).Font.Italic == 0,
                             "batch " + State() + " / " + doc.Content.Text);

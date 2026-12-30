@@ -17,7 +17,25 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.1/ManuscriptGuide_Setup_v4.0.1.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.1/SHA256SUMS.txt) · [4.0.1 发行说明](RELEASE_NOTES_v4.0.1.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.3/ManuscriptGuide_Setup_v4.0.3.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.3/SHA256SUMS.txt) · [4.0.3 发行说明](RELEASE_NOTES_v4.0.3.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.0.3 · 分组批量修复、选区排版与正文估算
+
+安装包使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[操作与验收记录](docs/QA-v4.0.3.md)。
+
+- **批量修复**　在结果页顶部点「批量修复」，按原词、建议和格式分组。可点「仅修复此组」，或勾选多组后点底部固定的「修复所选项」。标题默认保留，可逐处加入。单条修改后可直接重新检查原范围并预览。
+- **选区排版**　选择字体或改变数值会勾选相应项。核对勾选范围后可直接应用。想只改字体而侧栏已有其他选项时，先点「重置」。
+- **文档统计**　正文、摘要、方法和全文分开显示。可切换是否计入方法，按目标期刊要求核对篇幅。
+- **侧栏显示**　默认宽度随显示缩放调整，分别记住各模块的宽度。
+
+<details>
+<summary>查看批量修复和正文统计的侧栏实测图</summary>
+
+| 勾选多组后，在底部一次修复 | 勾选「计入方法」调整正文口径 |
+| --- | --- |
+| ![分组预览与底部操作栏](docs/images/batch-4.0.3.png) | ![按章节统计正文](docs/images/statistics-4.0.3.png) |
+
+</details>
 
 ## 4.0.1 · 科学排版、文档统计与图表引用
 
@@ -141,7 +159,7 @@ ManuCheck 功能区的九个分组均带有 Word 原生的右下角小箭头。�
 
 快速切换专项时，只有最近发起的检查会接管结果页。内置规则可按名称、用途和编号检索，切换角标输出方式后点击“保存设置”统一生效。切换文档、关闭文档或修改有效检查规则会撤销过期结果的写入权限。设置文件发生外部改写时，面板会提示重新加载。
 
-在「校对 → 期刊规范 → 管理」中，可组合期刊专属的表述、大小写、斜体或正体规则，以及多套正文、标题和图注版式。可从 Word 选区取词或取样。新规则默认只提示，排版需预览再应用。构建和安装本地版本请参阅[使用说明](Manuscript%20guide/README.md)。
+在「校对 → 期刊规范 → 管理」中，可组合期刊专属的表述、大小写、斜体或正体规则，以及多套正文、标题和图注版式。可从 Word 选区取词或取样。新规则默认只提示。4.0.3 中排版可选预览。构建和安装本地版本请参阅[使用说明](Manuscript%20guide/README.md)。
 
 退出 Word 后运行安装程序。重新打开 Word，在 **ManuCheck → 全文校对组右下角 → 校对** 首页下方核对安装版本和加载来源。如果显示开发目录，可点“复制版本信息”检查实际加载位置。
 

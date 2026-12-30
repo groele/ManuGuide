@@ -4,6 +4,8 @@ using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
 using Manuscript_guide.Services;
 using Manuscript_guide.UI;
 
@@ -13,6 +15,89 @@ namespace ManuscriptGuide.RegressionTests
     {
         private static void RunFormattingProfileTests()
         {
+            Run("Selecting any format activates just that field and preserves manual exclusions", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var pane = new TaskPaneWPFControl(null, _ => { });
+                    try
+                    {
+                        pane.RunReviewCommandAsync(ReviewCommand.Formatting).GetAwaiter().GetResult();
+                        pane.Measure(new Size(300, 640));
+                        pane.Arrange(new Rect(0, 0, 300, 640));
+                        pane.UpdateLayout();
+                        var fields = new[] { "Latin", "EastAsian", "Size", "Alignment", "Spacing", "Before",
+                            "After", "Indent", "Next", "Together", "Widow" };
+                        var apply = (Button)pane.FindName("btnFormatApply");
+                        var preview = (Button)pane.FindName("btnFormatPreview");
+                        var presets = (ComboBox)pane.FindName("formatPreset");
+                        var scope = (ComboBox)pane.FindName("formatApplyScope");
+                        ComboBox Input(string field) => (ComboBox)pane.FindName("fmt" + field);
+                        CheckBox Check(string field) => (CheckBox)pane.FindName("use" + field);
+                        void AssertOnly(string included)
+                        {
+                            foreach (string field in fields)
+                                AssertTrue(Input(field).IsEnabled && Input(field).Focusable &&
+                                    (Check(field).IsChecked == true) == (included == field), "unexpected field: " + field);
+                            AssertTrue(apply.IsEnabled == (included != null) && preview.IsEnabled == apply.IsEnabled &&
+                                !pane.HasFormattingPreview, "action state: " + included);
+                        }
+                        AssertOnly(null);
+                        foreach (string field in fields)
+                        {
+                            var input = Input(field);
+                            input.SelectedIndex = input.SelectedIndex == 0 ? 1 : 0;
+                            AssertOnly(field);
+                            var options = pane.ReadFormatOptions();
+                            options.Validate();
+                            Check(field).IsChecked = false;
+                            AssertOnly(null);
+                            AssertTrue(pane.ReadFormatOptions().Matches(new SelectionFormatOptions()), "unchecked field leaked");
+                        }
+                        Input("Size").Text = "13.5";
+                        AssertOnly("Size");
+                        AssertTrue(pane.ReadFormatOptions().FontSize == 13.5f, "custom size ignored");
+                        scope.SelectedIndex = 2;
+                        AssertTrue(!apply.IsEnabled && !preview.IsEnabled && Check("Size").IsChecked == true,
+                            "font-only change escaped the paragraph scope");
+                        scope.SelectedIndex = 0;
+                        AssertOnly("Size");
+                        presets.SelectedIndex = 5;
+                        AssertTrue(pane.ReadFormatOptions().Matches(new SelectionFormatOptions { SpaceBefore = 0, SpaceAfter = 0 }),
+                            "preset changes enabled unrelated fields");
+                        presets.SelectedIndex = 0;
+                        pane.UpdateLayout();
+                        AssertOnly(null);
+                    }
+                    finally { pane.Shutdown(); }
+                }
+            });
+            Run("Keyboard confirmation enables an unchanged default while Escape and Tab leave it excluded", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                using (var source = new HwndSource(new HwndSourceParameters("Format keys") { WindowStyle = 0 }))
+                {
+                    var pane = new TaskPaneWPFControl(null, _ => { });
+                    try
+                    {
+                        pane.RunReviewCommandAsync(ReviewCommand.Formatting).GetAwaiter().GetResult();
+                        var alignment = (ComboBox)pane.FindName("fmtAlignment");
+                        var check = (CheckBox)pane.FindName("useAlignment");
+                        void Press(Key key) => alignment.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key)
+                            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                        Press(System.Windows.Input.Key.Tab);
+                        Press(System.Windows.Input.Key.Escape);
+                        AssertTrue(check.IsChecked == false && !pane.ReadFormatOptions().HasParagraph, "navigation applied a default");
+                        Press(System.Windows.Input.Key.Enter);
+                        AssertTrue(check.IsChecked == true && pane.ReadFormatOptions().Matches(
+                            new SelectionFormatOptions { Alignment = SelectionAlignment.Left }), "Enter lost the displayed value");
+                        check.IsChecked = false;
+                        Press(System.Windows.Input.Key.Tab);
+                        AssertTrue(!pane.ReadFormatOptions().HasParagraph, "Tab re-enabled an excluded field");
+                    }
+                    finally { pane.Shutdown(); }
+                }
+            });
             RunBackupTest("Personal presets keep only checked fields, persist and survive partial imports", root =>
             {
                 var settings = new PluginSettings { OpenPaneOnStartup = false };
@@ -90,9 +175,8 @@ namespace ManuscriptGuide.RegressionTests
                         var name = (TextBox)pane.FindName("profileName");
                         var label = (TextBlock)pane.FindName("formatJournalName");
                         scope.SelectedIndex = 1;
-                        apply.IsEnabled = true;
                         AssertTrue(pane.OpenJournalFormat("正文") && presets.SelectedIndex == 1 && target.SelectedIndex == 0 &&
-                            scope.SelectedIndex == 0 && pane.ReadFormatOptions().Matches(body) && !apply.IsEnabled &&
+                            scope.SelectedIndex == 0 && pane.ReadFormatOptions().Matches(body) && apply.IsEnabled && !pane.HasFormattingPreview &&
                             label.Text.Contains(journal.Name) && delete.IsEnabled, "journal use was not opened safely");
                         pane.Measure(new Size(280, 640));
                         pane.Arrange(new Rect(0, 0, 280, 640));
@@ -115,9 +199,8 @@ namespace ManuscriptGuide.RegressionTests
                         AssertTrue(!delete.IsEnabled && prompts.Count == 4 && prompts[3].Contains(journal.Name) &&
                             pane.ReadFormatOptions().Matches(personal), "personal-to-journal copy targeted the wrong profile");
                         target.SelectedIndex = 1;
-                        apply.IsEnabled = true;
                         pane.BeginJournalFormat();
-                        AssertTrue(!apply.IsEnabled && !delete.IsEnabled && name.Text == "" && target.SelectedIndex == 0 &&
+                        AssertTrue(!pane.HasFormattingPreview && !delete.IsEnabled && name.Text == "" && target.SelectedIndex == 0 &&
                             presets.SelectedIndex == 0 && pane.ReadFormatOptions().Matches(personal) &&
                             FormattingProfiles.Read(settings.FormattingProfiles, "正文").Matches(personal),
                             "new journal use lost existing fields or targeted a personal profile");
@@ -126,10 +209,9 @@ namespace ManuscriptGuide.RegressionTests
                         presets.SelectedIndex = 1;
                         name.Text = "图注";
                         AssertTrue(!delete.IsEnabled, "renamed field could delete the original profile");
-                        apply.IsEnabled = true;
                         settings.ActiveJournalId = second.Id;
                         pane.RefreshJournalFormats();
-                        AssertTrue(!apply.IsEnabled && !delete.IsEnabled && presets.SelectedIndex == 0 &&
+                        AssertTrue(!pane.HasFormattingPreview && !delete.IsEnabled && presets.SelectedIndex == 0 &&
                             pane.OpenJournalFormat("正文") && pane.ReadFormatOptions().SpaceBefore == 12,
                             "journal change retained the old preview or profile");
                         settings.ActiveJournalId = "";
@@ -159,19 +241,17 @@ namespace ManuscriptGuide.RegressionTests
                         var presets = (ComboBox)pane.FindName("formatPreset");
                         var apply = (Button)pane.FindName("btnFormatApply");
                         presets.SelectedIndex = 1;
-                        apply.IsEnabled = true;
                         presets.SelectedIndex = presets.Items.Count - 1;
-                        AssertTrue(!apply.IsEnabled && pane.ReadFormatOptions().Matches(options), "profile retained prior fields");
+                        AssertTrue(!pane.HasFormattingPreview && apply.IsEnabled && pane.ReadFormatOptions().Matches(options), "profile retained prior fields");
                         pane.Measure(new Size(280, 720));
                         pane.Arrange(new Rect(0, 0, 280, 720));
                         pane.UpdateLayout();
                         var scope = (ComboBox)pane.FindName("formatApplyScope");
                         var widow = (ComboBox)pane.FindName("fmtWidow");
                         int selectedProfile = presets.SelectedIndex;
-                        apply.IsEnabled = true;
                         scope.SelectedIndex = 1;
                         var fontOnly = pane.ReadFormatOptions();
-                        AssertTrue(!apply.IsEnabled && fontOnly.FontSize == 12 && !fontOnly.HasParagraph &&
+                        AssertTrue(!pane.HasFormattingPreview && fontOnly.FontSize == 12 && !fontOnly.HasParagraph &&
                             ((CheckBox)pane.FindName("useWidow")).IsChecked == true, "font scope cleared paragraph options");
                         scope.SelectedIndex = 2;
                         var paragraphs = pane.ReadFormatOptions();

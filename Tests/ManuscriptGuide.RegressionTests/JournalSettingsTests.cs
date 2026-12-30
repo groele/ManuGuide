@@ -259,6 +259,16 @@ namespace ManuscriptGuide.RegressionTests
                         EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var groups = (StackPanel)pane.FindName("panelRuleToggles");
                         var first = (Expander)groups.Children[0];
+                        var lag = Field("txtAcronymLag");
+                        var lagError = (FrameworkElement)pane.FindName("acronymLagError");
+                        string originalLag = lag.Text;
+                        lag.Text = "-1";
+                        Click("btnSaveSettings");
+                        CheckBackup(lagError.Visibility == Visibility.Visible && lag.SelectedText == "-1" &&
+                            SettingsManager.Current.MaxAcronymLagCharacters.ToString() == originalLag &&
+                            notices.Count == 0, "invalid settings must stay inline without publishing the draft");
+                        lag.Text = originalLag;
+                        CheckBackup(lagError.Visibility == Visibility.Collapsed, "valid interval left an old validation warning");
                         Field("ruleSearch").Text = "cleanup.unit_nbsp";
                         Field("txtWhitelistCasing").Text = "MoSe2";
                         CheckBackup(SettingsManager.TrySaveReviewPreferences(true, true, out _), "independent preference update");

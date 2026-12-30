@@ -438,6 +438,11 @@ namespace Manuscript_guide.Services
             if (length <= 0 || length > 16384) return false;
             if (length == 1) return true;
             token.ThrowIfCancellationRequested();
+            // Exporting WordOpenXML ends Word's custom undo record, even
+            // though it is a read. Verify every character natively during
+            // an edit, so the bookmark, text and fill undo together.
+            if (range.Application.UndoRecord.IsRecordingCustomRecord)
+                return AllCharactersMatch(range, start, end, fill, token);
             string xml = range.WordOpenXML;
             token.ThrowIfCancellationRequested();
             if (string.IsNullOrEmpty(xml)) return false;
@@ -479,6 +484,11 @@ namespace Manuscript_guide.Services
                 (text[length - 1] != ' ' && text[length - 1] != '\u00a0' && text[0] != ' ' && text[0] != '\u00a0') ||
                 text.Any(char.IsControl) || range.Fields.Count != 0 || range.OMaths.Count != 0 ||
                 range.InlineShapes.Count != 0) return false;
+            return AllCharactersMatch(range, start, end, fill, token);
+        }
+
+        private static bool AllCharactersMatch(Range range, int start, int end, WdColor fill, CancellationToken token)
+        {
             var probe = range.Duplicate;
             for (int i = start; i < end; i++)
             {

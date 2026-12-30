@@ -334,7 +334,7 @@ namespace Manuscript_guide
             this.btnStatistics.Name = "btnStatistics";
             this.btnStatistics.ScreenTip = "按章节统计篇幅";
             this.btnStatistics.ShowImage = true;
-            this.btnStatistics.SuperTip = "查看汉字、英文词、段落和图表题注等统计，或在窗格中仅统计选区。";
+            this.btnStatistics.SuperTip = "分列投稿正文、方法、摘要及全文词数，可切换方法是否计入正文。";
             this.btnStatistics.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // groupFigures
@@ -390,7 +390,7 @@ namespace Manuscript_guide
             this.btnLengthGoal.Name = "btnLengthGoal";
             this.btnLengthGoal.ScreenTip = "篇幅目标";
             this.btnLengthGoal.ShowImage = true;
-            this.btnLengthGoal.SuperTip = "设置英文词或汉字目标，查看还可写多少或超出多少。";
+            this.btnLengthGoal.SuperTip = "按正文、摘要、全文或选区设置篇幅目标，查看剩余或超出的词数和汉字数。";
             this.btnLengthGoal.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnCaptionIndex
@@ -499,14 +499,13 @@ namespace Manuscript_guide
             // btnFixVisible
             //
             this.btnFixVisible.ControlSize = Microsoft.Office.Core.RibbonControlSize.RibbonControlSizeLarge;
-            this.btnFixVisible.Enabled = false;
             this.btnFixVisible.Image = ((System.Drawing.Image)(resources.GetObject("btnFixVisible.Image")));
             this.btnFixVisible.KeyTip = "L";
-            this.btnFixVisible.Label = "修复筛选项";
+            this.btnFixVisible.Label = "批量修复";
             this.btnFixVisible.Name = "btnFixVisible";
-            this.btnFixVisible.ScreenTip = "修复当前列表";
+            this.btnFixVisible.ScreenTip = "分组批量修复";
             this.btnFixVisible.ShowImage = true;
-            this.btnFixVisible.SuperTip = "仅修复当前列表中可自动处理的建议。要先挑选规则，请点击本组右下角的箭头。";
+            this.btnFixVisible.SuperTip = "在当前范围按原文和建议分组。可仅修复一组，或核对后从底部应用所选项。";
             this.btnFixVisible.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnFixAll
@@ -517,7 +516,7 @@ namespace Manuscript_guide
             this.btnFixAll.Name = "btnFixAll";
             this.btnFixAll.ScreenTip = "重新检测并修复全文";
             this.btnFixAll.ShowImage = true;
-            this.btnFixAll.SuperTip = "重新检查全文，确认后批量修复。此操作忽略当前列表筛选。";
+            this.btnFixAll.SuperTip = "重新检查全文并打开分组预览。全文检查不沿用列表筛选，标题默认保留。";
             this.btnFixAll.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.BtnFixAll_Click);
             //
             // btnRestoreIgnored

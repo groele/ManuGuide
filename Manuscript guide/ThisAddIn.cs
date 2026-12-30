@@ -18,6 +18,8 @@ namespace Manuscript_guide
         private WindowPanes active;
         private Dispatcher dispatcher;
         private DispatcherTimer backupTimer;
+        private readonly Dictionary<Word.Document, DispatcherTimer> savePolls =
+            new Dictionary<Word.Document, DispatcherTimer>();
         private CancellationTokenSource pendingBackup;
         private bool stopped, refreshPending;
 
@@ -30,6 +32,7 @@ namespace Manuscript_guide
             private readonly Dictionary<string, HostedPane> panes = new Dictionary<string, HostedPane>();
             private readonly WindowPaneSelection selection;
             private DispatcherTimer layoutTimer;
+            private int constrainedClientWidth;
             internal readonly int Handle;
             internal TaskPaneWPFControl Controller { get; private set; }
 
@@ -95,8 +98,8 @@ namespace Manuscript_guide
                         host?.Dispose();
                         throw;
                     }
-                    // Only a new pane gets a default. Word owns the size and docking
-                    // of every existing pane, including one hidden by the user.
+                    // Size the native pane before it appears, then verify the
+                    // mounted WPF viewport once Word finishes docking it.
                     view.VisibilityChanged = (sender, args) => NativeVisibilityChanged(view);
                     try
                     {
@@ -129,7 +132,9 @@ namespace Manuscript_guide
                 view.Host.VisibleChanged += LayoutChanged;
                 view.Host.DpiChangedAfterParent += LayoutChanged;
                 view.Pane.DockPositionChanged += LayoutChanged;
-                if (view.SideDocked() && view.Width.InitialWidth(frame.Width) is int initial) view.Pane.Width = initial;
+                int dpi = OfficeDisplay.Dpi(new IntPtr(Handle), view.Host.DeviceDpi);
+                if (view.SideDocked() && view.Width.InitialWidth(PaneWidthPreferences.FrameDips(frame.Width), dpi) is int initial)
+                    view.Pane.Width = initial;
                 ResetWidths();
             }
 
@@ -137,11 +142,12 @@ namespace Manuscript_guide
             private void LayoutChanged(object sender, EventArgs args) => ResetWidths();
             internal void ResetWidths() => QueueWidths(null);
 
-            // One timer per frame, even when all seven hosts move together. Never
-            // query Word during a drag. A new docking state starts a fresh baseline.
+            // Debounce host events across all modules. Only sample Word after
+            // the resize settles, and start a fresh baseline after docking.
             private void QueueWidths(object resizedHost)
             {
                 if (layoutTimer == null) return;
+                constrainedClientWidth = 0;
                 bool activeFrame = !owner.stopped && owner.active == this;
                 bool pending = false;
                 foreach (var view in panes.Values)
@@ -157,20 +163,47 @@ namespace Manuscript_guide
 
             private void SampleWidths(object sender, EventArgs args)
             {
+                var hwnd = new IntPtr(Handle);
+                // Growing a narrow frame horizontally may leave the host size
+                // unchanged. Watch only that case, without polling Word COM.
+                if (constrainedClientWidth > 0)
+                {
+                    if (OfficeDisplay.ClientWidth(hwnd) != constrainedClientWidth) ResetWidths();
+                    return;
+                }
                 layoutTimer.Stop();
                 try
                 {
                     if (!IsCurrent()) return;
-                    int width = frame.Width;
-                    string display = System.Windows.Forms.Screen.FromHandle(new IntPtr(Handle)).DeviceName;
+                    int frameDips = PaneWidthPreferences.FrameDips(frame.Width);
+                    string display = System.Windows.Forms.Screen.FromHandle(hwnd).DeviceName;
                     foreach (var view in panes.Values.ToArray())
                     {
                         if (!view.Pending) continue;
                         view.Pending = false;
                         var host = view.Host;
-                        if (!host.IsDisposed && host.Visible && view.Pane.Visible && view.SideDocked())
-                            view.Width.Observe(width, view.Pane.Width, host.DeviceDpi, display);
-                        else view.Width.Reset();
+                        if (host.IsDisposed || !host.Visible || !view.Pane.Visible || !view.SideDocked())
+                        {
+                            view.Width.Reset();
+                            continue;
+                        }
+                        int width = view.Pane.Width;
+                        int units = PaneWidthPreferences.WidthUnits(
+                            OfficeDisplay.Dpi(hwnd, host.DeviceDpi), width, host.ContentWidth);
+                        // Do not fight a manual drag. Re-apply only on a new
+                        // frame layout, never in response to the splitter alone.
+                        if (view.Width.NeedsLayout(frameDips, units, display) &&
+                            view.Width.InitialWidth(frameDips, units) is int target && Math.Abs(width - target) > 1)
+                        {
+                            view.Pane.Width = target;
+                            width = view.Pane.Width;
+                        }
+                        view.Width.Observe(frameDips, width, units, display);
+                        if (view.Width.Constrained(frameDips) && !view.Pending && owner.active == this)
+                        {
+                            constrainedClientWidth = OfficeDisplay.ClientWidth(hwnd);
+                            if (constrainedClientWidth > 0) layoutTimer.Start();
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is COMException || ex is InvalidOperationException ||
@@ -329,9 +362,18 @@ namespace Manuscript_guide
             ScheduleRefresh();
         }
 
+        private void StopSavePoll(Word.Document doc)
+        {
+            if (!savePolls.TryGetValue(doc, out var timer)) return;
+            timer.Stop();
+            savePolls.Remove(doc);
+        }
+
         private void DocumentSaving(Word.Document doc, ref bool saveAsUi, ref bool cancel)
         {
-            if (stopped || saveAsUi || cancel) return;
+            if (stopped || cancel) return;
+            StopSavePoll(doc);
+            if (saveAsUi) return;
             try
             {
                 if (string.IsNullOrEmpty(doc.Path) || !doc.Name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase)) return;
@@ -345,20 +387,27 @@ namespace Manuscript_guide
                 identity.Remember();
                 int attempts = 0;
                 var poll = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromMilliseconds(350) };
+                savePolls.Add(doc, poll);
                 poll.Tick += (s, args) =>
                 {
                     poll.Stop();
-                    if (stopped) return;
+                    if (stopped || !savePolls.TryGetValue(doc, out var timer) || timer != poll) return;
                     try
                     {
                         if (Application.BackgroundSavingStatus != 0 || !doc.Saved)
                         {
-                            if (++attempts < 20) poll.Start();
+                            if (++attempts < 20 && !stopped && savePolls.TryGetValue(doc, out timer) && timer == poll)
+                                poll.Start();
                             return;
                         }
                         if (identity.AfterWordSave(doc.FullName)) TimedBackupPlan.RefreshAfterSave(doc);
                     }
                     catch (Exception ex) { Debug.WriteLine(ex); }
+                    finally
+                    {
+                        if (!poll.IsEnabled && savePolls.TryGetValue(doc, out timer) && timer == poll)
+                            savePolls.Remove(doc);
+                    }
                 };
                 poll.Start();
             }
@@ -392,6 +441,18 @@ namespace Manuscript_guide
                     int count = frames.Count;
                     for (int i = 1; i <= count; i++) live.Add(frames[i].Hwnd);
                     if (count != frames.Count) { ScheduleRefresh(); return; }
+                    // BeforeClose can be cancelled and a document may have more than
+                    // one window. Retire its save poll only after a complete enumeration.
+                    if (savePolls.Count > 0)
+                    {
+                        var open = Application.Documents;
+                        int total = open.Count;
+                        var remaining = new HashSet<Word.Document>();
+                        for (int i = 1; i <= total; i++) remaining.Add(open[i]);
+                        if (total != open.Count) { ScheduleRefresh(); return; }
+                        foreach (var pending in savePolls.Keys.ToArray())
+                            if (!remaining.Contains(pending)) StopSavePoll(pending);
+                    }
                     if (count > 0) Activate(Application.ActiveWindow);
                     else
                     {
@@ -414,6 +475,9 @@ namespace Manuscript_guide
             if (stopped) return;
             stopped = true;
             backupTimer?.Stop();
+            if (backupTimer != null) backupTimer.Tick -= CheckTimedBackup;
+            foreach (var poll in savePolls.Values) poll.Stop();
+            savePolls.Clear();
             pendingBackup?.Cancel();
             active = null;
             HostCleanup.Run(

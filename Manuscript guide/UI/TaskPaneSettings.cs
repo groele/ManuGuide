@@ -266,6 +266,12 @@ namespace Manuscript_guide.UI
             finally { isLoadingSettings = false; }
         }
 
+        private void AcronymLag_Changed(object sender, TextChangedEventArgs e)
+        {
+            if (acronymLagError != null && (isLoadingSettings || (int.TryParse(((TextBox)sender).Text, out int lag) && lag >= 0)))
+                acronymLagError.Visibility = Visibility.Collapsed;
+        }
+
         private void SaveSettings_Click(object sender, RoutedEventArgs e)
         {
             if (settingsDraft == null || !IsIdle) return;
@@ -274,7 +280,7 @@ namespace Manuscript_guide.UI
             {
                 settingsConflict = true;
                 RefreshSettingsWarning();
-                ShowNotice(settingsWarning.Text, "设置已更新", MessageBoxButton.OK, MessageBoxImage.Information);
+                settingsWarning.BringIntoView();
                 return;
             }
             settings.UseNativeSubscript = radUseNativeSubscript.IsChecked == true;
@@ -284,9 +290,10 @@ namespace Manuscript_guide.UI
             settings.CasingRatioThreshold = (int)sldCasingRatio.Value;
             if (!int.TryParse(txtAcronymLag.Text, out int lag) || lag < 0)
             {
+                acronymLagError.Visibility = Visibility.Visible;
                 txtAcronymLag.Focus();
                 txtAcronymLag.SelectAll();
-                ShowNotice("请填写非负整数作为缩写定义允许间隔。", "间隔无效", MessageBoxButton.OK, MessageBoxImage.Information);
+                acronymLagError.BringIntoView();
                 return;
             }
             settings.MaxAcronymLagCharacters = lag;
@@ -301,7 +308,9 @@ namespace Manuscript_guide.UI
             {
                 if (!SettingsManager.TrySave(settings, out string saveError))
                 {
-                    ShowNotice("设置保存失败：" + saveError, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                    settingsWarning.Text = "未能保存设置。" + saveError;
+                    settingsWarning.Visibility = Visibility.Visible;
+                    settingsWarning.BringIntoView();
                     return;
                 }
                 settingsDraft = SettingsManager.Current;

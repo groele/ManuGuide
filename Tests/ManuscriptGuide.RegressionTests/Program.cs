@@ -21,6 +21,16 @@ namespace ManuscriptGuide.RegressionTests
         {
             if (args.Length > 0 && args[0] == TransferExitCommand)
                 return RunTransferExitChild(args);
+            if (args.Length > 0 && args[0] == "--submission-snapshot-word")
+            {
+                RunSubmissionSnapshotWordTests();
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--titles-word")
+            {
+                RunWordTitleProtectionTests();
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--workspace")
             {
                 RunKeywordSearchTests();
@@ -63,6 +73,7 @@ namespace ManuscriptGuide.RegressionTests
             {
                 RunArchitectureWordTests();
                 RunWordWriteGuardWordTests();
+                RunWordTitleProtectionTests();
                 RunWordContinuousReviewTests();
                 RunWordJournalTests();
                 RunWordReviewTests();
@@ -297,6 +308,7 @@ namespace ManuscriptGuide.RegressionTests
                 RunWordJournalTests();
                 RunArchitectureWordTests();
                 RunWordWriteGuardWordTests();
+                RunWordTitleProtectionTests();
                 RunJournalScriptWordTests();
                 RunSubmissionWordTests();
                 RunVersionWordTests();

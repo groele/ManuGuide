@@ -23,6 +23,11 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def write_journal(path, profile, version=4):
+    packet = {'Schema': 'ManuGuide.JournalStandard', 'Version': version, 'Journal': profile}
+    path.write_text(json.dumps(packet), encoding='utf-8')
+
+
 def check(work):
     main = work / 'PRIVATE-SECRET.txt'
     main.write_text('Title: SECRET\nAuthors: user@example.org\nIntroduction\nData are shown in Fig. 1 and Fig. 2.\n'
@@ -50,8 +55,17 @@ def check(work):
     policy = work / 'journal.json'
     profile = {'Id': '1'*32, 'Name': 'SECRET', 'Rules': [], 'Formats': {}, 'ScriptEnabled': True,
                'ScriptAllowFix': False, 'RuleScript': 'limit body_words 2\nrequire funding'}
-    packet = {'Schema': 'ManuGuide.JournalStandard', 'Version': 2, 'Journal': profile}
-    policy.write_text(json.dumps(packet), encoding='utf-8')
+    rejected = work / 'SECRET-unsupported.json'
+    denied = work / 'unsupported.html'
+    for version in (1, 2, 3, 5):
+        write_journal(rejected, profile, version)
+        before = digest(rejected)
+        for command in (('profile', rejected), ('text', main, '--journal', rejected),
+                        (*options, '--journal', rejected), ('submit', main, '--journal', rejected)):
+            run(3, *command, '--out', denied)
+            assert not denied.exists() and digest(rejected) == before
+    print('PASS  CLI rejects legacy and unknown journal versions without creating reports')
+    write_journal(policy, profile)
     html = work / 'audit-text.html'
     run(1, 'text', main, '--journal', policy, '--out', html)
     report = html.read_text(encoding='utf-8')
@@ -61,12 +75,12 @@ def check(work):
     unnumbered.write_text(main.read_text(encoding='utf-8').replace('Compare [1].', ''), encoding='utf-8')
     run(2, 'text', unnumbered, '--journal', policy)
     profile['RuleScript'] = 'limit body_words 0'
-    policy.write_text(json.dumps(packet), encoding='utf-8')
+    write_journal(policy, profile)
     run(3, 'text', main, '--journal', policy)
     print('PASS  CLI journal limits, script bounds, blind report and offline scope')
 
     profile['RuleScript'] = 'rule "SECRET science" ["afm", "shg"] -> upper upright word nocase'
-    policy.write_text(json.dumps(packet), encoding='utf-8')
+    write_journal(policy, profile)
     draft = work / 'draft.txt'
     draft.write_text("Read AFM. See Fig. 1.\nClick or tap here to enter text.\n[REF]\n错误! 未定义书签。", encoding="utf-8")
     figures = work / 'figs.txt'
@@ -148,8 +162,7 @@ def check(work):
     def profile_file(path, source, enabled=True):
         obj = {'Id': '3' * 32, 'Name': 'SECRET_NAME', 'Rules': [], 'Formats': {},
                'RuleScript': source, 'ScriptEnabled': enabled, 'ScriptAllowFix': False}
-        path.write_text(json.dumps({'Schema': 'ManuGuide.JournalStandard', 'Version': 2,
-                                    'Journal': obj}), encoding='utf-8')
+        write_journal(path, obj)
     profile_file(candidate, 'rule "SECRET_TYPE" "afm" -> upper word nocase')
     profile_file(current, 'rule "SECRET_TYPE" "sem" -> upper word nocase')
     trial.write_text('SECRET_AUTHOR\nWe used afm in this measurement.', encoding='utf-8')
@@ -177,7 +190,7 @@ def check(work):
     run(2, 'profile', candidate, '--sample', ambiguous)
     run(1, 'profile', candidate, '--sample', revised)
     profile_file(candidate, '', False)
-    assert '文件格式 v2' in run(1, 'profile', candidate)
+    assert '文件格式 v4' in run(1, 'profile', candidate)
     profile_file(candidate, '# comment\nunknown SECRET_TERM', False)
     assert '第 2 行' in run(1, 'profile', candidate)
     profile_file(candidate, '# comment\nunknown SECRET_TERM')
@@ -186,7 +199,8 @@ def check(work):
     profile_file(candidate, 'rule "SECRET" "afm" -> upper word nocase\nrule "SECOND" "afm" -> upper word nocase')
     assert '重复 1 条' in run(1, 'profile', candidate)
     profile_file(candidate, 'scope include_captions')
-    assert '3.4+' in run(0, 'profile', candidate)
+    summary = run(0, 'profile', candidate)
+    assert '文件格式 v4' in summary and '投稿要求 1 项' in summary
     print('PASS  CLI profile limits, revision and partial evidence, duplicate lint and draft diagnostics')
 
     # Revision submission with an explicit journal profile. No user documents or live Word instance.
@@ -196,7 +210,8 @@ def check(work):
     main37.write_text('Introduction\nA short synthetic report [1].\nResults\nSee Fig. 1.\nFigure 1. Synthetic result.\nReferences\n[1] Fictional article, 2025.', encoding='utf-8')
     letter.write_text('Response to reviewers\nThank you for the comments.\nFunding\nNo funding was received.', encoding='utf-8')
     profile_file(plan, 'article research\nstudy humans unknown\nfile response 1 1\nrequire funding\nchecks configured')
-    assert '3.7+' in run(0, 'profile', plan)
+    summary = run(0, 'profile', plan)
+    assert '文件格式 v4' in summary and '投稿要求 4 项' in summary
     run(2, 'profile', plan, '--sample', main37)
     first = work / 'missing-reply.html'
     run(1, 'package', main37, '--journal', plan, '--out', first)

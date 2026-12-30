@@ -139,6 +139,11 @@ namespace Manuscript_guide.UI
                 EnsureOperationDocumentIsActive(doc, cancellationToken);
 
                 Interlocked.Increment(ref issueProgressGeneration);
+                if (result.IsComplete && !result.WasTruncated && result.Snapshot != null)
+                {
+                    await WordTitleProtection.MarkAsync(doc, result.Snapshot, result.Issues, cancellationToken);
+                    EnsureOperationDocumentIsActive(doc, cancellationToken);
+                }
                 scanComplete = result.IsComplete;
                 scanTruncated = result.WasTruncated;
                 currentSnapshot = result.Snapshot;

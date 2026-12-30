@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -224,15 +227,99 @@ namespace ManuscriptGuide.RegressionTests
         {
             RunSubmissionHostWordTests();
             RunProfileWordTests();
+            RunSubmissionSnapshotWordTests();
+        }
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+        private static extern uint SubmissionWindowProcessId(IntPtr hwnd, out int pid);
+
+        private static Process IdentifySubmissionWord(Word.Document sample, HashSet<int> existing)
+        {
+            // A hidden Word application may have no MainWindowHandle. Resolve
+            // the document's own native frame without showing or activating it.
+            int FromWindow(Func<Word.Window> getWindow)
+            {
+                try
+                {
+                    int hwnd = getWindow()?.Hwnd ?? 0;
+                    if (hwnd != 0 && SubmissionWindowProcessId(new IntPtr(hwnd), out int pid) != 0) return pid;
+                }
+                catch (COMException) { }
+                return 0;
+            }
+            int id = FromWindow(() => sample.Windows[1]);
+            if (id == 0) id = FromWindow(() => sample.ActiveWindow);
+            CheckBackup(id > 0 && !existing.Contains(id),
+                "[submission-word] No independent Word frame identified. Quit withheld.");
+            var process = Process.GetProcessById(id);
+            try
+            {
+                // Keep the handle through Quit. Never reattach by PID after exit.
+                CheckBackup(process.Handle != IntPtr.Zero && !process.HasExited &&
+                    string.Equals(process.ProcessName, "WINWORD", StringComparison.OrdinalIgnoreCase),
+                    "[submission-word] Unexpected owner of the test frame. Quit withheld.");
+                return process;
+            }
+            catch { process.Dispose(); throw; }
+        }
+
+        private static async Task ObserveSubmissionQuit(Word.Application word, Process process, Action<string> log)
+        {
+            int? failure = null;
+            try
+            {
+                int count = word.Documents.Count;
+                log("Documents.Count=" + count);
+                CheckBackup(count == 0, "[submission-word] Documents remain open. Quit withheld.");
+                log("Quit begin");
+                word.Quit(Word.WdSaveOptions.wdDoNotSaveChanges);
+                log("Quit returned");
+            }
+            catch (COMException error)
+            {
+                failure = error.HResult;
+                log($"shutdown COM error 0x{error.HResult:X8}");
+            }
+            // Keep the STA pumping. Only the process wait runs off-thread.
+            const int timeout = 15000;
+            bool exited = await Task.Run(() => process.WaitForExit(timeout));
+            if (!exited) log($"exit timeout after {timeout} ms");
+            CheckBackup(exited, "[submission-word] Word did not exit within 15 seconds.");
+            int code = process.ExitCode;
+            log($"exit code=0x{code:X8}");
+            CheckBackup(code == 0, $"[submission-word] Abnormal Word exit 0x{code:X8}.");
+            CheckBackup(!failure.HasValue, $"[submission-word] Shutdown COM error 0x{failure:X8}.");
+        }
+
+        private static void RunSubmissionSnapshotWordTests()
+        {
             RunBackupTest("Word submission snapshot leaves text and selection intact, locates unique text and expires on document switch", async root =>
             {
-                var word = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                var existing = new HashSet<int>();
+                foreach (var prior in Process.GetProcessesByName("WINWORD"))
+                    using (prior) existing.Add(prior.Id);
+                var word = new Word.Application();
+                Process owned = null;
+                void Log(string stage) => Console.WriteLine($"[submission-word] {DateTime.UtcNow:O} pid={owned?.Id.ToString() ?? "unverified"} {stage}");
+                void CloseSample(Word.Document sample, string role)
+                {
+                    if (sample == null) return;
+                    Log(role + ".Close begin");
+                    try { sample.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    catch (COMException error) { Log($"{role}.Close error 0x{error.HResult:X8}"); throw; }
+                    Log(role + ".Close returned");
+                }
                 Word.Document doc = null, other = null;
                 TaskPaneWPFControl pane = null;
                 try
                 {
+                    CheckBackup(word.Documents.Count == 0, "[submission-word] Expected a new empty Word instance. Quit withheld.");
                     word.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
                     doc = word.Documents.Add();
+                    owned = IdentifySubmissionWord(doc, existing);
+                    Log("independent test host");
+                    word.Visible = false;
+                    word.DisplayAlerts = Word.WdAlertLevel.wdAlertsNone;
                     doc.Content.Text = SubmissionSample;
                     doc.Range(0, 7).Select();
                     var messages = new List<string>();
@@ -321,9 +408,22 @@ namespace ManuscriptGuide.RegressionTests
                 }
                 finally
                 {
-                    pane?.Shutdown();
-                    try { other?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
-                    finally { word.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    try { pane?.Shutdown(); }
+                    finally
+                    {
+                        // Close the field-bearing document while the blank
+                        // document still owns focus, avoiding reactivation.
+                        try { CloseSample(doc, "main"); }
+                        finally
+                        {
+                            try { CloseSample(other, "blank"); }
+                            finally
+                            {
+                                if (owned != null)
+                                    using (owned) await ObserveSubmissionQuit(word, owned, Log);
+                            }
+                        }
+                    }
                 }
             });
         }

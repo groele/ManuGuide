@@ -29,6 +29,7 @@ namespace Manuscript_guide.Models
     internal sealed class ReviewPlan
     {
         internal readonly List<IssueItem> Visible = new List<IssueItem>();
+        internal readonly List<IssueItem> Confirmable = new List<IssueItem>();
         internal readonly List<IssueItem> Changes = new List<IssueItem>();
         internal HashSet<IssueItem> Conflicts { get; private set; }
         internal int ManualCount { get; private set; }
@@ -58,7 +59,7 @@ namespace Manuscript_guide.Models
             private struct Position
             {
                 internal int Start, End;
-                internal bool Ignored, Candidate;
+                internal bool Ignored, Candidate, Heading, TitleUnknown;
             }
 
             internal Index(IEnumerable<IssueItem> source)
@@ -70,7 +71,8 @@ namespace Manuscript_guide.Models
                     var item = Rows[i];
                     if (item == null) continue;
                     positions[i] = new Position { Start = item.Start, End = item.End,
-                        Ignored = item.IsIgnored, Candidate = BlocksOverlap(item) };
+                        Ignored = item.IsIgnored, Candidate = BlocksOverlap(item),
+                        Heading = item.IsHeading, TitleUnknown = item.TitleUnknown };
                 }
                 Order = Enumerable.Range(0, Rows.Length)
                     .Where(i => Rows[i] != null && !positions[i].Ignored)
@@ -100,7 +102,8 @@ namespace Manuscript_guide.Models
                     if (!ReferenceEquals(row, source[i])) return false;
                     if (row == null) continue;
                     var saved = positions[i];
-                    if (row.Start != saved.Start || row.End != saved.End ||
+                    if (row.Start != saved.Start || row.End != saved.End || row.IsHeading != saved.Heading ||
+                        row.TitleUnknown != saved.TitleUnknown ||
                         row.IsIgnored != saved.Ignored || BlocksOverlap(row) != saved.Candidate) return false;
                 }
                 return true;
@@ -130,7 +133,7 @@ namespace Manuscript_guide.Models
                 if (!row.IsFixed) plan.PendingCount++;
                 if ((!string.IsNullOrEmpty(ruleId) && row.RuleId != ruleId) || !plan.Matches(row)) continue;
                 bool conflict = plan.Conflicts.Contains(row);
-                bool eligible = !conflict && IsCandidate(row);
+                bool eligible = !conflict && !row.TitleUnknown && !row.IsHeading && IsCandidate(row);
                 plan.AvailableCount++;
                 if (row.IsFixed) plan.FixedCount++;
                 else if (eligible) plan.AutomaticCount++;
@@ -145,6 +148,8 @@ namespace Manuscript_guide.Models
                 }
                 else if (!row.IsFixed)
                 {
+                    if (!conflict && !row.TitleUnknown && (row.CanConfirmInBatch || row.IsHeading && IsCandidate(row)))
+                        plan.Confirmable.Add(row);
                     plan.ManualCount++;
                     if (conflict) plan.ConflictCount++;
                 }
@@ -167,7 +172,7 @@ namespace Manuscript_guide.Models
         }
 
         private static bool BlocksOverlap(IssueItem i) =>
-            IsCandidate(i) || (i.JournalConflict && !i.IsFixed && i.Start >= 0 && i.End > i.Start);
+            IsCandidate(i) || i.CanConfirmInBatch || (i.JournalConflict && !i.IsFixed && i.Start >= 0 && i.End > i.Start);
 
         private static bool IsCandidate(IssueItem i) => !i.IsFixed && i.CanAutoFix && i.Start >= 0 && i.End > i.Start &&
             !string.IsNullOrEmpty(i.OriginalText) && !string.IsNullOrEmpty(i.RecommendFix);

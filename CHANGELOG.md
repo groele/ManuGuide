@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.0.3 - 2026-12-30
+
+- Group fixes by original text, suggestion and formatting. Keep the action bar visible while scrolling, preview full-document repairs, and recheck the current scope after a single edit.
+- Protect titles, heading styles, standalone bold headings and active journal aliases by default. Revalidate exact approved matches and styles after backups and between batches.
+- Let a formatting change select the corresponding option. Apply without a separate preview and keep text, bookmarks and shading in a single Word undo record per batch.
+- Report estimated main-text, abstract and methods counts separately. Allow authors to exclude Methods and compare a section or selection with its word limit.
+- Remember pane widths in logical units. Preserve timeline drafts and filters per manuscript and keep only the most recently opened module visible per Word window.
+- Stop outstanding save checks on shutdown, observe Word process exit in regression tests, and support RFC 3161 timestamps on the signed installer.
+
 ## v4.0.1 - 2026-12-30
 
 - Add Science Review for the full document or a selection. Use a single formatting snapshot for values, units, subscripts, superscripts and italic variables.

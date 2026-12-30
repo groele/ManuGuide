@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using Manuscript_guide.Services;
 
@@ -29,7 +30,7 @@ namespace Manuscript_guide.UI
         private bool SaveToJournal => formatJournalId != null && profileDestination.SelectedIndex == 0;
         private PluginSettings profileSource;
         private FormatProfile SelectedProfile => (formatPreset.SelectedItem as ComboBoxItem)?.Tag as FormatProfile;
-        private const string PreviewHint = "先预览更改。应用后可按 Ctrl+Z 一次撤销。";
+        private const string PreviewHint = "选择或输入格式会自动勾选该项。取消勾选可保留原格式。";
 
         private void ResetFontChoices()
         {
@@ -61,29 +62,93 @@ namespace Manuscript_guide.UI
                 if (panelFormat.IsVisible && FormatSourcesChanged()) RefreshProfiles();
             };
             RefreshProfiles();
-            formatFields.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(FormatFieldChanged));
-            formatFields.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(FormatFieldChanged));
-            formatFields.AddHandler(Selector.SelectionChangedEvent, new RoutedEventHandler(FormatFieldChanged));
-            formatFields.AddHandler(TextBoxBase.TextChangedEvent, new RoutedEventHandler(FormatFieldChanged), true);
+            BindFormatField(useLatin, fmtLatin);
+            BindFormatField(useEastAsian, fmtEastAsian);
+            BindFormatField(useSize, fmtSize);
+            BindFormatField(useAlignment, fmtAlignment);
+            BindFormatField(useSpacing, fmtSpacing);
+            BindFormatField(useBefore, fmtBefore);
+            BindFormatField(useAfter, fmtAfter);
+            BindFormatField(useIndent, fmtIndent);
+            BindFormatField(useNext, fmtNext);
+            BindFormatField(useTogether, fmtTogether);
+            BindFormatField(useWidow, fmtWidow);
         }
 
-        private void FormatFieldChanged(object sender, RoutedEventArgs e)
+        private void BindFormatField(CheckBox check, ComboBox input)
         {
-            // The toggle inside a ComboBox also bubbles Checked when its list opens.
-            if (e.OriginalSource is TextBox editor && !editor.IsKeyboardFocusWithin) return;
-            if (settingPreset || e.OriginalSource == formatPreset || e.OriginalSource == profileName || e.OriginalSource == profileDestination ||
-                (e.OriginalSource is ToggleButton && !(e.OriginalSource is CheckBox))) return;
+            check.Checked += (sender, args) => FormatFieldChanged(null);
+            check.Unchecked += (sender, args) => FormatFieldChanged(null);
+            // Custom numeric values have no selected item in the list.
+            input.SelectionChanged += (sender, args) =>
+                FormatFieldChanged(input.IsEditable || input.SelectedIndex >= 0 ? check : null);
+            if (input.IsEditable)
+                input.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((sender, args) =>
+                {
+                    // An editable ComboBox also updates its text when WPF creates its template.
+                    if (args.OriginalSource is TextBox editor && editor.IsKeyboardFocusWithin)
+                        FormatFieldChanged(check);
+                }), true);
+
+            // Choosing the displayed default again does not raise SelectionChanged.
+            // Opening the list, tabbing through it or pressing Escape must remain passive.
+            input.PreviewKeyDown += (sender, args) =>
+            {
+                if (args.Key == Key.Enter && !args.IsRepeat && !settingPreset &&
+                    (input.SelectedIndex >= 0 || (input.IsEditable && !string.IsNullOrWhiteSpace(input.Text))))
+                    check.IsChecked = true;
+            };
+            input.PreviewMouseUp += (sender, args) =>
+            {
+                if (args.ChangedButton == MouseButton.Left && input.IsDropDownOpen && !settingPreset &&
+                    args.OriginalSource is DependencyObject source &&
+                    ItemsControl.ContainerFromElement(input, source) is ComboBoxItem item && item.IsSelected)
+                    check.IsChecked = true;
+            };
+        }
+
+        private void FormatFieldChanged(CheckBox edited)
+        {
+            if (settingPreset) return;
             settingPreset = true;
-            try { formatPreset.SelectedIndex = 0; btnDeleteProfile.IsEnabled = false; }
+            try
+            {
+                if (edited != null) edited.IsChecked = true;
+                formatPreset.SelectedIndex = 0;
+                btnDeleteProfile.IsEnabled = false;
+            }
             finally { settingPreset = false; }
             InvalidateFormattingPreview();
         }
 
+        internal bool HasFormattingPreview => formatPreview != null;
+
+        private void UpdateFormatAction()
+        {
+            bool font = useLatin.IsChecked == true || useEastAsian.IsChecked == true || useSize.IsChecked == true;
+            bool paragraph = useAlignment.IsChecked == true || useSpacing.IsChecked == true || useBefore.IsChecked == true ||
+                useAfter.IsChecked == true || useIndent.IsChecked == true || useNext.IsChecked == true ||
+                useTogether.IsChecked == true || useWidow.IsChecked == true;
+            int scope = formatApplyScope.SelectedIndex;
+            bool applicable = (font && scope != 2) || (paragraph && scope != 1);
+            btnFormatApply.IsEnabled = btnFormatPreview.IsEnabled = applicable;
+            if (!font && !paragraph) SetFormatMessage(PreviewHint);
+            else if (!applicable)
+                SetFormatMessage("勾选项不在本次应用范围内。请更改上方范围或选择相应的格式。");
+            else if (font && scope == 2)
+                SetFormatMessage("本次只调整段落和分页。要同时应用字体，请选择“全部勾选项”。");
+            else if (paragraph && scope == 1)
+                SetFormatMessage("本次只调整字体。要同时调整段落和分页，请选择“全部勾选项”。");
+            else SetFormatMessage("可直接应用勾选项，也可先预览。按 Ctrl+Z 可一次撤销。");
+        }
+
         private void InvalidateFormattingPreview()
         {
+            // The final protected-range inspection also yields to the UI. Edits there
+            // must cancel the pending write even after the backup has completed.
+            activeFormatOperation?.Cancel();
             formatPreview = null;
-            btnFormatApply.IsEnabled = false;
-            SetFormatMessage(PreviewHint);
+            UpdateFormatAction();
         }
 
         private void SetFormatMessage(string text, bool error = false)
@@ -104,7 +169,7 @@ namespace Manuscript_guide.UI
                     throw new InvalidOperationException("选区没有可复用的一致格式，请选取同一段中的文字。");
                 SetPreset(0);
                 int fields = PopulateFormatFields(sample);
-                SetFormatMessage($"已读取 {fields} 项一致格式，已跳过混合或不支持的项目。请选中目标文字，再预览更改。");
+                SetFormatMessage($"已读取 {fields} 项一致格式，已跳过混合或不支持的项目。选中目标文字即可应用。");
             }
             catch (Exception error) { SetFormatMessage(error.Message, true); }
             finally { settingPreset = false; }
@@ -148,6 +213,7 @@ namespace Manuscript_guide.UI
                 Select(useNext, fmtNext, Flag(sample.KeepWithNext));
                 Select(useTogether, fmtTogether, Flag(sample.KeepTogether));
                 Select(useWidow, fmtWidow, Flag(sample.WidowControl));
+                UpdateFormatAction();
                 return fields;
             }
             finally { settingPreset = false; }
@@ -210,7 +276,6 @@ namespace Manuscript_guide.UI
         {
             // A queued Word preview can outlive a settings refresh.
             formatSourceVersion++;
-            activeFormatOperation?.Cancel();
             InvalidateFormattingPreview();
             profileSource = SettingsManager.Current;
             var journal = JournalStandards.Active(profileSource);
@@ -287,7 +352,7 @@ namespace Manuscript_guide.UI
                 var options = FormattingProfiles.Read(selected.Journal ? journal.Formats : profileSource.FormattingProfiles, selected.Name);
                 int fields = PopulateFormatFields(options);
                 string source = selected.Journal ? journal.Name + " · " : "";
-                SetFormatMessage($"已载入“{source}{selected.Name}”的 {fields} 项设置。请选择文字并预览。");
+                SetFormatMessage($"已载入“{source}{selected.Name}”的 {fields} 项设置。选中目标文字即可应用。");
                 return true;
             }
             catch (Exception error) { SetFormatMessage(error.Message, true); return false; }
@@ -340,7 +405,7 @@ namespace Manuscript_guide.UI
                 }
                 RefreshProfiles(name, journal != null);
                 if (journal != null) OnJournalFormatsChanged();
-                SetFormatMessage($"已将全部勾选项保存为{target}“{name}”。请选择目标文字并预览。");
+                SetFormatMessage($"已将全部勾选项保存为{target}“{name}”。选中文字后可直接应用。");
             }
             catch (Exception error) { SetFormatMessage(error.Message, true); }
         }
@@ -506,7 +571,6 @@ namespace Manuscript_guide.UI
             try
             {
                 VerifyProfileSource();
-                if (apply && preview == null) throw new InvalidOperationException("选区或设置已变化，请重新预览。");
                 var options = ReadFormatOptions();
                 if (formatApplyScope.SelectedIndex == 1 && !options.HasFont)
                     throw new InvalidOperationException("当前仅应用字体。请勾选字体或字号，或更改本次应用范围。");
@@ -515,6 +579,11 @@ namespace Manuscript_guide.UI
                 options.Validate();
                 var doc = GetActiveDocument();
                 if (doc == null) throw new InvalidOperationException("请先打开文档，在正文中选中文字。");
+                // Pin the selection before the first dispatcher yield. Direct
+                // application performs the same inspection as a visible preview.
+                var target = doc.Application.Selection.Range;
+                int start = target.Start, end = target.End;
+                var story = target.StoryType;
                 int version = formatSourceVersion;
                 operation = await BeginOperationAsync(doc, apply ? OperationKind.FormatApply : OperationKind.FormatPreview);
                 activeFormatOperation = operation;
@@ -523,8 +592,20 @@ namespace Manuscript_guide.UI
                 await YieldToWordUiAsync(operation.Token);
                 EnsureOperationDocumentIsActive(doc, operation.Token);
                 VerifyProfileSource(version);
+                var selected = doc.Application.Selection.Range;
+                if (selected.StoryType != story || selected.Start != start || selected.End != end ||
+                    (apply && preview != null && (preview.Start != start || preview.End != end)))
+                    throw new InvalidOperationException("选区已变化，请确认要排版的文字后重试。");
                 if (apply)
                 {
+                    if (preview == null)
+                    {
+                        preview = await SelectionFormatting.PreviewAsync(doc, options, operation.Token);
+                        EnsureOperationDocumentIsActive(doc, operation.Token);
+                        VerifyProfileSource(version);
+                        if (!options.Matches(ReadFormatOptions()) || panelFormat.Visibility != Visibility.Visible)
+                            throw new InvalidOperationException("排版选项已变化，请确认后再应用。");
+                    }
                     txtFooterStatus.Text = "正在检查排版前恢复点…";
                     bool created = await CreateOperationPointAsync(doc, BackupOperation.Formatting, operation.Token);
                     EnsureOperationDocumentIsActive(doc, operation.Token);
@@ -555,7 +636,7 @@ namespace Manuscript_guide.UI
                     btnFormatApply.IsEnabled = true;
                 }
             }
-            catch (OperationCanceledException) { if (operation?.CanReport == true) SetFormatMessage("操作已取消，请重新选择文字并预览。"); }
+            catch (OperationCanceledException) { if (operation?.CanReport == true) SetFormatMessage("操作已取消，请重新选择文字。"); }
             catch (Exception error) { if (operation?.CanReport != false) SetFormatMessage(error.Message, true); }
             finally
             {

@@ -675,6 +675,39 @@ namespace ManuscriptGuide.RegressionTests
                         await pane.OpenTimelineAsync(points: true);
                         CheckBackup(list.Items.Count == 2 && list.Items.OfType<BackupEntry>().All(e => e.IsRecoveryPoint) &&
                             !doc.Saved, "operation point changed document or filtering");
+                        list.SelectedIndex = 1;
+                        var selectedPoint = (BackupEntry)list.SelectedItem;
+                        var filter = (ComboBox)pane.FindName("historyFilter");
+                        var pointFilter = filter.SelectedItem;
+                        await pane.RunReviewCommandAsync(ReviewCommand.OpenTools);
+                        await pane.RunReviewCommandAsync(ReviewCommand.Backups);
+                        CheckBackup(filter.SelectedItem == pointFilter && list.SelectedItem == selectedPoint,
+                            "reopening the timeline reset the filter or selected recovery point");
+                        Click("editDetails");
+                        var notes = (TextBox)pane.FindName("detailsNotes");
+                        notes.Text = "尚未保存的备注";
+                        int count = BackupTimeline.List(path, recovery, token).Count;
+                        question = null;
+                        var save = pane.RunReviewCommandAsync(ReviewCommand.Backup);
+                        bool busy = pane.BusyForBackup;
+                        shown = null;
+                        await pane.RunReviewCommandAsync(ReviewCommand.Panel);
+                        bool revealed = ReferenceEquals(shown, pane);
+                        await save;
+                        CheckBackup(busy && revealed && !pane.BusyForBackup, "cannot reopen progress during backup");
+                        await pane.RunReviewCommandAsync(ReviewCommand.Backups);
+                        CheckBackup(BackupTimeline.List(path, recovery, token).Count == count + 1 &&
+                            !doc.Saved && question == null && notes.Text == "尚未保存的备注" &&
+                            ((FrameworkElement)pane.FindName("managementButtons")).Visibility == Visibility.Visible &&
+                            list.SelectedItem == selectedPoint, "ribbon backup discarded a note draft or failed silently");
+                        await pane.SaveDetailsAsync("恢复点", notes.Text, false);
+                        CheckBackup(list.Items.Count == 2 && ((BackupEntry)list.SelectedItem).FileName == selectedPoint.FileName &&
+                            ((BackupEntry)list.SelectedItem).Notes == "尚未保存的备注", "saving the draft changed the selected version");
+                        var beforeClosing = list.SelectedItem;
+                        Click("timelineBack");
+                        await pane.RunReviewCommandAsync(ReviewCommand.Backups);
+                        CheckBackup(list.Items.Count == 2 && ((BackupEntry)list.SelectedItem).FileName == selectedPoint.FileName &&
+                            !ReferenceEquals(beforeClosing, list.SelectedItem), "returning from settings lost the filter or reused stale entries");
                         var lost = new BackupSource { FullName = Path.Combine(root, "lost.docx"), Name = "lost.docx" };
                         File.WriteAllBytes(lost.FullName, entry.Read(token));
                         await DocumentBackupService.CreateAsync(lost, recovery, token, true);

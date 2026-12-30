@@ -8,6 +8,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using Manuscript_guide.Services;
 using Word = Microsoft.Office.Interop.Word;
+using CountPart = Manuscript_guide.Services.ManuscriptInsights.Part;
+using Tally = Manuscript_guide.Services.ManuscriptInsights.Tally;
 
 namespace Manuscript_guide.UI
 {
@@ -19,10 +21,11 @@ namespace Manuscript_guide.UI
         {
             internal ManuscriptInsights Report;
             internal string Snapshot, Caption;
-            internal bool Selection;
+            internal bool Selection, AuthorYear;
             internal int Page;
         }
         private InsightView statisticsView, figuresView;
+        private bool changingFigureFilter;
 
         private async Task OpenInsightsAsync(ReviewCommand command)
         {
@@ -31,8 +34,16 @@ namespace Manuscript_guide.UI
             Visibility = Visibility.Visible;
             ShowPanel(figures ? "figures" : "statistics");
             if (figures)
-                figureFilter.SelectedIndex = command == ReviewCommand.CaptionIndex ? 1 :
-                    command == ReviewCommand.Literature ? 2 : command == ReviewCommand.CrossLinks ? 3 : 0;
+            {
+                changingFigureFilter = true;
+                try
+                {
+                    figureFilter.SelectedIndex = command == ReviewCommand.CaptionIndex ? 1 :
+                        command == ReviewCommand.Literature ? 2 : command == ReviewCommand.CrossLinks ? 3 : 0;
+                }
+                finally { changingFigureFilter = false; }
+                if (command != ReviewCommand.RefreshFigures && ReuseFigures()) return;
+            }
             if (command == ReviewCommand.LengthGoal) lengthOptions.IsExpanded = true;
             if (command == ReviewCommand.ChapterStats) lengthOptions.IsExpanded = false;
             if (!await RunInsightsAsync(figures, command == ReviewCommand.SelectionStats) || !IsCurrentWindow) return;
@@ -52,6 +63,40 @@ namespace Manuscript_guide.UI
         private void LengthLimit_Changed(object sender, TextChangedEventArgs args) => UpdateLengthGoal();
         private void LengthUnit_Changed(object sender, SelectionChangedEventArgs args) => UpdateLengthGoal();
 
+        private static string DescribeCount(Tally count) => count.Han == 0 ? $"{count.Words:N0} 词" :
+            count.Words == 0 ? $"{count.Han:N0} 字" : $"{count.Words:N0} 英文词　{count.Han:N0} 汉字";
+
+        private Tally BodyCount(ManuscriptInsights data) => data.Total(CountPart.Main) +
+            (includeMethods.IsChecked == true ? data.Total(CountPart.Methods) : default);
+
+        private void CountMethods_Click(object sender, RoutedEventArgs e)
+        {
+            if (statisticsView == null || statisticsView.Selection) return;
+            PresentBody(statisticsView.Report);
+            UpdateLengthGoal();
+            RenderInsights(false);
+        }
+
+        private void PresentBody(ManuscriptInsights data)
+        {
+            var body = BodyCount(data);
+            var methods = data.Total(CountPart.Methods);
+            var summary = data.Total(CountPart.Abstract);
+            bodyTotal.Text = !data.HasBody ? "未识别到正文" : body.Empty ? "所选范围无正文" : DescribeCount(body);
+            string PartText(Tally part) => part.Empty ? "未识别" : DescribeCount(part);
+            bodyParts.Text = $"摘要 {PartText(summary)}　方法 {PartText(methods)}";
+            var warnings = new List<string>();
+            if (!data.HasBody) warnings.Add("可选中正文点击“统计选区”。");
+            else
+            {
+                if (!data.HasIntroduction) warnings.Add("未识别引言，仅汇总已识别的正文章节。");
+                if (!data.HasEnd) warnings.Add("未识别文后边界，请核对末章。");
+                if (data.Ambiguous) warnings.Add("章节顺序不明确，请核对范围。");
+            }
+            if (data.TableUncertain) warnings.Add("表格范围需人工复核。");
+            bodyNote.Text = warnings.Count == 0 ? "不含摘要、图表、参考文献和文后声明。" : string.Join("", warnings);
+        }
+
         private void UpdateLengthGoal()
         {
             if (lengthStatus == null || lengthProgress == null) return;
@@ -64,11 +109,25 @@ namespace Manuscript_guide.UI
                 return;
             }
             bool han = lengthUnit.SelectedIndex == 1;
-            int count = han ? statisticsView.Report.Han : statisticsView.Report.Words;
+            var data = statisticsView.Report;
+            string scope = statisticsView.Selection ? "选区" : "全文";
+            var value = new Tally { Words = data.Words, Han = data.Han };
+            if (!statisticsView.Selection && lengthScope.SelectedIndex != 2)
+            {
+                bool summary = lengthScope.SelectedIndex == 1;
+                scope = summary ? "摘要" : includeMethods.IsChecked == true ? "正文（含方法）" : "正文（不含方法）";
+                value = summary ? data.Total(CountPart.Abstract) : BodyCount(data);
+                if (value.Empty)
+                {
+                    lengthStatus.Text = $"未识别到{scope}，可切换到全文或统计选区。";
+                    return;
+                }
+            }
+            int count = han ? value.Han : value.Words;
             string unit = han ? "汉字" : "英文词";
             string remainder = count > limit ? $"超出 {count - limit:N0}" : $"剩余 {limit - count:N0}";
             double percent = 100.0 * count / limit;
-            lengthStatus.Text = $"{(statisticsView.Selection ? "选区" : "全文")} {count:N0} / {limit:N0} {unit}　{remainder}";
+            lengthStatus.Text = $"{scope} {count:N0} / {limit:N0} {unit}　{remainder}";
             lengthProgress.Value = Math.Min(100, percent);
             lengthProgress.Visibility = Visibility.Visible;
         }
@@ -119,6 +178,27 @@ namespace Manuscript_guide.UI
             return result + $"\n批注 {Count(() => range.Comments.Count)}　修订 {Count(() => range.Revisions.Count)}";
         }
 
+        private static List<string> ReadTableBlocks(Word.Range range, System.Threading.CancellationToken token)
+        {
+            var blocks = new List<string>();
+            try
+            {
+                var tables = range.Tables;
+                int count = Math.Min(256, tables.Count);
+                for (int i = 1; i <= count; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    blocks.Add(ReadInsightText(tables[i].Range));
+                }
+            }
+            catch (Exception ex) when (ex is COMException || ex is InvalidOperationException)
+            {
+                // Unmatched cell markers are reported as uncertain by CountSections.
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+            return blocks;
+        }
+
         internal async Task<bool> RunInsightsAsync(bool figures, bool selection)
         {
             if (!IsIdle || !IsCurrentWindow || (figures && selection)) return false;
@@ -142,7 +222,8 @@ namespace Manuscript_guide.UI
                     throw new InvalidOperationException("超过 200 万字符，请缩小统计范围或分稿核对。");
                 bool authorYear = figures && citationFormat.SelectedIndex == 1;
                 string counts = figures ? null : WordCounts(range);
-                var report = await Task.Run(() => ManuscriptInsights.Read(text, figures, authorYear, token), token);
+                var tables = !figures && !selection && text.IndexOf('\a') >= 0 ? ReadTableBlocks(range, token) : null;
+                var report = await Task.Run(() => ManuscriptInsights.Read(text, figures, authorYear, token, tables), token);
                 EnsureOperationDocumentIsActive(doc, token);
                 if (!IsCurrentWindow) throw new OperationCanceledException();
                 var live = selection ? WordHost.Selection.Range.Duplicate : doc.Content;
@@ -152,7 +233,7 @@ namespace Manuscript_guide.UI
                 EnsureOperationDocumentIsActive(doc, token);
                 var view = new InsightView
                 {
-                    Snapshot = selection ? null : text, Report = report, Selection = selection,
+                    Snapshot = selection ? null : text, Report = report, Selection = selection, AuthorYear = authorYear,
                     Caption = (figures ? (authorYear ? "全文 · 作者年份制" : "全文 · 编号制") :
                         selection ? "正文选区" : "全文") + "　" + DateTime.Now.ToString("HH:mm:ss")
                 };
@@ -197,10 +278,15 @@ namespace Manuscript_guide.UI
             {
                 if (data.Words == 0 && data.Han > 0) chapterUnit.SelectedIndex = 1;
                 else if (data.Han == 0 && data.Words > 0) chapterUnit.SelectedIndex = 0;
+                lengthScope.Visibility = bodySummary.Visibility = view.Selection ? Visibility.Collapsed : Visibility.Visible;
+                if (!view.Selection) PresentBody(data);
                 UpdateLengthGoal();
-                statisticsTotal.Text = $"英文词 {data.Words:N0}　汉字 {data.Han:N0}";
+                statisticsTotal.Text = (view.Selection ? "选区" : "全文") + $"　英文词 {data.Words:N0}　汉字 {data.Han:N0}";
                 statisticsDetail.Text = $"非空白字符 {data.Characters:N0}\n{counts}\n" +
                     $"图题 {data.Figures:N0}　表题 {data.Tables:N0}";
+                if (!view.Selection)
+                    statisticsDetail.Text += $"\n图表注 {DescribeCount(data.Total(CountPart.Legends))}" +
+                        $"　表格 {DescribeCount(data.Total(CountPart.TableText))}\n参考文献 {DescribeCount(data.Total(CountPart.References))}";
             }
             (figures ? figuresResult : statisticsResult).Visibility = Visibility.Visible;
             RenderInsights(figures);
@@ -277,7 +363,10 @@ namespace Manuscript_guide.UI
                     int total = han ? data.Han : data.Words;
                     int part = han ? chapter.Han : chapter.Words;
                     double ratio = total > 0 ? (double)part / total : 0;
-                    panel.Children.Add(Label(row.Detail + (total == 0 ? "" : $"　占 {ratio:P1}"), false));
+                    var kind = data.ChapterParts[row];
+                    bool included = kind == CountPart.Main || (kind == CountPart.Methods && includeMethods.IsChecked == true);
+                    string suffix = !view.Selection && included ? "　计入正文" : "";
+                    panel.Children.Add(Label(row.Detail + (total == 0 ? "" : $"　占{(view.Selection ? "选区" : "全文")} {ratio:P1}") + suffix, false));
                     var bar = new ProgressBar { Height = 4, Maximum = 1, Value = ratio, Margin = new Thickness(0, 5, 0, 4) };
                     AutomationProperties.SetName(bar, row.Title + (han ? "汉字" : "英文词") + "占总量比例");
                     bar.SetResourceReference(Control.ForegroundProperty, "PaneAccent");
@@ -297,16 +386,31 @@ namespace Manuscript_guide.UI
                     ReferenceEquals(view, figures ? figuresView : statisticsView), view.Snapshot);
         }
 
-        private void CitationFormat_Changed(object sender, SelectionChangedEventArgs args)
+        private bool ReuseFigures()
         {
-            if (figuresView != null) ClearInsights(true, "引文格式已切换，请重新核对。");
+            var view = figuresView;
+            if (view == null || view.AuthorYear != (citationFormat.SelectedIndex == 1) || !IsCurrentWindow) return false;
+            try
+            {
+                var doc = GetActiveDocument();
+                if (doc == null || figuresDocument != GetDocumentIdentitySafe(doc) ||
+                    !string.Equals(view.Snapshot, ReadInsightText(doc.Content), StringComparison.Ordinal)) return false;
+                view.Page = 0;
+                RenderInsights(true);
+                return true;
+            }
+            catch (Exception ex) when (ex is COMException || ex is InvalidOperationException) { return false; }
         }
 
-        private void FigureFilter_Changed(object sender, SelectionChangedEventArgs args)
+        private async void CitationFormat_Changed(object sender, SelectionChangedEventArgs args)
         {
-            if (figuresView == null) return;
-            figuresView.Page = 0;
-            RenderInsights(true);
+            if (figuresView != null && IsIdle) await RunInsightsAsync(true, false);
+        }
+
+        private async void FigureFilter_Changed(object sender, SelectionChangedEventArgs args)
+        {
+            if (!changingFigureFilter && figuresView != null && IsIdle && !ReuseFigures())
+                await RunInsightsAsync(true, false);
         }
 
         private void InsightsPage_Click(object sender, RoutedEventArgs args)
@@ -327,6 +431,9 @@ namespace Manuscript_guide.UI
             var details = figures ? AttentionRows(report) : report.Sections;
             string text = view.Caption + "\n" + (figures ? figuresTotal.Text + "\n" + figuresDetail.Text :
                 statisticsTotal.Text + "\n" + statisticsDetail.Text);
+            if (!figures && !view.Selection)
+                text += "\n正文估算（" + (includeMethods.IsChecked == true ? "含方法" : "不含方法") + "）" +
+                    bodyTotal.Text + "\n" + bodyParts.Text + "\n" + bodyNote.Text;
             if (!figures && lengthOptions.IsExpanded && lengthProgress.Visibility == Visibility.Visible) text += "\n" + lengthStatus.Text;
             if (report.Truncated) text += "\n明细已截断，每类最多列出 500 项。";
             try

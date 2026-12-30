@@ -33,32 +33,6 @@ namespace Manuscript_guide.UI
             }
         }
 
-        private bool TryStartUndoRecord(string name)
-        {
-            try
-            {
-                var record = WordHost.UndoRecord;
-                if (record.IsRecordingCustomRecord) return false;
-                record.StartCustomRecord(name);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private void EndUndoRecord()
-        {
-            try
-            {
-                WordHost.UndoRecord.EndCustomRecord();
-            }
-            catch
-            {
-            }
-        }
-
         private readonly OperationCoordinator operations = new OperationCoordinator();
         private OperationCoordinator.Lease ActiveOperation => operations.Active;
         private bool IsIdle => !operations.IsClosed && !operations.Busy;

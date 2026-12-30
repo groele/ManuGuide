@@ -7,7 +7,7 @@ using Manuscript_guide.Scanners;
 namespace Manuscript_guide.Services
 {
     // Pure analysis of a single visible main-story snapshot. No Word objects on worker threads.
-    internal sealed class ManuscriptInsights
+    internal sealed partial class ManuscriptInsights
     {
         internal const int TextLimit = 2000000;
         private const int RowLimit = 500;
@@ -28,14 +28,16 @@ namespace Manuscript_guide.Services
             else Truncated = true;
         }
 
-        internal static ManuscriptInsights Read(string text, bool checkReferences, bool authorYear, CancellationToken token)
+        internal static ManuscriptInsights Read(string text, bool checkReferences, bool authorYear, CancellationToken token,
+            IReadOnlyList<string> tables = null)
         {
             token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(text)) throw new InvalidOperationException("没有可读取的正文，请检查文档或选区。");
             if (text.Length > TextLimit) throw new InvalidOperationException("可见文本超过 200 万字符，请缩小范围后重试。");
             var result = new ManuscriptInsights();
-            if (!checkReferences) result.Measure(text, token);
-            result.ReadFigures(text, checkReferences, token);
+            var captions = checkReferences ? null : new HashSet<int>();
+            result.ReadFigures(text, checkReferences, token, captions);
+            if (!checkReferences) result.Measure(text, token, captions, tables);
             if (checkReferences)
             {
                 foreach (var row in SubmissionReadiness.Inspect(text, token))
@@ -51,7 +53,7 @@ namespace Manuscript_guide.Services
             return result;
         }
 
-        private void Measure(string text, CancellationToken token)
+        private void Measure(string text, CancellationToken token, ISet<int> captions, IReadOnlyList<string> tables)
         {
             SubmissionLength.Count(text, 0, text.Length, token, out Words, out Han);
             for (int i = 0; i < text.Length; i++)
@@ -62,35 +64,7 @@ namespace Manuscript_guide.Services
                 Characters++;
             }
 
-            string heading = null;
-            int from = 0;
-            void Finish(int end)
-            {
-                if (heading == null) return;
-                SubmissionLength.Count(text, from, end, token, out int words, out int han);
-                var row = new SubmissionCheck(SubmissionLevel.Info, heading, $"英文词 {words:N0}　汉字 {han:N0}", heading);
-                if (Sections.Count < RowLimit) ChapterCounts.Add(row, (words, han));
-                Add(Sections, row);
-            }
-            for (int start = 0; start < text.Length;)
-            {
-                token.ThrowIfCancellationRequested();
-                int end = text.IndexOfAny(Breaks, start);
-                if (end < 0) end = text.Length;
-                if (end > start && end - start <= 100)
-                {
-                    string line = text.Substring(start, end - start).Trim();
-                    if (line.Length != 0 && !SubmissionSections.ContentsLine(line) &&
-                        SubmissionSections.IsStandardHeading(SubmissionSections.HeadingKey(line)))
-                    {
-                        Finish(start);
-                        heading = line;
-                        from = Math.Min(text.Length, end + 1);
-                    }
-                }
-                start = end + 1;
-            }
-            Finish(text.Length);
+            CountSections(text, token, captions, tables);
         }
 
         // Keep the matched label in a short context. Repeated "Fig. 1" labels by
@@ -107,9 +81,9 @@ namespace Manuscript_guide.Services
             return text.Substring(from, end - from).Trim();
         }
 
-        private void ReadFigures(string text, bool inspect, CancellationToken token)
+        private void ReadFigures(string text, bool inspect, CancellationToken token, ISet<int> captions)
         {
-            var groups = ManuscriptConsistencyScanner.ReadCaptionSeries(text, token);
+            var groups = ManuscriptConsistencyScanner.ReadCaptionSeries(text, token, captions);
             var labels = new[] { "图 ", "表 ", "图 S", "表 S" };
             for (int i = 0; i < groups.Length; i++)
             {

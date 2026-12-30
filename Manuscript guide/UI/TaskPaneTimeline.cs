@@ -28,10 +28,15 @@ namespace Manuscript_guide.UI
         private int changeIndex;
         private BackupEntry SelectedBackup => historyList.SelectedItem as BackupEntry;
         private bool InTimeline => timeline.Visibility == Visibility.Visible;
+        private (string Source, string Kind, string Selected, string Target) closedTimeline;
 
         private void CloseTimeline()
         {
             if (!InTimeline) return;
+            // Retain only the current manuscript's list position. Never carry
+            // over an old-path lookup, preview text or a stale backup object.
+            closedTimeline = LookingUp || historyPath == null ? default :
+                (historyPath, FilterKind, SelectedBackup?.FileName, (compareTarget.SelectedItem as BackupEntry)?.FileName);
             timeline.Visibility = Visibility.Collapsed;
             settingsBody.Visibility = settingsActions.Visibility = Visibility.Visible;
             ResetHistory();
@@ -67,6 +72,21 @@ namespace Manuscript_guide.UI
 
         private async void OpenTimeline_Click(object sender, RoutedEventArgs e) => await OpenTimelineAsync();
 
+        private async Task ResumeTimelineAsync()
+        {
+            if (!IsIdle) return;
+            if (InTimeline && historyPath != null && MatchesActiveManuscript())
+            {
+                // An existing timeline may show a draft, a comparison or an
+                // explicitly chosen old path. F5 remains the refresh command.
+                if (ManagingBackups)
+                    ShowToast("当前操作已保留。完成后或点击“返回”即可查看时间线。");
+                else if (!ReadingBackup) historyList.Focus();
+                return;
+            }
+            await OpenTimelineAsync();
+        }
+
         private async void LookupBackups_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
@@ -99,12 +119,14 @@ namespace Manuscript_guide.UI
             string cleanupReport = null, bool points = false)
         {
             if (!IsIdle || ManagingBackups) return;
+            bool resume = !InTimeline && lookup == null && !points && select == null && closedTimeline.Source != null;
             settingsBody.Visibility = settingsActions.Visibility = Visibility.Collapsed;
             timeline.Visibility = Visibility.Visible;
-            string previousPath = historyPath;
-            string prior = SelectedBackup?.FileName;
-            string target = (compareTarget.SelectedItem as BackupEntry)?.FileName;
-            string kind = FilterKind;
+            string previousPath = resume ? closedTimeline.Source : historyPath;
+            string prior = resume ? closedTimeline.Selected : SelectedBackup?.FileName;
+            string target = resume ? closedTimeline.Target : (compareTarget.SelectedItem as BackupEntry)?.FileName;
+            string kind = resume ? closedTimeline.Kind : FilterKind;
+            closedTimeline = default;
             if (!refresh) ResetHistory();
             string path = null, name = null, origin = null, interrupted = null;
             BackupFolders folders = null;
@@ -149,7 +171,7 @@ namespace Manuscript_guide.UI
                 ShowHistorySource(name, historyPath, origin, folders);
                 lookupBackups.Content = LookingUp ? "返回当前稿件" : "按原路径查找…";
                 saveFromHistory.IsEnabled = !LookingUp;
-                bool keep = refresh && historyPath == previousPath;
+                bool keep = (refresh || resume) && historyPath == previousPath;
                 BindHistory(entries, keep ? prior : select, keep ? target : null, points ? PointsFilter : keep ? kind : null);
                 if (origin != null && !keep && SelectedBackup != null)
                     historyStatus.Text = "已识别移动或改名的稿件，包含原路径的备份。";
@@ -238,7 +260,8 @@ namespace Manuscript_guide.UI
         {
             if (!IsIdle || LookingUp || ManagingBackups || !MatchesActiveManuscript()) return;
             var path = await CreateManualBackupAsync();
-            if (path != null && InTimeline && IsCurrentWindow) await OpenTimelineAsync(select: path);
+            if (path != null && InTimeline && IsCurrentWindow)
+                await OpenTimelineAsync(refresh: FilterKind != null, select: path);
         }
 
         internal void CheckTimelineSource(string path)

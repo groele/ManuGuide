@@ -48,6 +48,7 @@ namespace Manuscript_guide.UI
             }
 
             ShowPanel("rules");
+            if (ManagingBackups) return;
             if (settingsConflict || settingsDraft == null)
             {
                 ShowToast("设置已更新，请先核对已有草稿，再加入排除词。");
@@ -151,11 +152,15 @@ namespace Manuscript_guide.UI
             btnResetFilters.Visibility = plan.Filtered ? Visibility.Visible : Visibility.Collapsed;
             txtReviewSummary.Text = plan.ConflictCount > 0 ? $"{plan.ConflictCount} 条重叠建议需确认" :
                 plan.Filtered ? $"显示 {plan.Visible.Count} / {plan.ScopeCount} 条" : "";
-            if (!scanComplete || scanTruncated || currentSnapshot == null)
+            if (OfferBatchRefresh)
+                txtReviewSummary.Text = "点「批量修复」重新检查并预览，确认后才会修改。" +
+                    (ignoredSuggestions.Count > 0 ? "重新检查会重置忽略项。" : "");
+            else if (CanPreviewBatch && plan.Confirmable.Count > 0)
+                txtReviewSummary.Text = $"{plan.Confirmable.Count} 处需确认，标题默认保留。可在批量修复中查看。";
+            else if (!scanComplete || scanTruncated || currentSnapshot == null)
                 txtReviewSummary.Text = scanTruncated ? "结果已截断，请缩小范围。" : "继续批量处理前请重新扫描。";
             panelReviewNotes.Visibility = string.IsNullOrEmpty(txtReviewSummary.Text) && ScopedIgnoredCount == 0
                 ? Visibility.Collapsed : Visibility.Visible;
-            btnFixAllModule.Content = (plan.Scope != null ? "修复选区" : plan.Filtered ? "修复筛选项" : "批量修复") + $" ({plan.Changes.Count})";
             emptyScanState.Visibility = plan.Visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             emptyReviewTitle.Text = scanTruncated ? "结果不完整" : plan.Filtered ? "没有符合条件的建议" :
                 !scanComplete ? "当前没有可显示的结果" : "未发现待处理问题";
@@ -166,6 +171,11 @@ namespace Manuscript_guide.UI
 
         private bool CanPreviewBatch => scanComplete && !scanTruncated && currentSnapshot?.IsComplete == true &&
             displayedReview != null && displayedReview.Visible.Count > 0;
+        private bool NeedsBatchRefresh => displayedReview != null && !scanTruncated &&
+            !string.IsNullOrEmpty(currentModuleType) && currentModuleType != "consistency" &&
+            (!scanComplete || currentSnapshot?.IsComplete != true);
+        private bool OfferBatchRefresh => NeedsBatchRefresh &&
+            (displayedReview.Changes.Count > 0 || displayedReview.Confirmable.Count > 0);
         private bool CanBatchRepair => CanPreviewBatch && displayedReview.Changes.Count > 0;
 
         private void UpdateReviewControls()
@@ -199,11 +209,19 @@ namespace Manuscript_guide.UI
             btnRestoreIgnored.Content = "恢复忽略 (" + restorable + ")";
             btnRescan.IsEnabled = idle && !string.IsNullOrEmpty(currentModuleType);
             btnExportReview.IsEnabled = idle && displayedReview != null && displayedReview.Visible.Count > 0;
-            btnFixAllModule.Visibility = currentModuleType == "consistency" ? Visibility.Collapsed : Visibility.Visible;
-            btnFixAllModule.IsEnabled = idle && CanBatchRepair;
-            btnChooseBatch.Visibility = CanPreviewBatch ? Visibility.Visible : Visibility.Collapsed;
-            btnChooseBatch.Content = CanBatchRepair ? "选规则" : "看原因";
-            btnChooseBatch.IsEnabled = idle && CanPreviewBatch;
+            btnRefreshBatch.Visibility = OfferBatchRefresh ? Visibility.Visible : Visibility.Collapsed;
+            btnRefreshBatch.IsEnabled = idle && OfferBatchRefresh;
+            int candidates = CanPreviewBatch ? displayedReview.Changes.Count + displayedReview.Confirmable.Count : 0;
+            bool explainOnly = CanPreviewBatch && candidates == 0;
+            btnBatchReason.Visibility = explainOnly ? Visibility.Visible : Visibility.Collapsed;
+            btnBatchReason.IsEnabled = idle && explainOnly;
+            btnFixAllModule.Visibility = currentModuleType == "consistency" || OfferBatchRefresh || explainOnly
+                ? Visibility.Collapsed : Visibility.Visible;
+            btnFixAllModule.Content = candidates > 0 ? $"批量修复 ({candidates})…" : "批量修复";
+            btnFixAllModule.ToolTip = candidates > 0
+                ? $"预览当前范围。正文可自动修复 {displayedReview.Changes.Count} 处，另有 {displayedReview.Confirmable.Count} 处需确认。"
+                : "检查完成后可按原文和建议分组修复。";
+            btnFixAllModule.IsEnabled = idle && candidates > 0;
             if (panelRepairs.Visibility == Visibility.Visible) RefreshRepairPage();
             if (!IsCurrentWindow) return;
             EventBus.PublishReviewState(new ReviewState
@@ -211,7 +229,7 @@ namespace Manuscript_guide.UI
                 Busy = !idle,
                 CanExport = btnExportReview.IsEnabled,
                 CanRescan = btnRescan.IsEnabled,
-                CanFix = btnFixAllModule.IsEnabled,
+                CanFix = idle && CanBatchRepair,
                 CanNavigate = idle && displayedReview != null && displayedReview.Visible.Count > 0,
                 HasResults = displayedReview != null && currentIssues.Count > 0,
                 CanRestoreIgnored = btnRestoreIgnored.IsEnabled,

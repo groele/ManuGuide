@@ -46,7 +46,10 @@ namespace Manuscript_guide.UI
         internal async Task RunReviewCommandAsync(ReviewCommand command)
         {
             if (OpenGroup(command)) return;
-            if (command == ReviewCommand.RevealPane) { RevealReview(); return; }
+            // A hidden results pane can be reopened while scanning. Leave its
+            // current page, progress and cancellation controls intact.
+            if (command == ReviewCommand.RevealPane || (command == ReviewCommand.Panel && !IsIdle))
+            { RevealReview(); return; }
             if (command == ReviewCommand.Cancel) { CancelCurrentOperation_Click(null, null); return; }
             if (!IsIdle) return;
             switch (command)
@@ -67,19 +70,22 @@ namespace Manuscript_guide.UI
             if (command == ReviewCommand.Backups)
             {
                 Visibility = Visibility.Visible;
-                ShowPanel("rules");
-                await OpenTimelineAsync();
+                RevealPanel("rules");
+                await ResumeTimelineAsync();
                 return;
             }
             if (command == ReviewCommand.Formatting) { Visibility = Visibility.Visible; ShowPanel("format"); return; }
             if (command == ReviewCommand.Backup)
             {
-                if (InTimeline && !LookingUp && panelRules.IsVisible)
+                if (InTimeline && !LookingUp && !ManagingBackups && !ReadingBackup &&
+                    historyPath != null && panelRules.IsVisible)
                 {
                     await SaveFromHistoryAsync();
                     return;
                 }
-                if (openModule != null) ShowPanel("rules");
+                // A ribbon backup is independent of the selected version. In
+                // particular, do not close a note editor or a comparison.
+                if (openModule != null) RevealPanel("rules");
                 await CreateManualBackupAsync();
                 return;
             }
@@ -112,7 +118,7 @@ namespace Manuscript_guide.UI
                         ? (int)ReviewFilter.All : (int)ReviewFilter.Automatic;
                     break;
                 case ReviewCommand.FixVisible:
-                    if (btnFixAllModule.IsEnabled) await FixCurrentIssuesAsync(false);
+                    await OpenBatchPreviewAsync();
                     break;
             }
         }
@@ -481,6 +487,7 @@ namespace Manuscript_guide.UI
         {
             if (!IsIdle) return;
             ShowPanel("rules");
+            if (ManagingBackups) return;
             ruleSearch.Text = "科学排版";
             ruleGroup.IsExpanded = true;
             ruleSearch.SelectAll();
@@ -491,14 +498,17 @@ namespace Manuscript_guide.UI
         private void RefreshRepairPage()
         {
             bool ready = displayedReview != null;
+            batchPicker.DockActionBar(repairActionHost);
             batchPicker.Display(CanPreviewBatch ? displayedReview : null, ReviewTitle, currentSnapshot);
             repairHeading.Visibility = repairSummary.Visibility = CanPreviewBatch ? Visibility.Collapsed : Visibility.Visible;
             btnInspectReview.Visibility = CanPreviewBatch ? Visibility.Collapsed : Visibility.Visible;
-            btnInspectReview.SetResourceReference(StyleProperty, ready ? "SoftButton" : "PrimaryButton");
-            repairSummary.Text = !ready ? "还没有校对结果。先检测，再逐条确认或批量修复。" :
+            bool scan = !ready || NeedsBatchRefresh;
+            btnInspectReview.SetResourceReference(StyleProperty, scan ? "PrimaryButton" : "SoftButton");
+            repairSummary.Text = !ready ? "先检查全文，再选择规则、预览修改。确认前不会修改正文。" :
+                NeedsBatchRefresh ? ReviewTitle + " · 请重新检查当前范围。筛选条件将保留，请重新确认勾选和忽略项。" :
                 !string.IsNullOrEmpty(txtReviewSummary.Text) ? txtReviewSummary.Text :
                 $"共 {displayedReview.Visible.Count} 条建议，{displayedReview.ManualCount} 条需人工确认。";
-            btnInspectReview.Content = ready ? "继续核对建议" : "开始全文检测";
+            btnInspectReview.Content = !ready ? "开始全文检测" : NeedsBatchRefresh ? "重新检查并预览" : "继续核对建议";
             repairFilters.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
             btnShowFixable.IsEnabled = ready;
             btnRestoreReview.IsEnabled = ready && btnRestoreIgnored.Visibility == Visibility.Visible;
@@ -510,15 +520,16 @@ namespace Manuscript_guide.UI
             if (IsIdle) OnClearHighlightsRequested("all");
         }
 
-        private void RepairPage_Click(object sender, RoutedEventArgs e)
+        private async void RepairPage_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
             if (sender == btnRestoreReview) { OnReviewRequested(ReviewCommand.RestoreIgnored); return; }
-            if (displayedReview == null)
+            if (sender == btnInspectReview && (displayedReview == null || NeedsBatchRefresh))
             {
-                if (sender == btnInspectReview) OnFullScanRequested();
+                await PrepareBatchAsync();
                 return;
             }
+            if (displayedReview == null) return;
             ShowReviewPanel();
             if (sender == btnShowFixable) cmbIssueState.SelectedIndex = (int)ReviewFilter.Automatic;
         }
@@ -528,12 +539,10 @@ namespace Manuscript_guide.UI
             if (!IsIdle) return;
             string module = (sender as Button)?.Tag as string;
             if (module == "all") OnFullScanRequested();
-            else if (module == "language" || module == "science" || module == "repairs" || module == "keyword")
+            else if (module == "keyword") OnScanTriggered(module);
+            else if (module == "language" || module == "science" || module == "repairs" || module == "format")
                 ShowPanel(module);
-            else if (module == "format") ShowPanel("format");
             else if (module == "backup") OnReviewRequested(ReviewCommand.Backup);
-            else if (module == "backups") OnReviewRequested(ReviewCommand.Backups);
-            else if (module == "settings") OnOpenSettingsRequested();
             else if (DiagnosticModuleRegistry.Find(module) != null) OnScanTriggered(module);
         }
     }

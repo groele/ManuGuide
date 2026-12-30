@@ -72,7 +72,7 @@ namespace Manuscript_guide.UI
                 default: return false;
             }
             Visibility = Visibility.Visible;
-            if (IsIdle || (openModule != null && destination != "overview")) ShowPanel(destination);
+            if (IsIdle || (openModule != null && destination != "overview")) RevealPanel(destination);
             else RevealReview();
             return true;
         }
@@ -96,7 +96,24 @@ namespace Manuscript_guide.UI
         private void ShowPanel(string panelName)
         {
             if (operations.IsClosed) return;
-            if (panelName == "rules" && IsIdle && !ManagingBackups) CloseTimeline();
+            // Only an explicit settings command leaves the timeline. The group
+            // launcher and the ribbon backup commands reopen the current view.
+            if (panelName == "rules" && IsIdle)
+            {
+                if (ManagingBackups)
+                {
+                    RevealPanel(panelName);
+                    ShowToast("请先完成当前备份操作或返回时间线，再打开设置。");
+                    return;
+                }
+                CloseTimeline();
+            }
+            RevealPanel(panelName);
+        }
+
+        private void RevealPanel(string panelName)
+        {
+            if (operations.IsClosed) return;
             var module = openModule == null ? null : ModulePage(panelName);
             if (module != null)
             {

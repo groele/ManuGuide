@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Word = Microsoft.Office.Interop.Word;
@@ -219,6 +220,29 @@ namespace Manuscript_guide.UI
             txtKeywordDefaultColor.Text = color;
         }
 
+        private void FocusKeywordInput()
+        {
+            // A new Word task pane is attached to its ElementHost after the ribbon
+            // callback. Do not take focus back from another pane or document.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+            {
+                if (!IsIdle || !IsCurrentWindow || !txtKeywordInput.IsVisible ||
+                    (openModule != null && (!modules.TryGetValue("keyword", out var view) || view != lastModule))) return;
+                txtKeywordInput.BringIntoView();
+                txtKeywordInput.Focus();
+            }));
+        }
+
+        internal static bool IsKeywordSearchGesture(Key key, ModifierKeys modifiers) =>
+            key == Key.Enter && modifiers == ModifierKeys.Control;
+
+        private async void KeywordInput_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Handled || !IsKeywordSearchGesture(e.Key, Keyboard.Modifiers)) return;
+            e.Handled = true;
+            if (!e.IsRepeat) await StartKeywordSearchAsync();
+        }
+
         private async void StartKeywordSearch_Click(object sender, RoutedEventArgs e) => await StartKeywordSearchAsync();
 
         internal async Task StartKeywordSearchAsync()
@@ -253,11 +277,11 @@ namespace Manuscript_guide.UI
             }
             catch (Exception)
             {
-                ShowNotice("获取当前 Word 文档失败。", "错误", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowToast("无法读取当前文档，请切回稿件后重试。");
                 return;
             }
 
-            if (doc == null) return;
+            if (doc == null) { ShowToast("请先打开要检索的文档。"); return; }
 
             radColorDefault.IsChecked = true;
             OperationCoordinator.Lease operation = null;

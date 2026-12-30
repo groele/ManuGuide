@@ -146,7 +146,12 @@ namespace ManuscriptGuide.RegressionTests
 
                         int owned = CountPluginMarks();
                         CheckBackup(owned > 0, "no correction bookmarks to clear");
+                        await pane.RunReviewCommandAsync(ReviewCommand.OpenSearch);
+                        var keywords = (TextBox)pane.FindName("txtKeywordInput");
+                        keywords.Text = "300K";
                         await pane.ClearReviewMarksAsync("all");
+                        CheckBackup(((System.Windows.FrameworkElement)pane.FindName("panelKeyword")).Visibility ==
+                            System.Windows.Visibility.Visible && keywords.Text == "300K", "cleanup navigated away from keyword draft");
                         CheckBackup(CountPluginMarks() == 0 && status.Text.Contains("已移除 " + owned + " 个书签") &&
                             list.Items.Count == 0 && !((Button)pane.FindName("btnFixAllModule")).IsEnabled,
                             "cleanup count or stale review " + status.Text);

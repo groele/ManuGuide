@@ -45,17 +45,11 @@ namespace Manuscript_guide
         [DllImport("user32.dll")]
         private static extern IntPtr GetActiveWindow();
 
-        [DllImport("user32.dll")]
-        private static extern uint GetDpiForWindow(IntPtr hwnd);
-
         // Designer resources are the 96-DPI fallback. Resolve the active Office
         // window on its UI thread, including when review state switches frames.
         private void RefreshRibbonImages()
         {
-            int dpi;
-            try { dpi = (int)GetDpiForWindow(GetActiveWindow()); }
-            catch (EntryPointNotFoundException) { dpi = 96; }
-            if (dpi == 0) dpi = ribbonDpi == 0 ? 96 : ribbonDpi;
+            int dpi = UI.OfficeDisplay.Dpi(GetActiveWindow(), ribbonDpi);
             if (ribbonDpi == dpi) return;
             bool useEmbedded = ribbonDpi == 0 && dpi == 96;
             ribbonDpi = dpi;
@@ -151,7 +145,7 @@ namespace Manuscript_guide
             SetEnabled(btnPrevious, available && state.CanNavigate);
             SetEnabled(btnNext, available && state.CanNavigate);
             SetEnabled(btnAutoOnly, available && (state.HasResults || state.AutoOnly));
-            SetEnabled(btnFixVisible, available && state.CanFix);
+            SetEnabled(btnFixVisible, available);
             SetEnabled(btnFixAll, available);
             SetEnabled(btnRestoreIgnored, available && state.CanRestoreIgnored);
             SetEnabled(btnClear, available);
@@ -197,7 +191,7 @@ namespace Manuscript_guide
                 case "btnCancel": EventBus.TriggerReview(ReviewCommand.Cancel); break;
                 case "btnPrevious": EventBus.TriggerReview(ReviewCommand.Previous); break;
                 case "btnNext": EventBus.TriggerReview(ReviewCommand.Next); break;
-                case "btnFixVisible": EventBus.TriggerReview(ReviewCommand.FixVisible); break;
+                case "btnFixVisible": EventBus.TriggerReview(ReviewCommand.OpenRepairs); break;
                 case "btnRestoreIgnored": EventBus.TriggerReview(ReviewCommand.RestoreIgnored); break;
                 case "btnBackup": EventBus.TriggerReview(ReviewCommand.Backup); break;
                 case "btnBackups": EventBus.TriggerReview(ReviewCommand.Backups); break;

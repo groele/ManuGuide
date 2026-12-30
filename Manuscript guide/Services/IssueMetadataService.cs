@@ -69,6 +69,7 @@ namespace Manuscript_guide.Services
             {
                 issue.AutoFixReason = rule.AutoFixPolicy == AutoFixPolicy.ManualOnly
                     ? "该规则需要结合上下文人工判断，已禁止自动改写。"
+                    : issue.CanConfirmInBatch ? "请在批量修复中核对上下文，勾选规则后再应用。"
                     : "该规则属于预览建议，批量修复不会自动应用。";
             }
             else

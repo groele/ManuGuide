@@ -263,6 +263,7 @@ namespace Manuscript_guide.UI
                 if (moduleType == "keyword")
                 {
                     ShowPanel("keyword");
+                    FocusKeywordInput();
                 }
                 else
                 {
@@ -302,28 +303,14 @@ namespace Manuscript_guide.UI
                 }
                 txtTitleText.Text = "全文修复";
 
-                if (!await RunFullScanAsync()) return;
-                var review = displayedReview;
-                if (review == null || review.Changes.Count == 0)
-                {
-                    ShowToast("全文没有符合批量修复条件的建议。");
-                    return;
-                }
-                string backup = SettingsManager.IsRuleEnabled("global", "auto_backup_before_bulk_fix")
-                    ? "修改前会在本稿专属目录建立恢复点，原稿不会自动保存。" : "注意，自动备份已关闭。";
-                string prompt = $"本次将修改全文 {review.Changes.Count} 处，保留 {review.ManualCount} 处供人工确认。\n{backup}\n\n确认执行全文修复吗？";
-                if (notify != null) { notify(prompt); return; }
-                if (MessageBox.Show(prompt, "全文修复", MessageBoxButton.YesNo, MessageBoxImage.Question,
-                        MessageBoxResult.No) == MessageBoxResult.Yes && ReferenceEquals(review, displayedReview))
-                    await FixCurrentIssuesAsync(true);
+                if (!await RunScanCoreAsync("all", false, null, refreshMarkers: false) ||
+                    !IsIdle || !IsCurrentWindow) return;
+                if (CanPreviewBatch) await OpenBatchPreviewAsync();
+                else ShowToast(scanTruncated ? "结果已截断，请缩小范围。" : "全文没有符合批量修复条件的建议。");
             });
         }
 
-        private void GotoSettings_Click(object sender, RoutedEventArgs e)
-        {
-            if (!IsIdle) return;
-            ShowPanel("rules");
-        }
+        private void GotoSettings_Click(object sender, RoutedEventArgs e) => OnOpenSettingsRequested();
 
         private bool IsSnapshotForDocument(Word.Document doc)
         {

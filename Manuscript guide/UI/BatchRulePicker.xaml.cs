@@ -14,16 +14,29 @@ namespace Manuscript_guide.UI
 {
     public partial class BatchRulePicker : UserControl
     {
-        private sealed class Choice
+        private sealed class Choice : INotifyPropertyChanged
         {
-            public string Id { get; set; }
+            internal IssueItem[] Items { get; set; }
+            internal string Id => Items[0].RuleId;
             internal string ProfileKey { get; set; }
             public string Label { get; set; }
             public string Original { get; set; }
             public string Suggestion { get; set; }
             public string Description { get; set; }
-            public int Count { get; set; }
+            public int Count => Items.Length;
+            public int Remaining => Count - skipped;
+            public string Action => $"仅修复此组（{Remaining} 处）";
+            public string AccessibleName => $"{Label}，{Original} 改为 {Suggestion}，共 {Count} 处";
+            public bool CanApply => Remaining > 0;
+            private int skipped;
+            public event PropertyChangedEventHandler PropertyChanged;
+            internal void Skip(int delta)
+            {
+                skipped += delta;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
+            }
             public bool Selected { get; set; }
+            internal bool Confirm { get; set; }
         }
 
         private sealed class PreviewRow : INotifyPropertyChanged
@@ -31,11 +44,12 @@ namespace Manuscript_guide.UI
             public BatchPreview.Entry Item { get; set; }
             internal Choice Rule { get; set; }
             internal HashSet<IssueItem> Excluded { get; set; }
-            internal bool Editable => Item.Reason == null && Rule?.Selected == true;
-            internal bool Included => Editable && !Excluded.Contains(Item.Issue);
+            internal HashSet<IssueItem> Headings { get; set; }
+            internal bool Editable => Item.Reason == null && (Item.Issue.IsHeading || Rule?.Selected == true);
+            internal bool Included => Editable && (Item.Issue.IsHeading ? Headings.Contains(Item.Issue) : !Excluded.Contains(Item.Issue));
             public string Status => Included ? "将修复" :
-                "跳过 · " + (Item.Reason ?? (Editable ? "本次已跳过" : "未勾选此规则"));
-            public string Action => !Editable ? null : Included ? "本次跳过" : "重新加入";
+                "跳过 · " + (Item.Reason ?? (Item.Issue.IsHeading ? "标题默认保留" : Editable ? "本次已跳过" : "未勾选此组"));
+            public string Action => !Editable ? null : Included ? "本次跳过" : Item.Issue.IsHeading ? "加入标题" : "重新加入";
             public string AccessibleAction => $"{Action}，{Item.Position}，{Item.Rule}";
             public string Description => $"{Item.Position}，{Item.Rule}。原文 {Item.Before}，建议 {Item.After}。{Status}";
             public Visibility ActionVisibility => Action == null ? Visibility.Collapsed : Visibility.Visible;
@@ -47,12 +61,14 @@ namespace Manuscript_guide.UI
         private ReviewPlan review;
         private DocumentSnapshot snapshot;
         private readonly HashSet<IssueItem> omitted = new HashSet<IssueItem>();
+        private readonly HashSet<IssueItem> headings = new HashSet<IssueItem>();
+        private int titleCount;
         private ListCollectionView previewView;
         private string search = "";
         private string previewGuide;
         private int selectedCount;
-        private HashSet<string> draftRules;
-        private HashSet<IssueItem> draftRows;
+        private HashSet<IssueItem> draftChecked;
+        private Dictionary<IssueItem, BatchPreview.Entry> draftRows;
         private ReviewPlan draftOrigin;
         private BatchRuleProfiles.Profile appliedProfile;
         internal BatchPreview Preview { get; private set; }
@@ -72,6 +88,19 @@ namespace Manuscript_guide.UI
             InitializeComponent();
         }
 
+        // The full repairs page already owns a scroll viewer for the picker
+        // and cleanup commands. Share the standalone button and its handlers,
+        // without nesting scroll viewers or maintaining a second selection.
+        internal void DockActionBar(Border host)
+        {
+            if (ReferenceEquals(host.Child, actionBar)) return;
+            pickerScroll.Content = null;
+            pickerLayout.Children.Remove(pickerScroll);
+            pickerLayout.Children.Add(pickerBody);
+            pickerLayout.Children.Remove(actionBar);
+            host.Child = actionBar;
+        }
+
         internal void Display(ReviewPlan plan, string title, DocumentSnapshot source = null)
         {
             if (plan != null)
@@ -86,9 +115,16 @@ namespace Manuscript_guide.UI
             staleMessage.Visibility = Visibility.Collapsed;
             if (!resume) ClearDraft();
             omitted.Clear();
+            headings.Clear();
             review = plan;
             snapshot = source;
-            Preview = plan == null ? null : new BatchPreview(plan, source);
+            Preview = plan == null ? null : new BatchPreview(plan, source, interactive: true);
+            titleCount = Preview?.Changes.Count(i => i.IsHeading) ?? 0;
+            int confirmCount = Preview == null ? 0 : Preview.Changes.Count(Preview.RequiresConfirmation) - titleCount;
+            confirmationHint.Visibility = confirmCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            confirmationHint.Text = $"{confirmCount} 处需确认，请核对上下文后勾选对应组。";
+            viewTitles.Visibility = titleCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            viewTitles.Content = $"查看标题（{titleCount} 处，默认保留）";
             choices.Clear();
             profiles.IsExpanded = false;
             profiles.Header = "常用方案";
@@ -98,6 +134,7 @@ namespace Manuscript_guide.UI
             if (plan == null)
             {
                 applyRules.IsEnabled = false;
+                actionBar.Visibility = Visibility.Collapsed;
                 scopeSummary.Text = skipDetails.Text = "";
                 rules.ItemsSource = null;
                 return;
@@ -105,7 +142,7 @@ namespace Manuscript_guide.UI
 
             string scope = plan.Scope == null ? "全文" : "仅选区";
             scopeSummary.Text = (title == "全文校对" || title == "选区校对" ? title : title + " · " + scope) +
-                (plan.Filtered ? " · 当前筛选" : "") + $" · 可修复 {Preview.Changes.Length} 处";
+                (plan.Filtered ? " · 当前筛选" : "") + $" · 可自动修复 {Preview.Changes.Length - confirmCount - titleCount} 处";
             if (plan.Scope != null) scopeSummary.Text += " · " + BatchPreview.Range(plan.Scope.Start, plan.Scope.End);
             if (plan.Query.Length > 0) scopeSummary.Text += $" · 搜索「{plan.Query}」";
             int fixedCount = Preview.Rows.Count(r => r.Issue.IsFixed);
@@ -123,38 +160,52 @@ namespace Manuscript_guide.UI
             skipDetails.Text = string.Join(Environment.NewLine, skipped);
             skipReasons.IsExpanded = false;
             skipReasons.Visibility = skipDetails.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            choices = Preview.Changes.GroupBy(item => item.RuleId, StringComparer.Ordinal)
-                .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal)
+            // Keep the journal's complete rule-set identity for profiles. Text,
+            // format and explicit permissions are scoped to this preview only.
+            var body = Preview.Changes.Where(i => !i.IsHeading).ToArray();
+            var profileKeys = body.GroupBy(i => i.RuleId).ToDictionary(g => g.Key, BatchRuleProfiles.KeyFor);
+            choices = body.GroupBy(i => new { i.RuleId, i.Type, i.Subtype, i.OriginalText, i.RecommendFix,
+                    i.JournalItalic, i.JournalRuleStamp, i.CanAutoFix })
+                .OrderByDescending(group => group.Count()).ThenBy(group => group.Last().Start)
                 .Select(group =>
                 {
                     var first = group.Last();
+                    bool confirm = Preview.RequiresConfirmation(first);
                     return new Choice
                     {
-                        Id = group.Key,
-                        ProfileKey = BatchRuleProfiles.KeyFor(group),
-                        Label = first.RuleTitle ?? group.Key ?? first.Subtype,
+                        Items = group.ToArray(),
+                        Confirm = confirm,
+                        ProfileKey = confirm ? null : profileKeys[first.RuleId],
+                        Label = (first.RuleTitle ?? first.RuleId) + (confirm ? " · 需确认" : ""),
                         Original = first.ShowSpacing(first.OriginalText, false),
                         Suggestion = FormatSuggestion(first),
-                        Description = DiagnosticRuleRegistry.FindByKey(group.Key)?.Description ?? first.MatchReason ?? group.Key,
-                        Count = group.Count(),
-                        Selected = !resume || draftRules.Contains(group.Key)
+                        Description = DiagnosticRuleRegistry.FindByKey(first.RuleId)?.Description ?? first.MatchReason ?? first.RuleId,
+                        Selected = resume ? group.Any(draftChecked.Contains) : !confirm
                     };
                 }).ToList();
             if (resume)
             {
-                foreach (var row in Preview.Changes)
-                    if (draftRules.Contains(row.RuleId) && !draftRows.Contains(row)) omitted.Add(row);
+                bool PreviouslyApproved(IssueItem issue) => draftRows.TryGetValue(issue, out var entry) && entry.Unchanged;
+                foreach (var choice in choices.Where(c => c.Selected))
+                    foreach (var row in choice.Items)
+                        if (!PreviouslyApproved(row) && omitted.Add(row)) choice.Skip(1);
+                headings.UnionWith(Preview.Changes.Where(i => i.IsHeading && PreviouslyApproved(i)));
                 scopeSummary.Text += "。已保留本次选择，未自动加入新显示的建议。";
             }
             rules.ItemsSource = choices;
             previewSearchBar.Visibility = Preview.Rows.Length >= 30 ? Visibility.Visible : Visibility.Collapsed;
-            profiles.Visibility = choiceSummary.Visibility = choiceList.Visibility = applyRules.Visibility = backupSummary.Visibility =
-                choices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            profiles.Visibility = choices.Any(c => !c.Confirm) ? Visibility.Visible : Visibility.Collapsed;
+            choiceList.Visibility = choices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            actionBar.Visibility = applyRules.Visibility = Visibility.Visible;
+            choiceSummary.Visibility = backupSummary.Visibility =
+                Preview.Changes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            previewTitles.Visibility = titleCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            previewTitles.Content = $"标题（{titleCount}）";
             previewGuide = Preview.Rows.Any(r => r.Issue.Type == "cleanup")
                 ? "位置从正文第 1 位起算。· 表示普通空格，⍽ 表示不间断空格。"
-                : "位置从正文第 1 位起算。单项跳过仅对本次有效。";
+                : "正文从第 1 位起算。跳过仅本次有效。";
             UpdateSelection();
-            preview.IsExpanded = choices.Count == 0;
+            preview.IsExpanded = choices.Count == 0 || confirmCount + titleCount > 0;
         }
 
         private static string FormatSuggestion(IssueItem item)
@@ -171,9 +222,25 @@ namespace Manuscript_guide.UI
 
         private void SelectRules_Click(object sender, RoutedEventArgs e)
         {
-            foreach (var choice in choices) choice.Selected = sender == allRules;
+            if (Editing) return;
+            if (sender == clearRules) headings.Clear();
+            foreach (var choice in choices)
+                if (sender != allRules || !choice.Confirm) choice.Selected = sender == allRules;
             rules.Items.Refresh();
             Choice_Click(sender, e);
+        }
+
+        private void ApplyGroup_Click(object sender, RoutedEventArgs e)
+        {
+            var group = (sender as Button)?.DataContext as Choice;
+            if (Editing || group?.CanApply != true || !choices.Contains(group) || !Ready(review, snapshot)) return;
+            // This button authorizes exactly one body group. In particular,
+            // other checked groups and individually enabled titles stay out.
+            headings.Clear();
+            foreach (var choice in choices) choice.Selected = ReferenceEquals(group, choice);
+            rules.Items.Refresh();
+            Choice_Click(sender, e);
+            Apply_Click(sender, e);
         }
 
         private void Choice_Click(object sender, RoutedEventArgs e)
@@ -190,15 +257,15 @@ namespace Manuscript_guide.UI
             appliedProfile = null;
             draftOrigin = null;
             draftRows = null;
-            draftRules = null;
+            draftChecked = null;
         }
 
         // A filter is a view over one scan. Keep exact issue references, even
         // through an empty result. A newly revealed match is never pre-approved.
-        private void RememberDraft(IssueItem toggled = null)
+        private void RememberDraft(BatchPreview.Entry toggled = null)
         {
             if (review == null) return;
-            if (omitted.Count == 0 && choices.All(c => c.Selected) && appliedProfile == null &&
+            if (omitted.Count == 0 && headings.Count == 0 && choices.All(c => c.Selected == !c.Confirm) && appliedProfile == null &&
                 (draftRows == null || ReferenceEquals(review, draftOrigin) || !review.Filtered && review.Scope == null))
             {
                 ClearDraft();
@@ -207,33 +274,47 @@ namespace Manuscript_guide.UI
 
             if (draftRows == null)
             {
-                draftRows = new HashSet<IssueItem>();
-                draftRules = new HashSet<string>(StringComparer.Ordinal);
+                draftRows = new Dictionary<IssueItem, BatchPreview.Entry>();
+                draftChecked = new HashSet<IssueItem>();
                 draftOrigin = review;
             }
             else if (toggled != null)
             {
-                if (omitted.Contains(toggled)) draftRows.Remove(toggled);
-                else draftRows.Add(toggled);
+                var item = toggled.Issue;
+                if (item.IsHeading ? !headings.Contains(item) : omitted.Contains(item)) draftRows.Remove(item);
+                else draftRows[item] = toggled;
                 return;
             }
-            foreach (var rule in choices)
-                if (rule.Selected) draftRules.Add(rule.Id); else draftRules.Remove(rule.Id);
-            foreach (var issue in Preview.Changes)
-                if (draftRules.Contains(issue.RuleId) && !omitted.Contains(issue)) draftRows.Add(issue);
+            foreach (var choice in choices)
+                foreach (var issue in choice.Items)
+                    if (choice.Selected) draftChecked.Add(issue); else draftChecked.Remove(issue);
+            foreach (var entry in Preview.Rows)
+            {
+                var issue = entry.Issue;
+                if (entry.Reason == null && (issue.IsHeading ? headings.Contains(issue) :
+                    draftChecked.Contains(issue) && !omitted.Contains(issue))) draftRows[issue] = entry;
                 else draftRows.Remove(issue);
+            }
+        }
+
+        private bool Reusable()
+        {
+            if (headings.Count != 0 || choices.Any(c => c.Selected && c.ProfileKey == null)) return false;
+            var keys = CheckedIds();
+            return keys.Count > 0 && !choices.Any(c => !c.Selected && keys.Contains(c.Id));
         }
 
         private void UpdateSelection(PreviewRow changed = null)
         {
-            var ids = CheckedIds();
-            int selected = ids.Count;
-            int count = choices.Where(choice => choice.Selected).Sum(choice => choice.Count) -
-                omitted.Count(i => ids.Contains(i.RuleId));
+            int selected = choices.Count(c => c.Selected);
+            int count = choices.Where(c => c.Selected).Sum(c => c.Remaining) + headings.Count;
             selectedCount = count;
-            selectionSummary.Text = $"已选 {selected} / {choices.Count} 条规则";
-            allRules.IsEnabled = !Editing && selected < choices.Count;
-            clearRules.IsEnabled = !Editing && selected > 0;
+            selectionSummary.Text = (choices.Count == 0 ? "" : $"已选 {selected} / {choices.Count} 组") +
+                (titleCount == 0 ? "" : (choices.Count == 0 ? "" : " · ") + $"标题 {headings.Count} / {titleCount} 处");
+            allRules.Visibility = choices.Any(c => !c.Confirm) ? Visibility.Visible : Visibility.Collapsed;
+            allRules.Content = choices.Any(c => c.Confirm) ? "选自动项" : "全选";
+            allRules.IsEnabled = !Editing && choices.Any(c => !c.Confirm && !c.Selected);
+            clearRules.IsEnabled = !Editing && (selected > 0 || headings.Count > 0);
             applyRules.Content = $"修复所选项（{count} 处）";
             applyRules.IsEnabled = !Editing && count > 0 && staleMessage.Visibility != Visibility.Visible;
             preview.IsEnabled = !Editing;
@@ -242,10 +323,11 @@ namespace Manuscript_guide.UI
             previewAll.Content = $"全部建议（{total}）";
             previewReady.Content = $"将修复（{count}）";
             previewSkipped.Content = $"将跳过（{total - count}）";
-            previewOmitted.Content = $"可重新加入（{choices.Where(c => c.Selected).Sum(c => c.Count) - count}）";
+            previewOmitted.Content = $"可加入（{choices.Where(c => c.Selected).Sum(c => c.Count) + titleCount - count}）";
             RefreshPreview(changed);
-            newProfile.IsEnabled = selected > 0;
-            updateProfile.IsEnabled = selected > 0 && Current != null;
+            bool reusable = Reusable();
+            newProfile.IsEnabled = reusable;
+            updateProfile.IsEnabled = reusable && Current != null;
             useProfile.IsEnabled = deleteProfile.IsEnabled = Current != null;
             updateProfile.Visibility = deleteProfile.Visibility = profileSelect.Visibility =
                 profileList.Items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -257,6 +339,16 @@ namespace Manuscript_guide.UI
         private void Preview_Expanded(object sender, RoutedEventArgs e) => RefreshPreview();
         private void Preview_Collapsed(object sender, RoutedEventArgs e) => previewList.ItemsSource = null;
         private void PreviewFilter_Changed(object sender, SelectionChangedEventArgs e) => RefreshPreview();
+
+        private void ViewTitles_Click(object sender, RoutedEventArgs e)
+        {
+            if (Editing || titleCount == 0) return;
+            previewSearch.Clear();
+            previewFilter.SelectedItem = previewTitles;
+            preview.IsExpanded = true;
+            if (previewList.Items.Count > 0) previewList.ScrollIntoView(previewList.Items[0]);
+            preview.BringIntoView();
+        }
 
         private void PreviewSearch_Changed(object sender, TextChangedEventArgs e)
         {
@@ -279,6 +371,7 @@ namespace Manuscript_guide.UI
                 case 1: if (!row.Included) return false; break;
                 case 2: if (row.Included) return false; break;
                 case 3: if (!row.Editable || row.Included) return false; break;
+                case 4: if (!row.Item.Issue.IsHeading || row.Item.Reason != null) return false; break;
             }
             bool Contains(string text) => text?.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
             return search.Length == 0 || Contains(row.Item.Rule) || Contains(row.Item.Issue.OriginalText) ||
@@ -290,11 +383,13 @@ namespace Manuscript_guide.UI
             if (Preview == null || !preview.IsExpanded) return;
             if (previewView == null)
             {
-                var byId = choices.ToDictionary(c => c.Id, StringComparer.Ordinal);
+                var groups = new Dictionary<IssueItem, Choice>();
+                foreach (var choice in choices)
+                    foreach (var item in choice.Items) groups[item] = choice;
                 var rows = Preview.Rows.Select(row =>
                 {
-                    byId.TryGetValue(row.Issue.RuleId ?? "", out var rule);
-                    return new PreviewRow { Item = row, Rule = rule, Excluded = omitted };
+                    groups.TryGetValue(row.Issue, out var rule);
+                    return new PreviewRow { Item = row, Rule = rule, Excluded = omitted, Headings = headings };
                 }).ToList();
                 previewView = new ListCollectionView(rows) { Filter = MatchesPreview };
             }
@@ -307,7 +402,8 @@ namespace Manuscript_guide.UI
             else previewView.Refresh();
             previewList.ItemsSource = previewView;
             previewEmpty.Visibility = previewView.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            int hidden = previewFilter.SelectedIndex >= 2 ? selectedCount :
+            int hidden = previewFilter.SelectedIndex == 4 ? selectedCount - previewView.Cast<PreviewRow>().Count(row => row.Included) :
+                previewFilter.SelectedIndex >= 2 ? selectedCount :
                 previewFilter.SelectedIndex == 1 ? selectedCount - previewView.Count :
                 search.Length == 0 ? 0 : selectedCount - previewView.Cast<PreviewRow>().Count(row => row.Included);
             string warning = hidden > 0 ? $"{hidden} 处未显示的建议仍将修复。" : "";
@@ -331,8 +427,13 @@ namespace Manuscript_guide.UI
         {
             if (Editing || row?.Editable != true || !previewList.Items.Contains(row) || !Ready(review, snapshot, row.Item)) return;
             var issue = row.Item.Issue;
-            if (!omitted.Remove(issue)) omitted.Add(issue);
-            RememberDraft(issue);
+            if (issue.IsHeading)
+            {
+                if (!headings.Remove(issue)) headings.Add(issue);
+            }
+            else if (omitted.Remove(issue)) row.Rule.Skip(-1);
+            else { omitted.Add(issue); row.Rule.Skip(1); }
+            RememberDraft(row.Item);
             int position = previewList.Items.IndexOf(row);
             UpdateSelection(row);
             if (previewList.Items.Count > 0)
@@ -414,8 +515,12 @@ namespace Manuscript_guide.UI
                     return;
                 }
                 var remaining = new HashSet<string>(selected.Keys, StringComparer.Ordinal);
+                var keys = new HashSet<string>(remaining, StringComparer.Ordinal);
                 foreach (var choice in choices)
-                    choice.Selected = choice.ProfileKey != null && remaining.Remove(choice.ProfileKey);
+                {
+                    choice.Selected = choice.ProfileKey != null && keys.Contains(choice.ProfileKey);
+                    if (choice.Selected) remaining.Remove(choice.ProfileKey);
+                }
                 appliedProfile = selected;
                 RememberDraft();
                 rules.Items.Refresh();
@@ -436,8 +541,8 @@ namespace Manuscript_guide.UI
             editing = sender == newProfile ? null : Current;
             deleting = sender == deleteProfile;
             if (sender != newProfile && editing == null) return;
-            int count = choices.Count(c => c.Selected);
-            if (!deleting && count == 0) return;
+            int count = CheckedIds().Count;
+            if (!deleting && !Reusable()) return;
             profilePrompt.Text = deleting ? $"删除方案“{editing.Name}”？本次勾选将保留。" :
                 editing == null ? $"为选中的 {count} 条规则命名" :
                 $"将原有 {editing.Keys.Length} 条规则替换为本次勾选的 {count} 条。";
@@ -487,8 +592,9 @@ namespace Manuscript_guide.UI
                 if (deleting) store.Delete(editing);
                 else
                 {
-                    if (!Ready(review, snapshot)) return;
-                    saved = store.Save(profileName.Text, choices.Where(c => c.Selected).Select(c => c.ProfileKey), editing);
+                    if (!Ready(review, snapshot) || !Reusable()) return;
+                    saved = store.Save(profileName.Text, choices.Where(c => c.Selected).Select(c => c.ProfileKey)
+                        .Distinct(StringComparer.Ordinal), editing);
                 }
                 appliedProfile = null;
                 EndEdit();
@@ -528,6 +634,17 @@ namespace Manuscript_guide.UI
 
         internal HashSet<string> SelectedRules(ReviewPlan current) =>
             !Editing && Ready(current, snapshot) ? CheckedIds() : new HashSet<string>();
+
+        internal HashSet<IssueItem> Approved(ReviewPlan current, DocumentSnapshot source)
+        {
+            var rows = new HashSet<IssueItem>();
+            if (Editing || !Ready(current, source)) return rows;
+            rows.UnionWith(headings);
+            foreach (var group in choices.Where(c => c.Selected))
+                foreach (var issue in group.Items)
+                    if (!omitted.Contains(issue)) rows.Add(issue);
+            return rows;
+        }
 
         internal bool HasPendingScope(ReviewPlan current, DocumentSnapshot source) =>
             current != null && ReferenceEquals(snapshot, source) &&

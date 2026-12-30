@@ -312,6 +312,8 @@
     <Compile Include="Services\SubmissionSections.cs" />
     <Compile Include="Services\SubmissionLength.cs" />
     <Compile Include="Services\ManuscriptInsights.cs" />
+    <Compile Include="Services\ManuscriptWordCounts.cs" />
+    <Compile Include="Services\WordTitleProtection.cs" />
     <Compile Include="Services\SubmissionProviders.cs" />
     <Compile Include="UI\ManuscriptProfileForm.cs" />
     <Compile Include="UI\TaskPanePolicy.cs" />
@@ -408,7 +410,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>4.0.1.0</ApplicationVersion>
+    <ApplicationVersion>4.0.3.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

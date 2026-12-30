@@ -110,7 +110,7 @@ namespace ManuscriptGuide.RegressionTests
                             "selected rule changed other rules or text outside the selection");
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
                         CheckBackup(list.Items.Count == 3, "unselected corrections lost after partial batch");
-                        await pane.RunReviewCommandAsync(ReviewCommand.FixVisible);
+                        await PreviewAndApplyBatchAsync(pane, doc);
                         CheckBackup(doc.Content.Text.TrimEnd('\r') == prefix + "样品表面，结果表明。\rfirst second" + suffix, "batch scope");
                         await pane.RunReviewCommandAsync(ReviewCommand.Rescan);
                         CheckBackup(list.Items.Count == 0, "rescan widened after batch");

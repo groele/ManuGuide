@@ -1,17 +1,9 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Documents;
-using System.Windows.Media;
-using Microsoft.Win32;
 using Word = Microsoft.Office.Interop.Word;
 using Manuscript_guide.Services;
-using Manuscript_guide.Models;
-using Manuscript_guide.Scanners;
 
 namespace Manuscript_guide.UI
 {
@@ -57,8 +49,10 @@ namespace Manuscript_guide.UI
                 if (doc == null) { ShowToast("请先打开要清理的文档。"); return; }
                 operation = await BeginOperationAsync(doc, OperationKind.Cleanup);
                 ResetIssueProgress();
-                Visibility = Visibility.Visible;
-                if (openModule != null) ShowPanel("repairs");
+                // All mounted modules share the progress footer. Keep the user's
+                // current pane rather than navigating through batch repair.
+                if (lastModule?.IsVisible != true && !IsVisible)
+                    lastModule = modules.Values.FirstOrDefault(m => m.IsVisible);
                 txtFooterStatus.Text = "正在查找校对标记…";
                 progressAudit.IsIndeterminate = true;
                 progressAudit.Value = 0;
@@ -82,7 +76,7 @@ namespace Manuscript_guide.UI
                     if (operation.CanReport && (string.Equals(moduleType, "all", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(currentModuleType, "all", StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(moduleType, currentModuleType, StringComparison.OrdinalIgnoreCase)))
-                        ClearCurrentDocumentView("标记状态已变更，请重新扫描。");
+                        ClearCurrentDocumentView("标记状态已变更，请重新扫描。", showOverview: false);
                 }
                 if (!operation.CanReport) return;
                 progressAudit.Value = 100;

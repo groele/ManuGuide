@@ -316,7 +316,8 @@ namespace Manuscript_guide.Scanners
 
         // The inventory is read-only, so it can use the visible results of SEQ and REF
         // fields directly. The editable scan above still respects protected spans.
-        internal static Series[] ReadCaptionSeries(string text, System.Threading.CancellationToken token)
+        internal static Series[] ReadCaptionSeries(string text, System.Threading.CancellationToken token,
+            ISet<int> captionStarts = null)
         {
             token.ThrowIfCancellationRequested();
             int end = ProtectedRangeService.FindReferencesSectionInText(text, 0, token)?.Start ?? text.Length;
@@ -348,12 +349,12 @@ namespace Manuscript_guide.Scanners
                 }
             }
             var groups = new[] { new Series(), new Series(), new Series(), new Series() };
-            Index(text, Matches(), groups, false, null);
+            Index(text, Matches(), groups, false, null, captionStarts);
             return groups;
         }
 
         private static void Index(string text, IEnumerable<Match> matches, Series[] groups,
-            bool evidenceOnly, Action<Marker> repeated)
+            bool evidenceOnly, Action<Marker> repeated, ISet<int> captionStarts = null)
         {
             int skipTo = 0;
             foreach (Match match in matches)
@@ -366,6 +367,7 @@ namespace Manuscript_guide.Scanners
                     !match.Groups["plural"].Success && IsCaption(text, match, chinese);
                 if (caption)
                 {
+                    captionStarts?.Add(match.Index);
                     // A reference in another figure's legend is not evidence of a body citation.
                     int end = text.IndexOfAny(LineEnds, match.Index + match.Length);
                     skipTo = end < 0 ? text.Length : end;

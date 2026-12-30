@@ -89,6 +89,31 @@ namespace ManuscriptGuide.RegressionTests
                     catch (OperationCanceledException) { }
                 }
             });
+            Run("Submission counts separate title, structured abstract, late methods, tables and end matter", () =>
+            {
+                const string cells = "Study goal\rSecond paragraph\r\aValue\r\a\r\a";
+                string text = "Manuscript Title\rAbstract: First sentence.\rMethods\rAbstract method\rResults\rTwo more.\r" +
+                    "Keywords: light, dark\r1. Introduction\rA high-quality study.\r" +
+                    "2. Results and discussion\rFigure 1 shows data.\rFigure 1. Sample plot.\r" +
+                    cells + "Conclusions\rFinal words.\rMETHODS\rSample preparation.\r" +
+                    "Data availability\rUpon request.\rReferences\r[1] Smith A.\rSupplementary Information\rMethods\rNot main.\r";
+                var data = ManuscriptInsights.Read(text, false, false, default, new[] { cells });
+                AssertTrue(data.Total(ManuscriptInsights.Part.Main).Words == 8 &&
+                    data.Total(ManuscriptInsights.Part.Abstract).Words == 6 &&
+                    data.Total(ManuscriptInsights.Part.Methods).Words == 2 &&
+                    data.Total(ManuscriptInsights.Part.Legends).Words == 3 &&
+                    data.Total(ManuscriptInsights.Part.TableText).Words == 5 &&
+                    data.Total(ManuscriptInsights.Part.References).Words == 2 &&
+                    data.HasIntroduction && data.HasEnd && !data.TableUncertain && !data.Ambiguous,
+                    "incorrect article totals " + string.Join("/", Enum.GetValues(typeof(ManuscriptInsights.Part))
+                        .Cast<ManuscriptInsights.Part>().Select(p => p + "=" + data.Total(p).Words)));
+                var chinese = ManuscriptInsights.Read("题名\r摘要：三四\r关键词：甲\r一、引言\r甲乙\r方法\r丙丁\r结果与讨论\r戊己\r图 1. 图片\r致谢\r其他\r", false, false, default);
+                AssertTrue(chinese.Total(ManuscriptInsights.Part.Main).Han == 4 &&
+                    chinese.Total(ManuscriptInsights.Part.Methods).Han == 2 &&
+                    chinese.Total(ManuscriptInsights.Part.Abstract).Han == 2, "Chinese heading or caption");
+                var none = ManuscriptInsights.Read("No headings in this selection.\r", false, false, default);
+                AssertTrue(!none.HasBody && none.Words == 5, "substituted full text for unidentified body");
+            });
             Run("Figure inventory separates supplementary series, pairs bilingual captions and flags missing references", () =>
             {
                 const string text = "See Figs. 1–3 and Table S1. See also [1].\rFigure 1. Data\r图 1. 数据\rFigure 3. More\r" +
@@ -184,13 +209,13 @@ namespace ManuscriptGuide.RegressionTests
                 PaneWidthPreferences Open(string module) => new PaneWidthPreferences(module, folder);
                 var older = Open("rules");
                 var newer = Open("rules");
-                CheckBackup(older.InitialWidth(1400) == 376 && !Directory.Exists(folder), "opening created a preference");
-                older.Observe(1400, 376);
+                CheckBackup(older.InitialWidth(1400) == 400 && !Directory.Exists(folder), "opening created a preference");
+                older.Observe(1400, 400);
                 older.Observe(1000, 350);
                 older.Reset();
                 older.Observe(1000, 410);
                 CheckBackup(!Directory.Exists(folder), "initial layout, frame resize or redock wrote a preference");
-                newer.Observe(1400, 376);
+                newer.Observe(1400, 400);
                 newer.Observe(1400, 460);
                 older.Observe(1000, 410);
                 CheckBackup(Open("rules").InitialWidth(1400) == 460 && Open("rules").InitialWidth(720) == 360 &&
@@ -202,35 +227,35 @@ namespace ManuscriptGuide.RegressionTests
                 older.Observe(1400, 0, 144, "B");
                 older.Observe(1400, 360, 144, "B");
                 older.Reset(); // floating, then docked again
-                older.Observe(1400, 400, 144, "B");
+                older.Observe(1400, 600, 144, "B");
                 CheckBackup(Open("rules").InitialWidth(1400) == 460, "monitor or scale change replaced the saved width");
-                older.Observe(1400, 420, 144, "B");
+                older.Observe(1400, 630, 144, "B");
                 CheckBackup(Open("rules").InitialWidth(1400) == 420, "failed to resume tracking after redock");
-                older.Observe(1400, 460, 144, "B");
+                older.Observe(1400, 690, 144, "B");
                 foreach (var module in new[] { "overview", "keyword", "format", "language", "science", "repairs", "statistics", "figures" })
                 {
                     var view = Open(module);
-                    CheckBackup(view.InitialWidth(1400) == 376, "leaked another module's width");
-                    view.Observe(1400, 376);
+                    CheckBackup(view.InitialWidth(1400) == 400, "leaked another module's width");
+                    view.Observe(1400, 400);
                     view.Observe(1400, 328);
                     CheckBackup(Open(module).InitialWidth(1400) == 328, "missing module width " + module);
                 }
                 var unknown = Open(@"..\unexpected");
-                unknown.Observe(1400, 376);
+                unknown.Observe(1400, 400);
                 unknown.Observe(1400, 430);
                 newer.Observe(1400, 32);
-                newer.Observe(1400, 376);
+                newer.Observe(1400, 400);
                 newer.Observe(1400, 760);
                 newer.Observe(1400, 398);
                 newer.Observe(820, 420);
                 newer.Observe(820, 360);
                 CheckBackup(Directory.GetFiles(root, "*", SearchOption.AllDirectories).Length == 9 &&
                     Open("rules").InitialWidth(1400) == 460, "unexpected layout files or unsafe width");
-                string file = Path.Combine(folder, "rules.width");
+                string file = Path.Combine(folder, "rules.dip");
                 newer.Observe(1400, 460);
                 using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 {
-                    CheckBackup(Open("rules").InitialWidth(1400) == 376, "busy preference blocked pane");
+                    CheckBackup(Open("rules").InitialWidth(1400) == 400, "busy preference blocked pane");
                     newer.Observe(1400, 402);
                 }
                 CheckBackup(Open("rules").InitialWidth(1400) == 460 &&
@@ -238,10 +263,43 @@ namespace ManuscriptGuide.RegressionTests
                 foreach (var invalid in new[] { "", "001", "999", "3x2", new string('4', 1024) })
                 {
                     File.WriteAllText(file, invalid);
-                    CheckBackup(Open("rules").InitialWidth(1400) == 376, "unsafe width accepted");
+                    CheckBackup(Open("rules").InitialWidth(1400) == 400, "unsafe width accepted");
                 }
                 return System.Threading.Tasks.Task.CompletedTask;
             });
+            RunBackupTest("Docked widths scale with the monitor and keep the user size through a temporary clamp", root =>
+            {
+                var width = new PaneWidthPreferences("overview", root);
+                var frame = PaneWidthPreferences.FrameDips(1091);
+                CheckBackup(frame == 1454 && width.InitialWidth(frame, 144) == 600, "2160 px Word frame at 150%");
+                CheckBackup(PaneWidthPreferences.WidthUnits(144, 376, 361 / 1.5) == 144 &&
+                    PaneWidthPreferences.WidthUnits(144, 400, 389) == 96 &&
+                    PaneWidthPreferences.WidthUnits(144, 300, 389) == 72 &&
+                    PaneWidthPreferences.WidthUnits(144, 0, 0) == 144, "mounted pane unit calibration");
+                File.WriteAllText(Path.Combine(root, "overview.width"), "531");
+                CheckBackup(new PaneWidthPreferences("overview", root).InitialWidth(frame, 144) == 600,
+                    "treated raw pixels as logical units");
+                foreach (int dpi in new[] { 96, 120, 144, 168, 192 })
+                {
+                    int target = width.InitialWidth(frame, dpi).Value;
+                    CheckBackup(target == 400 * dpi / 96 && width.NeedsLayout(frame, dpi, "A"), "missed DPI transition");
+                    width.Observe(frame, target, dpi, "A");
+                    CheckBackup(!width.NeedsLayout(frame, dpi, "A"), "would override a splitter drag");
+                }
+                width.Observe(frame, 350, 192, "A");
+                CheckBackup(!width.NeedsLayout(frame, 192, "A"), "narrow drag reset the frame baseline");
+                width.Observe(frame, 800, 192, "A");
+                width.Observe(frame, 910, 192, "A");
+                CheckBackup(width.InitialWidth(frame, 96) == 455 && width.InitialWidth(frame, 192) == 910 &&
+                    width.Constrained(720) && width.InitialWidth(720, 144) == 540, "clamp or round-trip failed");
+                width.Observe(720, 540, 144, "B");
+                width.Reset();
+                CheckBackup(!width.Constrained(frame) && width.InitialWidth(frame, 192) == 910 &&
+                    new PaneWidthPreferences("overview", root).InitialWidth(frame, 96) == 455,
+                    "monitor change or Word resize overwrote user width");
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            Run("Review pane fits the measured Word client at 100 to 200 percent", TestDockedReviewWidth);
             RunBackupTest("Workspace first open, repeated switching, DPI transitions and accessible small hosts", root =>
             {
                 MeasureWorkspace(null, root);
@@ -314,9 +372,9 @@ namespace ManuscriptGuide.RegressionTests
                         var latin = (CheckBox)pane.FindName("useLatin");
                         var font = (ComboBox)pane.FindName("fmtLatin");
                         latin.IsChecked = false;
-                        AssertTrue(!font.IsEnabled, "detached format binding");
-                        latin.IsChecked = true;
-                        AssertTrue(font.IsEnabled, "broken format options");
+                        AssertTrue(font.IsEnabled, "font picker requires an extra click");
+                        font.SelectedIndex = font.SelectedIndex == 0 ? 1 : 0;
+                        AssertTrue(latin.IsChecked == true, "font change did not enable its own field");
                         var input = (TextBox)pane.FindName("txtKeywordInput");
                         var draft = (TextBox)pane.FindName("txtWhitelistCasing");
                         input.Text = "MoS2";
@@ -484,7 +542,7 @@ namespace ManuscriptGuide.RegressionTests
                         {
                             presets.SelectedIndex = n;
                             var choice = pane.ReadFormatOptions();
-                            AssertTrue(!apply.IsEnabled && (choice.HasFont || choice.HasParagraph), "empty or armed preset");
+                            AssertTrue(!pane.HasFormattingPreview && apply.IsEnabled && (choice.HasFont || choice.HasParagraph), "empty or armed preset");
                             if (n == 1) AssertTrue(choice.LineSpacing == 2 && choice.LatinFont == "Times New Roman", "body preset");
                             if (n == 2) AssertTrue(choice.FirstLineChars == 2 && choice.EastAsianFont == "宋体", "Chinese preset");
                             if (n == 3) AssertTrue(choice.KeepWithNext == true && choice.KeepTogether == null, "heading preset");
@@ -618,6 +676,65 @@ namespace ManuscriptGuide.RegressionTests
             finally { host.Release(); }
         }
 
+        private static void TestDockedReviewWidth()
+        {
+            using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+            {
+                PaneViewport view = null;
+                var pane = new TaskPaneWPFControl(null, _ => { }, (name, title, content) =>
+                {
+                    if (view == null) view = new PaneViewport(content);
+                }, () => true);
+                try
+                {
+                    const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                    var type = pane.GetType();
+                    type.GetField("currentModuleType", flags).SetValue(pane, "data");
+                    type.GetField("currentSnapshot", flags).SetValue(pane, CreateSnapshot("\r"));
+                    type.GetField("scanComplete", flags).SetValue(pane, true);
+                    type.GetMethod("ShowPanel", flags).Invoke(pane, new object[] { "active" });
+                    type.GetMethod("RebuildRuleChoices", flags).Invoke(pane, new object[] { false });
+                    type.GetMethod("RefreshReview", flags).Invoke(pane, null);
+                    ((TextBlock)pane.FindName("txtTitleText")).Text = "数值与单位";
+                    ((ProgressBar)pane.FindName("progressAudit")).Value = 100;
+                    ((TextBlock)pane.FindName("txtFooterStatus")).Text = "共发现 0 处建议，扫描耗时 110 ms。点击建议可定位原文。";
+                    var sizes = new PaneWidthPreferences("test");
+                    foreach (int dpi in new[] { 96, 120, 144, 168, 192 })
+                    {
+                        double scale = dpi / 96.0;
+                        VisualTreeHelper.SetRootDpi(view, new DpiScale(scale, scale));
+                        // Word's two borders used 16 physical pixels at 150%.
+                        int pixels = sizes.InitialWidth(1440, dpi).Value - (int)Math.Round(16 * dpi / 144.0);
+                        int height = (int)Math.Round(1010 * dpi / 144.0);
+                        var size = new Size(pixels / scale, height / scale);
+                        view.Measure(size);
+                        view.Arrange(new Rect(size));
+                        view.UpdateLayout();
+                        AssertTrue(view.ScrollableWidth == 0 && view.ComputedHorizontalScrollBarVisibility != Visibility.Visible &&
+                            ((FrameworkElement)pane.FindName("panelReviewNotes")).Visibility == Visibility.Collapsed,
+                            "horizontal scrolling at " + dpi);
+                        foreach (string name in new[] { "btnReviewOptions", "tabDone", "chkDocumentOrder", "txtIssueFilter",
+                            "cmbIssueRule", "btnFixAllModule", "btnRescan", "rescanLabel", "btnExportReview", "exportLabel", "txtFooterStatus" })
+                        {
+                            var field = (FrameworkElement)pane.FindName(name);
+                            var point = field.TranslatePoint(new Point(), view);
+                            AssertTrue(field.Visibility == Visibility.Visible && field.ActualWidth > 0 && point.X >= 0 &&
+                                point.X + field.ActualWidth <= size.Width + 1, "clipped " + name + " at " + dpi);
+                        }
+                        if (dpi == 144 && Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1")
+                        {
+                            var image = new RenderTargetBitmap(pixels, height, dpi, dpi, PixelFormats.Pbgra32);
+                            image.Render(view);
+                            var encoder = new PngBitmapEncoder();
+                            encoder.Frames.Add(BitmapFrame.Create(image));
+                            using (var file = File.Create("work/review-docked-150.png")) encoder.Save(file);
+                        }
+                    }
+                }
+                finally { view?.Release(); pane.Shutdown(); }
+            }
+        }
+
         private static void MeasureWorkspace(Word.Application app, string root)
         {
             using (SettingsManager.UseReadSnapshot(new PluginSettings()))
@@ -688,7 +805,7 @@ namespace ManuscriptGuide.RegressionTests
                     var status = (TextBlock)pane.FindName("txtFooterStatus");
                     status.Text = "正在核对稿件中的格式、标点和单位。按 Esc 可在当前 Word 操作结束后停止检查，已完成的修改会保留。";
                     ((Button)pane.FindName("btnCancelOperation")).Visibility = Visibility.Visible;
-                    foreach (double scale in new[] { 1.0, 1.25, 1.5, 2.0, 1.0 })
+                    foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0, 1.0 })
                     {
                         bool contrast = scale == 2;
                         FluentPalette.Configure(scale == 1 ? 1 : 2, contrast);
@@ -698,6 +815,10 @@ namespace ManuscriptGuide.RegressionTests
                             var view = pair.Value;
                             var module = (UserControl)modules[pair.Key];
                             VisualTreeHelper.SetRootDpi(view, new DpiScale(scale, scale));
+                            double clientWidth = PaneWidthPreferences.Default - 16 / 1.5;
+                            Layout(view, clientWidth, 673);
+                            AssertTrue(view.ScrollableWidth == 0 && Math.Abs(module.ActualWidth - clientWidth) < 1,
+                                "default side pane width clipped " + pair.Key + " at " + scale);
                             Layout(view, 188, 520);
                             AssertTrue(!view.IsTabStop && view.ScrollableWidth > 0 && view.ScrollableHeight == 0 &&
                                 module.ActualWidth >= 259 && module.ActualWidth <= view.ViewportWidth + view.ScrollableWidth + 1,
@@ -789,7 +910,19 @@ namespace ManuscriptGuide.RegressionTests
                         await pane.RunReviewCommandAsync(ReviewCommand.LengthGoal);
                         var limit = Find<TextBox>("lengthLimit");
                         limit.Text = "20";
-                        CheckBackup(Find<TextBlock>("lengthStatus").Text.Contains("剩余 5"), "wrong goal");
+                        var bodyCount = Find<TextBlock>("bodyTotal");
+                        var status = Find<TextBlock>("lengthStatus");
+                        CheckBackup(bodyCount.Text == "8 词" && status.Text.Contains("剩余 12"), "wrong body goal " + status.Text + bodyCount.Text);
+                        var methods = Find<CheckBox>("includeMethods");
+                        methods.IsChecked = false;
+                        methods.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        CheckBackup(bodyCount.Text == "6 词" && status.Text.Contains("剩余 14"), "method switch " + status.Text);
+                        var target = Find<ComboBox>("lengthScope");
+                        target.SelectedIndex = 1;
+                        CheckBackup(status.Text.Contains("未识别") && Find<ProgressBar>("lengthProgress").Visibility == Visibility.Collapsed,
+                            "missing abstract treated as zero");
+                        target.SelectedIndex = 2;
+                        CheckBackup(status.Text.Contains("剩余 5"), "wrong whole goal");
                         limit.Text = "10";
                         CheckBackup(Find<TextBlock>("lengthStatus").Text.Contains("超出 5"), "expected over-limit hint");
                         limit.Text = "0";
@@ -825,7 +958,21 @@ namespace ManuscriptGuide.RegressionTests
                         doc.Range(0, 1).Text = "X";
                         CheckBackup(!pane.TryLocateInsight(true, "Figure 1. Sample"), "accepted stale coordinates");
                         Find<ComboBox>("citationFormat").SelectedIndex = 1;
-                        CheckBackup(Find<StackPanel>("figuresResult").Visibility == Visibility.Collapsed, "outdated citation format");
+                        for (int n = 0; pane.BusyForBackup && n < 500; n++) await System.Threading.Tasks.Task.Delay(20);
+                        CheckBackup(Find<StackPanel>("figuresResult").Visibility == Visibility.Visible &&
+                            Find<TextBlock>("figuresStatus").Text.Contains("作者年份制"), "outdated citation format");
+                        doc.Content.Text = "Title\rAbstract: Summary text.\rIntroduction\rSample project.\rResults\rData point.\rMethods\rFast scans.\rReferences\rSmith.\r";
+                        int insert = doc.Content.Text.IndexOf("Results", StringComparison.Ordinal);
+                        var table = doc.Tables.Add(doc.Range(insert, insert), 1, 1);
+                        table.Cell(1, 1).Range.Text = "Cell text\rsecond paragraph";
+                        var before = doc.Content.Text;
+                        methods.IsChecked = true;
+                        target.SelectedIndex = 0;
+                        await pane.RunReviewCommandAsync(ReviewCommand.RefreshStatistics);
+                        CheckBackup(bodyCount.Text == "6 词" && Find<TextBlock>("bodyParts").Text.Contains("摘要 2 词") &&
+                            Find<TextBlock>("statisticsDetail").Text.Contains("表格 4 词") && doc.Content.Text == before,
+                            "Word table leaked into body " + bodyCount.Text + Find<TextBlock>("statisticsDetail").Text);
+                        RenderProfilePage(pane, "stats-body", "bodyTotal");
                         const string segment = "At 300K, x = 5 in MoS2.";
                         const string body = segment + " Another 600K.  Extra space. $800K$\rReferences\r900K\r";
                         doc.Content.Text = body;
@@ -916,26 +1063,48 @@ namespace ManuscriptGuide.RegressionTests
                         await pane.RunReviewCommandAsync(ReviewCommand.Formatting);
                         doc.Range(0, 5).Select();
                         ((Button)pane.FindName("btnSample")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        CheckBackup(pane.ReadFormatOptions().FontSize == 11 && !apply.IsEnabled &&
+                        CheckBackup(pane.ReadFormatOptions().FontSize == 11 && !pane.HasFormattingPreview && apply.IsEnabled &&
                             message.Text.Contains("已读取"), "sampling did not populate fields " + message.Text);
                         presets.SelectedIndex = 3;
                         await pane.RunFormattingAsync(false);
                         CheckBackup(apply.IsEnabled && message.Text.Contains("14") && doc.Range(0, 5).Font.Size == 11,
                             "preview changed or missed the selection " + message.Text);
                         ((CheckBox)pane.FindName("useBefore")).IsChecked = false;
-                        CheckBackup(!apply.IsEnabled && presets.SelectedIndex == 0, "stale preset");
+                        CheckBackup(!pane.HasFormattingPreview && apply.IsEnabled && presets.SelectedIndex == 0, "stale preset");
                         await pane.RunFormattingAsync(false);
                         doc.Range(7, 11).Select();
                         await pane.RunFormattingAsync(true);
-                        CheckBackup(!apply.IsEnabled && doc.Content.Font.Size == 11 &&
+                        CheckBackup(!pane.HasFormattingPreview && doc.Content.Font.Size == 11 &&
                             EventBus.CurrentReviewState.CanNavigate, "stale selection wrote or discarded results");
                         doc.Range(0, 5).Select();
                         await pane.RunFormattingAsync(false);
                         await pane.RunFormattingAsync(true);
-                        CheckBackup(!apply.IsEnabled && doc.Range(0, 5).Font.Size == 14 &&
+                        CheckBackup(!pane.HasFormattingPreview && doc.Range(0, 5).Font.Size == 14 &&
                             doc.Range(7, 11).Font.Size == 11 && !EventBus.CurrentReviewState.CanNavigate,
                             "apply failed " + message.Text);
                         CheckBackup(doc.Undo(1) && doc.Content.Font.Size == 11 && notices.Count == 0, "undo");
+                        // The preceding custom edit already selected "Custom". Selecting
+                        // index zero again leaves the 14 pt and paragraph options checked.
+                        CheckBackup(presets.SelectedIndex == 0 && pane.ReadFormatOptions().FontSize == 14,
+                            "Word undo should not silently clear other selected formatting options");
+                        ((DockPanel)presets.Parent).Children.OfType<Button>().Single(b => (string)b.Content == "重置")
+                            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        CheckBackup(!apply.IsEnabled, "reset did not clear the previous formatting options");
+                        doc.Range(0, 5).Select();
+                        var fonts = (ComboBox)pane.FindName("fmtLatin");
+                        var oldLatin = doc.Range(0, 5).Font.NameAscii;
+                        var oldEastAsian = doc.Range(0, 5).Font.NameFarEast;
+                        var adjacent = doc.Range(7, 11).Font.NameAscii;
+                        fonts.SelectedItem = "Arial";
+                        CheckBackup(apply.IsEnabled && !pane.HasFormattingPreview && fonts.SelectedIndex >= 0 &&
+                            ((CheckBox)pane.FindName("useLatin")).IsChecked == true, "direct font disabled");
+                        await pane.RunFormattingAsync(true);
+                        CheckBackup(doc.Range(0, 5).Font.NameAscii == "Arial", "direct Latin font " + message.Text);
+                        CheckBackup(doc.Range(0, 5).Font.NameFarEast == oldEastAsian, "changed East Asian font");
+                        CheckBackup(doc.Range(0, 5).Font.Size == 11, "changed unrelated size");
+                        CheckBackup(doc.Range(7, 11).Font.NameAscii == adjacent, "changed adjacent text");
+                        CheckBackup(doc.Undo(1) && doc.Range(0, 5).Font.NameAscii == oldLatin,
+                            "direct font undo failed " + message.Text);
                     }
                 }
                 finally

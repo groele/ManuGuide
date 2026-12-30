@@ -2,7 +2,7 @@
 # and are intentionally serialized. Each invocation owns a fresh output folder.
 [CmdletBinding()]
 param(
-    [ValidateSet('Core', 'Word', 'Versions', 'All', 'Workflow', 'EditingWord', 'RecoveryWord', 'InsightsWord', 'Full')]
+    [ValidateSet('Core', 'Word', 'Versions', 'All', 'Workflow', 'EditingWord', 'RecoveryWord', 'InsightsWord', 'ManuscriptWord', 'SubmissionWord', 'BatchWord', 'ScopeWord', 'Full')]
     [string]$Group = 'Core',
     [string]$TestExecutable = (Join-Path $PSScriptRoot 'ManuscriptGuide.RegressionTests\bin\Release\ManuscriptGuide.RegressionTests.exe'),
     [switch]$Render
@@ -26,6 +26,10 @@ if ($Group -in 'Word', 'All') {
 if ($Group -eq 'Versions') { $suites += 'versions' }
 if ($Group -eq 'All') { $suites += 'versions --word' }
 if ($Group -eq 'InsightsWord') { $suites += 'insights-word' }
+if ($Group -eq 'ManuscriptWord') { $suites += 'manuscript-word' }
+if ($Group -eq 'SubmissionWord') { $suites += 'submission --word' }
+if ($Group -eq 'BatchWord') { $suites += 'titles-word' }
+if ($Group -eq 'ScopeWord') { $suites += 'scope-word' }
 if ($Group -eq 'RecoveryWord') { $suites += 'paragraph-word', 'timeline-word' }
 # The broad suites already contain the review, version, manuscript and backup
 # checks. Keep the additional stand-alone Word cases in separate STA processes.

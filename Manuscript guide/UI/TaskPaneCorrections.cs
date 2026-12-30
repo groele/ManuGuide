@@ -25,7 +25,14 @@ namespace Manuscript_guide.UI
             string issueId = btn.Tag as string;
             if (string.IsNullOrEmpty(issueId)) return;
 
-            AcceptIssue(currentIssues.Find(x => x.IssueId == issueId), advanceOption.IsChecked);
+            var issue = currentIssues.Find(x => x.IssueId == issueId);
+            if (issue?.CanConfirmInBatch == true)
+            {
+                if (OfferBatchRefresh || CanPreviewBatch) OpenBatch_Click(sender, e);
+                else ShowToast("请先重新检查当前范围。");
+                return;
+            }
+            AcceptIssue(issue, advanceOption.IsChecked);
         }
 
         private void AcceptIssue(IssueItem issue, bool advance)

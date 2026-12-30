@@ -5,7 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              mc:Ignorable="d"
-             d:DesignHeight="700" d:DesignWidth="376"
+             d:DesignHeight="700" d:DesignWidth="388"
              Background="{DynamicResource PaneSurface}" FontSize="13" Foreground="{DynamicResource PaneText}"
              FontFamily="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI" UseLayoutRounding="True"
              TextOptions.TextFormattingMode="Display" PreviewKeyDown="Pane_PreviewKeyDown">
@@ -320,6 +320,12 @@
                         </UniformGrid>
                         <Expander x:Name="lengthOptions" Foreground="{DynamicResource PaneText}" Header="篇幅目标" Margin="0,12,0,0">
                             <StackPanel Margin="0,7,0,0">
+                                <ComboBox x:Name="lengthScope" SelectedIndex="0" MinHeight="30" Margin="0,0,0,6"
+                                          AutomationProperties.Name="篇幅目标统计范围" SelectionChanged="LengthUnit_Changed">
+                                    <ComboBoxItem Content="正文（跟随方法选项）"/>
+                                    <ComboBoxItem Content="摘要"/>
+                                    <ComboBoxItem Content="全文"/>
+                                </ComboBox>
                                 <TextBlock Text="目标上限（本窗口）" Foreground="{DynamicResource PaneSecondary}" Margin="0,0,0,4"/>
                                 <DockPanel>
                                     <ComboBox x:Name="lengthUnit" DockPanel.Dock="Right" SelectedIndex="0" Width="98" Margin="6,0,0,0"
@@ -340,8 +346,23 @@
                         <StackPanel x:Name="statisticsResult" Visibility="Collapsed">
                             <Border Background="{DynamicResource PaneHover}" CornerRadius="5" Padding="12,10" Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock x:Name="statisticsTotal" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PaneAccent}"/>
-                                    <TextBlock x:Name="statisticsDetail" Margin="0,6,0,0" TextWrapping="Wrap" LineHeight="21"/>
+                                    <StackPanel x:Name="bodySummary">
+                                        <DockPanel Margin="0,0,0,5">
+                                            <CheckBox x:Name="includeMethods" Content="计入方法" IsChecked="True" DockPanel.Dock="Right"
+                                                      VerticalAlignment="Center" Click="CountMethods_Click" Padding="4,0,0,0"/>
+                                            <TextBlock Text="正文估算" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBlock x:Name="bodyTotal" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneAccent}"/>
+                                        <TextBlock x:Name="bodyParts" Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="20"/>
+                                        <TextBlock x:Name="bodyNote" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap" LineHeight="18"
+                                                   Foreground="{DynamicResource PaneSecondary}"/>
+                                        <Separator Background="{DynamicResource PaneLine}" Margin="0,9,0,7"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="statisticsTotal" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <Expander Header="统计明细" Margin="0,6,0,0" Foreground="{DynamicResource PaneText}">
+                                        <TextBlock x:Name="statisticsDetail" Margin="0,5,0,0" TextWrapping="Wrap" LineHeight="21"/>
+                                    </Expander>
                                 </StackPanel>
                             </Border>
                             <DockPanel x:Name="chapterHeader" Margin="0,0,0,5">
@@ -361,7 +382,7 @@
                             <Button Content="复制摘要" Click="InsightsCopy_Click" Tag="statistics" Style="{StaticResource SoftButton}" Margin="0,12,0,5"/>
                         </StackPanel>
                         <Separator Margin="0,9,0,10" Background="{DynamicResource PaneLine}"/>
-                        <TextBlock Text="章节按常见中英文独立标题划分，不含标题本身。总量包含标题。纯数字不计入英文词。" FontSize="12" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource PaneSecondary}"/>
+                        <TextBlock Text="正文按已识别的引言、结果、讨论、结论等章节估算，方法可选。摘要、图表注、表格文字、文后材料和章节标题另计。全文含标题。英文词不计纯数字。具体要求以目标期刊为准。" FontSize="12" TextWrapping="Wrap" LineHeight="19" Foreground="{DynamicResource PaneSecondary}"/>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -406,11 +427,15 @@
             </Grid>
 
             <Grid x:Name="panelRepairs" AutomationProperties.Name="修复与清理" Tag="repairs" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <ScrollViewer x:Name="repairScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16,16,16,20">
                     <StackPanel>
                         <local:BatchRulePicker x:Name="batchPicker" Margin="0" Visibility="Collapsed"
                                                ApplyRequested="ApplyBatchRules_Click"/>
-                        <TextBlock x:Name="repairHeading" Text="当前校对" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock x:Name="repairHeading" Text="批量修复" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="repairSummary" TextWrapping="Wrap" LineHeight="20" Foreground="{DynamicResource PaneSecondary}" Margin="0,0,0,14"/>
                         <Button x:Name="btnInspectReview" Click="RepairPage_Click" Content="继续核对建议" MinHeight="34"/>
                         <UniformGrid x:Name="repairFilters" Rows="1" Margin="-4,8,-4,0">
@@ -436,6 +461,7 @@
                         </Button>
                     </StackPanel>
                 </ScrollViewer>
+                <Border x:Name="repairActionHost" Grid.Row="1"/>
             </Grid>
             <Grid x:Name="panelActiveScan" AutomationProperties.Name="校对结果" Tag="active" Visibility="Collapsed">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -512,13 +538,15 @@
                                     <TextBlock x:Name="rescanLabel" Text="重新检查" Margin="6,0,0,0" Visibility="Collapsed"/>
                                 </StackPanel>
                             </Button>
-                            <WrapPanel>
-                                <Button x:Name="btnFixAllModule" Style="{StaticResource PrimaryButton}" Padding="8,5" Content="批量修复" Margin="0,0,6,0"
-                                        MinHeight="32" IsEnabled="False" Click="FixAllModule_Click" ToolTip="只修改当前筛选中不冲突的可修复项。"/>
-                                <Button x:Name="btnChooseBatch" Content="选规则" MinHeight="32" Click="ChooseBatch_Click"
-                                        Foreground="{DynamicResource PaneAccent}" BorderBrush="{DynamicResource PaneLine}"
-                                        ToolTip="按规则多选，预览本次批量修复" Padding="8,5"/>
-                            </WrapPanel>
+                            <Grid HorizontalAlignment="Left">
+                                <Button x:Name="btnRefreshBatch" Style="{StaticResource PrimaryButton}" Padding="9,5" MinHeight="32"
+                                        Content="批量修复…" Visibility="Collapsed" Click="OpenBatch_Click"
+                                        ToolTip="重新检查当前范围，再核对分组。打开预览不会修改正文。"/>
+                                <Button x:Name="btnFixAllModule" Style="{StaticResource PrimaryButton}" Padding="9,5" Content="批量修复"
+                                        MinHeight="32" IsEnabled="False" Click="OpenBatch_Click"/>
+                                <Button x:Name="btnBatchReason" Content="查看跳过原因" MinHeight="32" Click="OpenBatch_Click"
+                                        Visibility="Collapsed" Style="{StaticResource SoftButton}" Padding="9,5"/>
+                            </Grid>
                         </DockPanel>
                         <DockPanel x:Name="panelReviewNotes" Margin="0,7,0,0">
                             <Button DockPanel.Dock="Right" x:Name="btnRestoreIgnored" Style="{StaticResource GhostButton}" Click="RestoreIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="恢复忽略"/>
@@ -613,6 +641,13 @@
                                     <Setter TargetName="chipText" Property="Text" Value="需确认"/>
                                     <Setter TargetName="accept" Property="Content" Value="查看原因"/>
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding CanConfirmInBatch}" Value="True">
+                                    <Setter TargetName="accept" Property="Content" Value="批量确认…"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                                    <Setter TargetName="chipText" Property="Foreground" Value="{DynamicResource PaneWarning}"/>
+                                    <Setter TargetName="chipText" Property="Text" Value="标题 · 默认保留"/>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding IsJournalNote}" Value="True">
                                     <Setter TargetName="manualHint" Property="Visibility" Value="Visible"/>
                                     <Setter TargetName="comparison" Property="Visibility" Value="Collapsed"/>
@@ -694,7 +729,7 @@
                                     ToolTip="读取所选文字的一致格式。选择另一段后预览并应用，混合值和不支持的选项自动跳过。"/>
                             <TextBlock FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Text="选区排版"/>
                         </DockPanel>
-                        <TextBlock Text="选中正文，勾选需要调整的项目。" LineHeight="20" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,8,0,10"/>
+                        <TextBlock Text="选中正文，直接选择格式即可自动勾选。" LineHeight="20" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,8,0,10"/>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="重置" Click="ResetFormatting_Click" Style="{StaticResource GhostButton}" Margin="6,0,0,0"/>
                             <ComboBox x:Name="formatPreset" SelectedIndex="0" DropDownOpened="FormatPreset_Opened" AutomationProperties.Name="排版预设" SelectionChanged="FormatPreset_Changed">
@@ -746,19 +781,19 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useLatin" Content="西文字体" AutomationProperties.Name="调整西文字体"/>
-                            <ComboBox x:Name="fmtLatin" FontSize="12" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useLatin}"
+                            <ComboBox x:Name="fmtLatin" FontSize="12" Grid.Column="1"
                                       AutomationProperties.Name="西文字体" Style="{StaticResource LocalFontPicker}"/>
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useEastAsian" Content="中文字体" AutomationProperties.Name="调整中文字体"/>
-                            <ComboBox x:Name="fmtEastAsian" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useEastAsian}"
+                            <ComboBox x:Name="fmtEastAsian" Grid.Column="1"
                                       AutomationProperties.Name="中文字体" Style="{StaticResource LocalFontPicker}"/>
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useSize" Content="字号（磅）" AutomationProperties.Name="调整字号（磅）"/>
-                            <ComboBox x:Name="fmtSize" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useSize}"
+                            <ComboBox x:Name="fmtSize" Grid.Column="1"
                                       AutomationProperties.Name="字号（磅）" IsEditable="True" SelectedIndex="4">
                                 <ComboBoxItem Content="9"/><ComboBoxItem Content="10"/><ComboBoxItem Content="10.5"/><ComboBoxItem Content="11"/><ComboBoxItem Content="12"/><ComboBoxItem Content="14"/><ComboBoxItem Content="16"/><ComboBoxItem Content="18"/><ComboBoxItem Content="20"/><ComboBoxItem Content="22"/><ComboBoxItem Content="24"/><ComboBoxItem Content="26"/><ComboBoxItem Content="28"/><ComboBoxItem Content="32"/><ComboBoxItem Content="36"/>
                             </ComboBox>
@@ -770,7 +805,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useAlignment" Content="对齐方式" AutomationProperties.Name="调整对齐方式"/>
-                            <ComboBox x:Name="fmtAlignment" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useAlignment}"
+                            <ComboBox x:Name="fmtAlignment" Grid.Column="1"
                                       AutomationProperties.Name="对齐方式" IsEditable="False" SelectedIndex="0">
                                 <ComboBoxItem Content="左对齐"/><ComboBoxItem Content="居中"/><ComboBoxItem Content="右对齐"/><ComboBoxItem Content="两端对齐"/>
                             </ComboBox>
@@ -778,7 +813,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useSpacing" Content="行距（倍）" AutomationProperties.Name="调整行距（倍）"/>
-                            <ComboBox x:Name="fmtSpacing" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useSpacing}"
+                            <ComboBox x:Name="fmtSpacing" Grid.Column="1"
                                       AutomationProperties.Name="行距（倍）" IsEditable="True" SelectedIndex="3">
                                 <ComboBoxItem Content="1"/><ComboBoxItem Content="1.15"/><ComboBoxItem Content="1.25"/><ComboBoxItem Content="1.5"/><ComboBoxItem Content="2"/><ComboBoxItem Content="2.5"/><ComboBoxItem Content="3"/>
                             </ComboBox>
@@ -786,7 +821,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useBefore" Content="段前（磅）" AutomationProperties.Name="调整段前（磅）"/>
-                            <ComboBox x:Name="fmtBefore" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useBefore}"
+                            <ComboBox x:Name="fmtBefore" Grid.Column="1"
                                       AutomationProperties.Name="段前（磅）" IsEditable="True" SelectedIndex="0">
                                 <ComboBoxItem Content="0"/><ComboBoxItem Content="3"/><ComboBoxItem Content="6"/><ComboBoxItem Content="8"/><ComboBoxItem Content="10"/><ComboBoxItem Content="12"/><ComboBoxItem Content="18"/><ComboBoxItem Content="24"/>
                             </ComboBox>
@@ -794,7 +829,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useAfter" Content="段后（磅）" AutomationProperties.Name="调整段后（磅）"/>
-                            <ComboBox x:Name="fmtAfter" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useAfter}"
+                            <ComboBox x:Name="fmtAfter" Grid.Column="1"
                                       AutomationProperties.Name="段后（磅）" IsEditable="True" SelectedIndex="0">
                                 <ComboBoxItem Content="0"/><ComboBoxItem Content="3"/><ComboBoxItem Content="6"/><ComboBoxItem Content="8"/><ComboBoxItem Content="10"/><ComboBoxItem Content="12"/><ComboBoxItem Content="18"/><ComboBoxItem Content="24"/>
                             </ComboBox>
@@ -802,7 +837,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useIndent" Content="首行（字符）" AutomationProperties.Name="调整首行（字符）"/>
-                            <ComboBox x:Name="fmtIndent" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useIndent}"
+                            <ComboBox x:Name="fmtIndent" Grid.Column="1"
                                       AutomationProperties.Name="首行（字符）" IsEditable="True" SelectedIndex="2">
                                 <ComboBoxItem Content="0"/><ComboBoxItem Content="1"/><ComboBoxItem Content="2"/><ComboBoxItem Content="2.5"/><ComboBoxItem Content="3"/><ComboBoxItem Content="4"/>
                             </ComboBox>
@@ -814,7 +849,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useNext" Content="与下段同页" AutomationProperties.Name="调整与下段同页"/>
-                            <ComboBox x:Name="fmtNext" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useNext}"
+                            <ComboBox x:Name="fmtNext" Grid.Column="1"
                                       AutomationProperties.Name="与下段同页" IsEditable="False" SelectedIndex="0">
                                 <ComboBoxItem Content="是"/><ComboBoxItem Content="否"/>
                             </ComboBox>
@@ -822,7 +857,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useTogether" Content="段中不分页" AutomationProperties.Name="调整段中不分页"/>
-                            <ComboBox x:Name="fmtTogether" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useTogether}"
+                            <ComboBox x:Name="fmtTogether" Grid.Column="1"
                                       AutomationProperties.Name="段中不分页" IsEditable="False" SelectedIndex="0">
                                 <ComboBoxItem Content="是"/><ComboBoxItem Content="否"/>
                             </ComboBox>
@@ -831,7 +866,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useWidow" Content="孤行控制" AutomationProperties.Name="调整孤行控制"
                                       ToolTip="避免段落的首行或末行单独出现在一页。"/>
-                            <ComboBox x:Name="fmtWidow" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useWidow}"
+                            <ComboBox x:Name="fmtWidow" Grid.Column="1"
                                       AutomationProperties.Name="孤行控制" IsEditable="False" SelectedIndex="0">
                                 <ComboBoxItem Content="是"/><ComboBoxItem Content="否"/>
                             </ComboBox>
@@ -854,7 +889,7 @@
                             </ComboBox>
                         </Grid>
                         <ScrollViewer x:Name="formatMessageHost" MaxHeight="105" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <TextBlock x:Name="formatMessage" Text="先预览更改。应用后可按 Ctrl+Z 一次撤销。" TextWrapping="Wrap" Foreground="{DynamicResource PaneText}"
+                            <TextBlock x:Name="formatMessage" TextWrapping="Wrap" Foreground="{DynamicResource PaneText}"
                                        LineHeight="18" AutomationProperties.LiveSetting="Polite"/>
                         </ScrollViewer>
                         <UniformGrid Rows="1" Margin="-3,9,-3,0">
@@ -1163,7 +1198,7 @@
                                 <Button x:Name="btnSaveRule" Content="保存规则" Click="SaveJournalRule_Click" Style="{StaticResource PrimaryButton}"/>
                             </StackPanel>
                             <StackPanel x:Name="journalFormatFields" Visibility="Collapsed">
-                                <TextBlock Text="可分别保存正文、标题和图注等版式。选中目标文字后，在排版页预览并应用。" TextWrapping="Wrap"
+                                <TextBlock Text="可分别保存正文、标题和图注等版式。选中目标文字后可直接应用，也可以先预览。" TextWrapping="Wrap"
                                            Foreground="{DynamicResource PaneSecondary}" LineHeight="19" Margin="0,12,0,8"/>
                                 <ListBox x:Name="journalFormats" MinHeight="65" MaxHeight="210" AutomationProperties.Name="期刊排版方案"
                                          Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" Foreground="{DynamicResource PaneText}"
@@ -1293,10 +1328,11 @@
                                             ToolTip="有选区时统计选区，否则统计正文。选择术语后加入下方关键词。" MinHeight="31"/>
                                     <TextBlock Text="查找内容" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 </DockPanel>
-                                <TextBlock Text="多个词可用逗号、分号或换行分隔。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,4,0,9"/>
+                                <TextBlock Text="用逗号、分号或换行分隔多个词。按 Ctrl+Enter 查找并标记。" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" Margin="0,4,0,9"/>
                                 <TextBox x:Name="txtKeywordInput" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="170"
                                          Padding="7,6" BorderBrush="{DynamicResource PaneOutline}" BorderThickness="1" FontSize="12" Foreground="{DynamicResource PaneText}"
                                          VerticalScrollBarVisibility="Auto" AutomationProperties.Name="查找关键词"
+                                         PreviewKeyDown="KeywordInput_PreviewKeyDown" AutomationProperties.HelpText="按 Enter 换行，按 Ctrl+Enter 查找并标记。"
                                          ToolTip="输入一个或多个关键词。每个词最长 256 个字符，最多 2,000 个词。"/>
                                 <WrapPanel Margin="0,12,0,0">
                                     <CheckBox x:Name="chkCaseSensitive" Content="区分大小写" IsChecked="False" Margin="0,5,16,5"
@@ -1342,7 +1378,8 @@
                                         </RadioButton>
                                 </UniformGrid>
                                 <Button Content="查找并标记" Click="StartKeywordSearch_Click" Style="{StaticResource PrimaryButton}"
-                                        Padding="8,8" FontSize="12" ToolTip="找到匹配后替换上次的关键词标记。没有匹配时保留原标记。"/>
+                                        Padding="8,8" FontSize="12" AutomationProperties.AcceleratorKey="Ctrl+Enter"
+                                        ToolTip="Ctrl+Enter 查找并标记。找到匹配后替换上次的关键词标记。没有匹配时保留原标记。"/>
                                 <TextBlock Text="每次最多标记 300 处" HorizontalAlignment="Center" Foreground="{DynamicResource PaneSecondary}" Margin="0,7,0,0"/>
                             </StackPanel>
                         </Border>
@@ -1404,7 +1441,7 @@
                 </Grid.RowDefinitions>
                 <ScrollViewer x:Name="settingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="12,0,12,3">
-                        <TextBlock x:Name="settingsWarning" TextWrapping="Wrap" Foreground="{DynamicResource PaneWarning}" Margin="2,3,2,8" Visibility="Collapsed" LineHeight="18"/>
+                        <TextBlock x:Name="settingsWarning" TextWrapping="Wrap" Foreground="{DynamicResource PaneWarning}" Margin="2,3,2,8" Visibility="Collapsed" LineHeight="18" AutomationProperties.LiveSetting="Polite"/>
                         <DockPanel>
                             <Button x:Name="btnVersionLookup" DockPanel.Dock="Right" Content="找回原路径版本…" Padding="5,2"
                                     Click="ManuscriptVersions_Click" Margin="2,7,0,3" Style="{StaticResource GhostButton}"
@@ -1500,9 +1537,12 @@
                                 <DockPanel ToolTip="从缩写首次出现到给出定义之间，允许间隔的最大字符数。">
                                     <TextBlock DockPanel.Dock="Right" Text="字符" Foreground="{DynamicResource PaneSecondary}" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                     <TextBox x:Name="txtAcronymLag" DockPanel.Dock="Right" Text="1000" Width="66" HorizontalContentAlignment="Center"
-                                             Style="{StaticResource SettingsInput}" AutomationProperties.Name="缩写定义允许间隔的字符数"/>
+                                             Style="{StaticResource SettingsInput}" AutomationProperties.Name="缩写定义允许间隔的字符数"
+                                             TextChanged="AcronymLag_Changed" AutomationProperties.HelpText="请输入零或正整数。"/>
                                     <TextBlock Text="缩写定义间隔" Foreground="{DynamicResource PaneSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,5,0"/>
                                 </DockPanel>
+                                <TextBlock x:Name="acronymLagError" Text="缩写定义间隔需要填写零或正整数。" Visibility="Collapsed"
+                                           Foreground="{DynamicResource PaneWarning}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource SettingsCard}">

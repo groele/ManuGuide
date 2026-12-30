@@ -10,7 +10,7 @@ namespace Manuscript_guide.Services
         private const int TextBudget = 4000000, ParagraphBudget = 100000, AbstractBudget = 32768, KeywordBudget = 4096;
         private static readonly char[] Breaks = { '\r', '\n', '\v', '\f', '\a', '\u2028', '\u2029' };
         private static readonly char[] Separators = { ':', '：', '—', '–', '.', '。', '\t' };
-        private enum Part { None, English, Chinese, Intro, Other, Refs, Keywords, Data, Interests, Authors, Funding }
+        internal enum Part { None, English, Chinese, Intro, Other, Refs, Keywords, Data, Interests, Authors, Funding }
         private static readonly Dictionary<string, Part> Names = BuildNames();
         private static readonly bool[] HeadingInitials = BuildHeadingInitials();
         private static readonly string[] Labels = { "关键词", "数据可用性", "利益冲突", "作者贡献", "资助信息" };
@@ -412,7 +412,7 @@ namespace Manuscript_guide.Services
             return text.Substring(start, length);
         }
 
-        private static Part Heading(string text, int start, int end, bool extended, out int body)
+        internal static Part Heading(string text, int start, int end, bool extended, out int body)
         {
             body = end;
             int p = start;

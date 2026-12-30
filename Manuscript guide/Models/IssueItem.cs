@@ -17,6 +17,9 @@ namespace Manuscript_guide.Models
         private bool _hasBatchConflict;
 
         public bool IsExplanationOpen { get; set; }
+        // Refreshed on the Word dispatcher for every review, including cache hits.
+        public bool IsHeading { get; internal set; }
+        internal bool TitleUnknown { get; set; }
 
         public bool HasBatchConflict
         {
@@ -58,6 +61,49 @@ namespace Manuscript_guide.Models
                 if (acronym || c < 'a' || c > 'z') return false;
             }
             return true;
+        }
+
+        // Review-only suggestions may enter an explicit, unchecked batch.
+        // A diagnostic description or an acronym expansion is never replacement text.
+        public bool CanConfirmInBatch
+        {
+            get
+            {
+                if (CanAutoFix || IsFixed || IsIgnored || Start < 0 || End <= Start ||
+                    string.IsNullOrEmpty(OriginalText) || OriginalText.Length != End - Start ||
+                    string.IsNullOrEmpty(RecommendFix) || OriginalText.Length > 512 || RecommendFix.Length > 512)
+                    return false;
+                switch (RuleId)
+                {
+                    case "cap.casing_consistency":
+                        if (!TryGetExclusion(out _, out _) || OriginalText == RecommendFix ||
+                            !string.Equals(OriginalText, RecommendFix, StringComparison.OrdinalIgnoreCase)) return false;
+                        foreach (char c in RecommendFix)
+                            if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z')) return false;
+                        return true;
+                    case "dash.academic_hyphen_endash":
+                        return Type == "dash" && Subtype == "HyphenToEnDash" && OriginalText.Contains("-") &&
+                            RecommendFix == OriginalText.Replace("-", "–");
+                    case "ital.variable_italic":
+                        return Type == "ital" && Subtype == "VariableItalic" && OriginalText.Length == 1 &&
+                            char.IsLetter(OriginalText[0]) && OriginalText == RecommendFix;
+                    case "word.data_plural_agreement":
+                        if (Type != "word" || Subtype != "DataPluralAgreement") return false;
+                        int space = OriginalText.LastIndexOf(' ');
+                        if (space < 0) return false;
+                        string prefix = OriginalText.Substring(0, space);
+                        if (!prefix.Equals("data", StringComparison.OrdinalIgnoreCase) &&
+                            !prefix.Equals("the data", StringComparison.OrdinalIgnoreCase)) return false;
+                        switch (OriginalText.Substring(space + 1).ToLowerInvariant())
+                        {
+                            case "is": return RecommendFix == prefix + " are";
+                            case "has": return RecommendFix == prefix + " have";
+                            case "was": return RecommendFix == prefix + " were";
+                            default: return false;
+                        }
+                    default: return false;
+                }
+            }
         }
 
         public string ExclusionLabel => TryGetExclusion(out _, out bool acronym)
