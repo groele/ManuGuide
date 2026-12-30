@@ -147,6 +147,11 @@ namespace Manuscript_guide.UI
                     args.Handled = true;
                 }, (sender, args) => args.CanExecute = search.IsVisible && search.IsEnabled && !owner.BusyForBackup));
             }
+            // The transient scan result must not cover the fixed approval
+            // button or its warning when the preview is scrolled.
+            if (page == owner.panelRepairs)
+                owner.repairActionHost.SizeChanged += (s, e) =>
+                    notice.Margin = new Thickness(12, 0, 12, System.Math.Max(20, e.NewSize.Height + 8));
             cancel.Click += cancelOperation;
             Link(status, VisibilityProperty, owner.btnCancelOperation, "Visibility");
             Link(cancel, IsEnabledProperty, owner.btnCancelOperation, "IsEnabled");

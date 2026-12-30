@@ -244,6 +244,71 @@ namespace ManuscriptGuide.RegressionTests
                         "acronym descriptions treated as corrections");
                 }
             });
+            Run("One pending occurrence can be added without approving its group, then explicitly expanded", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings { CasingRatioThreshold = 70 }))
+                {
+                    string text = "We study " + string.Concat(Enumerable.Repeat("signal ", 40)) + "Signal Signal Signal.";
+                    var rows = IssueMetadataService.EnrichAll(ScanText("cap", text));
+                    var source = CreateSnapshot(text);
+                    var plan = ReviewPlan.Create(rows, "", ReviewFilter.All);
+                    var picker = new BatchRulePicker();
+                    picker.Display(plan, "大小写", source);
+                    var host = new Border { Background = SystemColors.WindowBrush, Child = picker };
+                    var list = (ListBox)picker.FindName("previewList");
+                    var groups = (ListBox)picker.FindName("rules");
+                    int requests = 0;
+                    picker.ApplyRequested += (s, e) => requests++;
+                    RenderProfileElement(host, 300, 1000, "batch-one-pending");
+                    AssertTrue(rows.Count == 3 && picker.Approved(plan, source).Count == 0, "pending fixture");
+                    BatchToggle(list, "仅加入此处").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    RenderProfileElement(host, 300, 1000, "batch-one-added");
+                    AssertTrue(picker.Approved(plan, source).SetEquals(new[] { rows[0] }) &&
+                        picker.Omitted.Count == 2 && requests == 0, "single opt in widened the write set");
+                    BatchToggle(groups, "加入整组").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AssertTrue(picker.Approved(plan, source).SetEquals(rows) && requests == 0, "whole group selection wrote text");
+                }
+            });
+            Run("Limit preview to displayed matches never adds a skipped row, hidden title or unchecked group", () =>
+            {
+                string text = "A₂ A₂ A₂ B₂ B₂ B₂ C₂ C₂ C₂";
+                var source = CreateSnapshot(text);
+                var rows = Enumerable.Range(0, 9).Select(i => Row(i * 3, text.Substring(i * 3, 2), text[i * 3] + "2")).ToArray();
+                rows[8].IsHeading = true;
+                var picker = new BatchRulePicker();
+                var plan = ReviewPlan.Create(rows, "", ReviewFilter.All);
+                picker.Display(plan, "角标", source);
+                var list = (ListBox)picker.FindName("previewList");
+                var limit = (Button)picker.FindName("limitToShown");
+                var hidden = (TextBlock)picker.FindName("hiddenSummary");
+                var search = (TextBox)picker.FindName("previewSearch");
+                var host = new Border { Background = SystemColors.WindowBrush, Child = picker };
+                int requests = 0;
+                picker.ApplyRequested += (s, e) => requests++;
+                RenderProfileElement(host, 320, 1050, "batch-limit-start");
+                ((Button)picker.FindName("viewTitles")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                host.UpdateLayout();
+                BatchToggle(list, "加入标题").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ((ComboBox)picker.FindName("previewFilter")).SelectedIndex = 0;
+                search.Text = "A₂";
+                host.UpdateLayout();
+                BatchToggle(list, "本次跳过").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                RenderProfileElement(host, 320, 1050, "batch-limit-visible");
+                AssertTrue(limit.Visibility == Visibility.Visible && hidden.Text.Contains("6 处") &&
+                    picker.Approved(plan, source).Count == 8 && list.Items.Count == 3, "hidden warning or search changed selection");
+                limit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                search.Clear();
+                AssertTrue(requests == 0 && picker.Approved(plan, source).SetEquals(rows.Skip(1).Take(2)) &&
+                    hidden.Visibility == Visibility.Collapsed && limit.Visibility == Visibility.Collapsed, "narrowing granted a new item");
+                search.Text = "Nothing";
+                limit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                AssertTrue(picker.Approved(plan, source).Count == 2 && limit.Visibility == Visibility.Collapsed,
+                    "zero results silently cleared or expanded the batch");
+                search.Clear();
+                picker.Display(ReviewPlan.Create(rows, "A₂", ReviewFilter.All), "角标", source);
+                picker.Display(plan, "角标", source);
+                AssertTrue(picker.Approved(plan, source).SetEquals(rows.Skip(1).Take(2)), "filter reset widened narrowed draft");
+            });
             Run("Only exact body groups are granted and headings require individual opt in", () =>
             {
                 var source = CreateSnapshot("A₂ A₂ A₂ A₂ A₂ A₂ a₂");

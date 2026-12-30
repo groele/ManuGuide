@@ -147,18 +147,37 @@ namespace Manuscript_guide.UI
             catch (System.Runtime.InteropServices.COMException) { return null; }
         }
 
+        private readonly Func<bool> restorePaneWidths;
+
+        private void RestorePaneWidths_Click(object sender, RoutedEventArgs e)
+        {
+            if (restorePaneWidths == null || !IsCurrentWindow) return;
+            ShowToast(restorePaneWidths()
+                ? "已恢复所有模块的默认侧栏宽度。"
+                : "当前窗口已恢复，部分宽度设置未能清除。");
+        }
+
         public TaskPaneWPFControl() : this(null, null) { }
 
         internal TaskPaneWPFControl(Word.Application application, Action<string> notification)
             : this(application, notification, null, null) { }
 
         internal TaskPaneWPFControl(Word.Application application, Action<string> notification,
-            Action<string, string, FrameworkElement> open, Func<bool> current)
+            Action<string, string, FrameworkElement> open, Func<bool> current, Func<bool> restoreWidths = null)
         {
             host = application;
             currentWindow = current;
             notify = notification;
+            restorePaneWidths = restoreWidths;
             InitializeComponent();
+            btnRestoreWidths.IsEnabled = restorePaneWidths != null;
+            if (open == null)
+            {
+                void PositionNotice() => borderToast.Margin = new Thickness(0, 0, 0,
+                    panelRepairs.Visibility == Visibility.Visible ? Math.Max(56, repairActionHost.ActualHeight + 8) : 56);
+                repairActionHost.SizeChanged += (s, e) => PositionNotice();
+                panelRepairs.IsVisibleChanged += (s, e) => PositionNotice();
+            }
             ApplyPanePalette(SystemParameters.HighContrast);
             ShowRuntimeInfo();
             BuildHomePanel();

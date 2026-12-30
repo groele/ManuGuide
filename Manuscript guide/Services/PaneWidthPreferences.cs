@@ -95,6 +95,28 @@ namespace Manuscript_guide.Services
             return width;
         }
 
+        // Only clear this add-in's known, per-module preferences. A narrow
+        // frame or a manual resize never implicitly resets another module.
+        internal static bool RestoreDefaults(string directory = null)
+        {
+            bool complete = true;
+            foreach (string module in Modules)
+            {
+                var preference = new PaneWidthPreferences(module, directory);
+                if (preference.file == null) continue;
+                try { File.Delete(preference.file); }
+                catch (DirectoryNotFoundException) { }
+                catch (Exception ex) when (Expected(ex)) { Debug.WriteLine(ex); complete = false; }
+            }
+            return complete;
+        }
+
+        internal void RestoreSessionDefault()
+        {
+            preferred = Default;
+            Reset();
+        }
+
         internal void Reset()
         {
             lastFrame = lastWidth = lastUnits = 0;

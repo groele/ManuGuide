@@ -106,7 +106,7 @@
                                 <StackPanel Margin="5,0,0,0">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" Foreground="{DynamicResource PaneSecondary}"
-                                                   Text="{Binding Count, StringFormat={}{0} 处}"/>
+                                                   Text="{Binding CountLabel}"/>
                                         <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                                     </DockPanel>
                                     <TextBlock TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis" Margin="0,5,0,0"
@@ -115,11 +115,17 @@
                                     </TextBlock>
                                 </StackPanel>
                             </CheckBox>
+                            <WrapPanel HorizontalAlignment="Right">
                             <Button Content="{Binding Action}" Click="ApplyGroup_Click" IsEnabled="{Binding CanApply}"
                                     AutomationProperties.HelpText="{Binding AccessibleName}"
                                     Style="{DynamicResource GhostButton}" Foreground="{DynamicResource PaneAccent}"
                                     HorizontalAlignment="Right" Margin="0,2,0,0" Padding="6,3" MinHeight="26"
                                     ToolTip="立即修复本组中未跳过的正文位置，不处理标题和其他组"/>
+                            <Button Content="加入整组" Click="RestoreGroup_Click" Visibility="{Binding RestoreVisibility}"
+                                    Style="{DynamicResource GhostButton}" Foreground="{DynamicResource PaneAccent}"
+                                    Padding="6,3" Margin="0,2,0,0" MinHeight="26"
+                                    ToolTip="重新勾选本组的全部正文位置，不会直接修改稿件"/>
+                            </WrapPanel>
                           </StackPanel>
                         </Border>
                         <DataTemplate.Triggers>
@@ -156,6 +162,9 @@
                     <TextBlock x:Name="searchSummary" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
                                Foreground="{DynamicResource PaneSecondary}" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
+                <Button x:Name="limitToShown" Visibility="Collapsed" Click="LimitToShown_Click"
+                        HorizontalAlignment="Left" Style="{DynamicResource GhostButton}" Padding="4,4" Margin="0,2,0,0"
+                        Foreground="{DynamicResource PaneAccent}" ToolTip="只保留当前列表内已勾选的修改，其他位置本次跳过。清除查找不会重新加入。"/>
                 <TextBlock x:Name="previewHint" Foreground="{DynamicResource PaneSecondary}" FontSize="12"
                            TextWrapping="Wrap" Margin="0,5,0,4" LineHeight="18"/>
                 <ListBox x:Name="previewList" AutomationProperties.Name="按正文位置排列的改动预览"
@@ -253,6 +262,8 @@
                        AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneWarning}"/>
             <TextBlock x:Name="backupSummary" TextWrapping="Wrap" LineHeight="18" Margin="0,0,0,7" FontSize="12"
                        Foreground="{DynamicResource PaneSecondary}"/>
+            <TextBlock x:Name="hiddenSummary" Visibility="Collapsed" Margin="0,0,0,5" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource PaneWarning}" FontSize="12"/>
             <Button x:Name="applyRules" Click="Apply_Click" MinHeight="36" IsEnabled="False"
                     AutomationProperties.LiveSetting="Polite" Style="{DynamicResource PrimaryButton}"
                     ToolTip="只修复本次勾选且未跳过的位置，含单独加入的标题。预览查找不会缩小修复范围。"/>

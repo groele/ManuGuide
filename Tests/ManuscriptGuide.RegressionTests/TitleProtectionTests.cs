@@ -143,6 +143,86 @@ namespace ManuscriptGuide.RegressionTests
                 }
             });
 
+            RunBackupTest("Word narrows the visible repairs without changing a hidden group or a matching title", async root =>
+            {
+                var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                Word.Document doc = null;
+                TaskPaneWPFControl pane = null;
+                try
+                {
+                    var settings = new PluginSettings();
+                    settings.EnabledRules["global.auto_backup_before_bulk_fix"] = false;
+                    using (SettingsManager.UseReadSnapshot(settings))
+                    {
+                        app.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
+                        doc = app.Documents.Add();
+                        doc.Content.Text = "300K\rSamples at 300K 300K 300K 400K 400K 400K 400K 400K.";
+                        SetTitleTestStyle(doc, 1, Word.WdBuiltinStyle.wdStyleHeading1);
+                        SetTitleTestStyle(doc, 2, Word.WdBuiltinStyle.wdStyleNormal);
+                        string original = doc.Content.Text;
+                        var alerts = new System.Collections.Generic.List<string>();
+                        pane = new TaskPaneWPFControl(app, alerts.Add) { TimelineDirectory = Path.Combine(root, "Backups") };
+                        CheckBackup(await pane.RunScanAsync("data"), "scan failed");
+                        await pane.RunReviewCommandAsync(ReviewCommand.OpenRepairs);
+                        var picker = (BatchRulePicker)pane.FindName("batchPicker");
+                        var search = (TextBox)picker.FindName("previewSearch");
+                        var limit = (Button)picker.FindName("limitToShown");
+                        var apply = (Button)picker.FindName("applyRules");
+                        ((Expander)picker.FindName("preview")).IsExpanded = true;
+                        search.Text = "300K";
+                        RenderProfileElement(pane, 400, 1020, "batch-word-matches");
+                        CheckBackup(limit.Visibility == Visibility.Visible && limit.Content.ToString().Contains("3 处") &&
+                            apply.Content.ToString().Contains("8 处") && doc.Content.Text == original, "wrong filtered scope");
+                        limit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        search.Clear();
+                        RenderProfileElement(pane, 400, 1020, "batch-word-limited");
+                        CheckBackup(apply.Content.ToString().Contains("3 处") && doc.Content.Text == original &&
+                            limit.Visibility == Visibility.Collapsed, "clearing the query expanded the narrowed scope");
+                        await pane.ApplySelectedBatchAsync();
+                        string Status() => ((TextBlock)pane.FindName("txtFooterStatus")).Text + " " + string.Join("/", alerts);
+                        CheckBackup(doc.Content.Text == "300K\rSamples at 300 K 300 K 300 K 400K 400K 400K 400K 400K.\r" &&
+                            alerts.Count == 0, "changed title, hidden rows or wrong count " + Status() + " text=" + doc.Content.Text.Replace("\r", "|"));
+                        // Word commits one undo record per UI slice. The 32 ms budget
+                        // can split even three changes when COM calls are slow.
+                        int undos = 0;
+                        while (doc.Content.Text != original && undos < 3)
+                        {
+                            var prior = doc.Content.Text;
+                            CheckBackup(doc.Undo(1), "missing native undo record");
+                            ++undos;
+                            var current = doc.Content.Text;
+                            CheckBackup(current.Replace("300 K", "300K") == original && current.Length < prior.Length &&
+                                current.StartsWith("300K\r", StringComparison.Ordinal), "undo escaped the approved group");
+                        }
+                        CheckBackup(doc.Content.Text == original, "incomplete undo");
+                        Console.WriteLine("      Filtered batch: 3 matching body edits, untouched title and 5 hidden matches, undo records=" + undos);
+
+                        const string sentence = "We study signal signal signal signal signal signal signal signal Signal Signal.";
+                        doc.Content.Text = sentence;
+                        SetTitleTestStyle(doc, 1, Word.WdBuiltinStyle.wdStyleNormal);
+                        CheckBackup(await pane.RunScanAsync("cap"), "casing scan failed");
+                        await pane.RunReviewCommandAsync(ReviewCommand.OpenRepairs);
+                        RenderProfileElement(pane, 400, 940, "batch-word-one-pending");
+                        var first = BatchToggle((ListBox)picker.FindName("previewList"), "仅加入此处");
+                        CheckBackup(first != null && !apply.IsEnabled, "missing explicit per-location opt-in");
+                        first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        RenderProfileElement(pane, 400, 940, "batch-word-one-added");
+                        CheckBackup(apply.Content.ToString().Contains("1 处") && doc.Content.Text == sentence + "\r",
+                            "single opt-in applied or selected the whole group");
+                        await pane.ApplySelectedBatchAsync();
+                        CheckBackup(doc.Content.Text == sentence.Replace("Signal Signal.", "signal Signal.") + "\r" &&
+                            alerts.Count == 0, "individual opt-in changed a second match " + Status() + doc.Content.Text);
+                        CheckBackup(doc.Undo(1) && doc.Content.Text == sentence + "\r", "individual opt-in failed to undo");
+                    }
+                }
+                finally
+                {
+                    pane?.Shutdown();
+                    try { doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                    finally { if (app.Documents.Count == 0) app.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                }
+            });
+
             foreach (bool includeTitle in new[] { false, true })
                 RunBackupTest(includeTitle ? "Word explicitly includes only one selected title and undoes it" :
                     "Word automatic repair changes the body only and preserves title and heading styles", async root =>

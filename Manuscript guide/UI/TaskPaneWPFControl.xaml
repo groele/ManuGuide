@@ -1499,6 +1499,9 @@
                                 <ComboBoxItem Content="深色"/>
                             </ComboBox>
                         </DockPanel>
+                        <Button x:Name="btnRestoreWidths" Content="恢复所有侧栏默认宽度" Click="RestorePaneWidths_Click"
+                                Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Padding="4,5" Margin="0,-4,0,4"
+                                Foreground="{DynamicResource PaneAccent}" ToolTip="按显示缩放恢复所有模块的停靠宽度，保留主题、校对设置和稿件。"/>
                         <CheckBox x:Name="chkOpenPaneOnStartup" Content="启动 Word 时打开校对面板" Margin="2,6,0,12"/>
                         <Separator Margin="0,4,0,9" Background="{DynamicResource PaneLine}"/>
                         <DockPanel Margin="0,0,0,7">

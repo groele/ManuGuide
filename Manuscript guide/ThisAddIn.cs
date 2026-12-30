@@ -75,7 +75,7 @@ namespace Manuscript_guide
             internal TaskPaneWPFControl GetController()
             {
                 if (Controller == null)
-                    Controller = new TaskPaneWPFControl(owner.Application, null, Show, IsCurrent);
+                    Controller = new TaskPaneWPFControl(owner.Application, null, Show, IsCurrent, owner.RestorePaneWidths);
                 return Controller;
             }
 
@@ -141,6 +141,12 @@ namespace Manuscript_guide
             private void HostResized(object sender, EventArgs args) => QueueWidths(sender);
             private void LayoutChanged(object sender, EventArgs args) => ResetWidths();
             internal void ResetWidths() => QueueWidths(null);
+
+            internal void RestoreWidths()
+            {
+                foreach (var view in panes.Values) view.Width.RestoreSessionDefault();
+                ResetWidths();
+            }
 
             // Debounce host events across all modules. Only sample Word after
             // the resize settles, and start a fresh baseline after docking.
@@ -302,6 +308,13 @@ namespace Manuscript_guide
         {
             if (stopped || Application.Windows.Count == 0) return null;
             return Activate(Application.ActiveWindow).GetController();
+        }
+
+        private bool RestorePaneWidths()
+        {
+            bool saved = PaneWidthPreferences.RestoreDefaults();
+            foreach (var session in windows.Values.ToArray()) session.RestoreWidths();
+            return saved;
         }
 
         private void Review(ReviewCommand command) => Current()?.OnReviewRequested(command);

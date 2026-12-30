@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.0.4 - 2026-12-30
+
+- Restore the docked widths of all nine modules from the appearance settings. Respect the current display scale and available Word window width.
+- Allow individual opt-in within an unchecked batch group. Show the number of hidden edits in the fixed action bar and let users keep only selected matches.
+- Keep transient notices above the batch action bar. Show partial group counts and offer an explicit way to select the entire group again.
+- Recognize a keyword boundary after structured abstracts when there is no separate Introduction heading.
+- Align the offline CLI version with the add-in and support building both with the same private .NET Framework tools.
+
 ## v4.0.3 - 2026-12-30
 
 - Group fixes by original text, suggestion and formatting. Keep the action bar visible while scrolling, preview full-document repairs, and recheck the current scope after a single edit.

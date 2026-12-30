@@ -82,7 +82,7 @@ namespace Manuscript_guide.Services
             string title = null, target = null;
             Tally chapter = default;
             bool inSupplement = false, inReferences = false, inAbstract = false;
-            bool? introAhead = null;
+            bool? abstractBoundaryAhead = null;
             void Finish()
             {
                 if (title == null) return;
@@ -118,11 +118,12 @@ namespace Manuscript_guide.Services
                     if (end - start <= 256 && SubmissionSections.ContentsLine(text.Substring(start, end - start))) continue;
                     Part next = Classify(text, start, end, out int content, out bool intro);
                     // Standalone headings inside a structured abstract can repeat
-                    // Methods/Results. A later Introduction starts the manuscript.
+                    // Methods/Results. Keywords may end the abstract even when
+                    // the manuscript has no separate introduction heading.
                     if (inAbstract && !intro && (next == Part.Main || next == Part.Methods) && !HasIntroduction)
                     {
-                        if (!introAhead.HasValue) introAhead = HasIntroAhead(text, pos, token);
-                        if (introAhead.Value) continue;
+                        if (!abstractBoundaryAhead.HasValue) abstractBoundaryAhead = HasAbstractBoundaryAhead(text, pos, token);
+                        if (abstractBoundaryAhead.Value) continue;
                         Ambiguous = true;
                     }
                     if (next != Part.Unassigned)
@@ -163,17 +164,21 @@ namespace Manuscript_guide.Services
             Finish();
         }
 
-        private static bool HasIntroAhead(string text, int pos, CancellationToken token)
+        private static bool HasAbstractBoundaryAhead(string text, int pos, CancellationToken token)
         {
             for (int i = pos; i < text.Length;)
             {
                 token.ThrowIfCancellationRequested();
                 int end = text.IndexOfAny(Breaks, i);
                 if (end == -1) end = text.Length;
-                if (end > i && end - i <= 100)
+                int first = i;
+                while (first < end && char.IsWhiteSpace(text[first])) first++;
+                if (first < end && SubmissionStructure.Heading(text, first, end, true, out _) == Label.Keywords)
+                    return true;
+                if (end > first && end - first <= 100)
                 {
-                    string key = SubmissionSections.HeadingKey(text.Substring(i, end - i));
-                    if (SubmissionLength.Recognize(key) == Heading.Intro || key == "正文" || key == "MAIN TEXT") return true;
+                    string key = SubmissionSections.HeadingKey(text.Substring(first, end - first));
+                    if (SubmissionLength.Recognize(key) == Heading.Intro || key == "正文" || key == "MAIN TEXT" || key == "MAIN") return true;
                     if (SubmissionSections.IsEnd(key)) return false;
                 }
                 i = end + 1;

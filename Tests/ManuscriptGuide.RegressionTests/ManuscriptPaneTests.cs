@@ -114,6 +114,21 @@ namespace ManuscriptGuide.RegressionTests
                 var none = ManuscriptInsights.Read("No headings in this selection.\r", false, false, default);
                 AssertTrue(!none.HasBody && none.Words == 5, "substituted full text for unidentified body");
             });
+            Run("Keywords close a structured abstract even when the main text starts without Introduction", () =>
+            {
+                var data = ManuscriptInsights.Read("Abstract\rMethods\rSummary methods.\rResults\rSummary results.\r" +
+                    "  Keywords: light, dark\rMethods\rReal procedure.\rResults\rReal findings.\rReferences\rSmith.\r", false, false, default);
+                AssertTrue(data.Total(ManuscriptInsights.Part.Abstract).Words == 4 &&
+                    data.Total(ManuscriptInsights.Part.Main).Words == 2 && data.Total(ManuscriptInsights.Part.Methods).Words == 2 &&
+                    !data.HasIntroduction, "structured abstract inflated body or method count");
+                var chinese = ManuscriptInsights.Read("摘要\r方法\r样本\r结果\r显著\r关键词：分析\r结果\r正文内容\r参考文献\r", false, false, default);
+                AssertTrue(chinese.Total(ManuscriptInsights.Part.Abstract).Han == 4 &&
+                    chinese.Total(ManuscriptInsights.Part.Main).Han == 4 &&
+                    chinese.Total(ManuscriptInsights.Part.Methods).Empty, "abstract headings leaked into Chinese article");
+                var plain = ManuscriptInsights.Read("Abstract\rShort text.\rResults\rNo keywords here.\rReferences\rSmith.\r", false, false, default);
+                AssertTrue(plain.Total(ManuscriptInsights.Part.Main).Words == 3 && plain.Ambiguous,
+                    "a sentence mentioning keywords suppressed a possible real chapter");
+            });
             Run("Figure inventory separates supplementary series, pairs bilingual captions and flags missing references", () =>
             {
                 const string text = "See Figs. 1–3 and Table S1. See also [1].\rFigure 1. Data\r图 1. 数据\rFigure 3. More\r" +
@@ -265,6 +280,38 @@ namespace ManuscriptGuide.RegressionTests
                     File.WriteAllText(file, invalid);
                     CheckBackup(Open("rules").InitialWidth(1400) == 400, "unsafe width accepted");
                 }
+                return System.Threading.Tasks.Task.CompletedTask;
+            });
+            RunBackupTest("Restore all pane widths clears only known preferences, reapplies DPI and keeps drafts", root =>
+            {
+                var narrow = new PaneWidthPreferences("overview", root);
+                narrow.Observe(1400, 400);
+                narrow.Observe(1400, 280);
+                File.WriteAllText(Path.Combine(root, "format.dip"), "526");
+                File.WriteAllText(Path.Combine(root, "other.dip"), "640");
+                int resets = 0;
+                var pane = new TaskPaneWPFControl(null, _ => { }, null, () => true, () =>
+                {
+                    resets++;
+                    narrow.RestoreSessionDefault();
+                    return PaneWidthPreferences.RestoreDefaults(root);
+                });
+                try
+                {
+                    var button = (Button)pane.FindName("btnRestoreWidths");
+                    var search = (TextBox)pane.FindName("ruleSearch");
+                    search.Text = "单位";
+                    CheckBackup(button.IsEnabled && narrow.InitialWidth(1400, 144) == 420, "fixture width");
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    CheckBackup(resets == 1 && search.Text == "单位" && narrow.InitialWidth(1400, 144) == 600 &&
+                        narrow.InitialWidth(680, 144) == 510 && new PaneWidthPreferences("format", root).InitialWidth(1400) == 400 &&
+                        File.ReadAllText(Path.Combine(root, "other.dip")) == "640", "reset changed unrelated data or lost clamp");
+                    narrow.Observe(1400, 600, 144);
+                    narrow.Observe(1400, 675, 144);
+                    CheckBackup(new PaneWidthPreferences("overview", root).InitialWidth(1400, 144) == 675,
+                        "manual resizing no longer works after restoring defaults");
+                }
+                finally { pane.Shutdown(); }
                 return System.Threading.Tasks.Task.CompletedTask;
             });
             RunBackupTest("Docked widths scale with the monitor and keep the user size through a temporary clamp", root =>

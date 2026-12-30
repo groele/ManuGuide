@@ -17,19 +17,30 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.3/ManuscriptGuide_Setup_v4.0.3.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.3/SHA256SUMS.txt) · [4.0.3 发行说明](RELEASE_NOTES_v4.0.3.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.4/ManuscriptGuide_Setup_v4.0.4.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.4/SHA256SUMS.txt) · [4.0.4 发行说明](RELEASE_NOTES_v4.0.4.md) · [使用指南](Manuscript%20guide/README.md)
 
-## 4.0.3 · 分组批量修复、选区排版与正文估算
+## 4.0.4 · 缩小批量修改范围、恢复侧栏宽度
 
-安装包使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[操作与验收记录](docs/QA-v4.0.3.md)。
+安装包使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[操作与验收记录](docs/QA-v4.0.4.md)。
 
+- **只改一处**　在未勾选的组中，展开「逐项预览」并点「仅加入此处」。同组的其他位置保持跳过。
+- **只保留匹配项**　预览查找不改变勾选。若筛选外还有待修改项，底部会显示数量。点「仅保留显示的 N 处」再执行修复，就能排除未显示的项。
 - **批量修复**　在结果页顶部点「批量修复」，按原词、建议和格式分组。可点「仅修复此组」，或勾选多组后点底部固定的「修复所选项」。标题默认保留，可逐处加入。单条修改后可直接重新检查原范围并预览。
 - **选区排版**　选择字体或改变数值会勾选相应项。核对勾选范围后可直接应用。想只改字体而侧栏已有其他选项时，先点「重置」。
-- **文档统计**　正文、摘要、方法和全文分开显示。可切换是否计入方法，按目标期刊要求核对篇幅。
-- **侧栏显示**　默认宽度随显示缩放调整，分别记住各模块的宽度。
+- **文档统计**　正文、摘要、方法和全文分开显示。可切换是否计入方法。正文缺少引言标题时，明确的关键词行也能帮助区分结构式摘要和正文。
+- **侧栏显示**　默认宽度随显示缩放调整，分别记住各模块的宽度。需要恢复默认值时，在「校对设置 → 面板外观」下点「恢复所有侧栏默认宽度」。
 
 <details>
-<summary>查看批量修复和正文统计的侧栏实测图</summary>
+<summary>查看 4.0.4 批量修复的侧栏实测图</summary>
+
+| 只保留匹配的已选项 | 同组只改一处 |
+| --- | --- |
+| ![查找范围和筛选外的修改](docs/images/batch-filter-4.0.4.png) | ![同组中逐处确认](docs/images/batch-single-4.0.4.png) |
+
+</details>
+
+<details>
+<summary>查看 4.0.3 分组和正文统计示例</summary>
 
 | 勾选多组后，在底部一次修复 | 勾选「计入方法」调整正文口径 |
 | --- | --- |

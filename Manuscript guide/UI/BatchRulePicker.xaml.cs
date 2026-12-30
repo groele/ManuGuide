@@ -25,6 +25,8 @@ namespace Manuscript_guide.UI
             public string Description { get; set; }
             public int Count => Items.Length;
             public int Remaining => Count - skipped;
+            public string CountLabel => skipped == 0 ? $"{Count} 处" : $"{Remaining}/{Count} 处";
+            public Visibility RestoreVisibility => skipped == 0 ? Visibility.Collapsed : Visibility.Visible;
             public string Action => $"仅修复此组（{Remaining} 处）";
             public string AccessibleName => $"{Label}，{Original} 改为 {Suggestion}，共 {Count} 处";
             public bool CanApply => Remaining > 0;
@@ -49,7 +51,9 @@ namespace Manuscript_guide.UI
             internal bool Included => Editable && (Item.Issue.IsHeading ? Headings.Contains(Item.Issue) : !Excluded.Contains(Item.Issue));
             public string Status => Included ? "将修复" :
                 "跳过 · " + (Item.Reason ?? (Item.Issue.IsHeading ? "标题默认保留" : Editable ? "本次已跳过" : "未勾选此组"));
-            public string Action => !Editable ? null : Included ? "本次跳过" : Item.Issue.IsHeading ? "加入标题" : "重新加入";
+            internal bool CanJoin => Item.Reason == null && Rule?.Selected == false;
+            public string Action => CanJoin ? "仅加入此处" :
+                !Editable ? null : Included ? "本次跳过" : Item.Issue.IsHeading ? "加入标题" : "重新加入";
             public string AccessibleAction => $"{Action}，{Item.Position}，{Item.Rule}";
             public string Description => $"{Item.Position}，{Item.Rule}。原文 {Item.Before}，建议 {Item.After}。{Status}";
             public Visibility ActionVisibility => Action == null ? Visibility.Collapsed : Visibility.Visible;
@@ -109,6 +113,7 @@ namespace Manuscript_guide.UI
             if (ReferenceEquals(review, plan) && ReferenceEquals(snapshot, source)) return;
             bool resume = source != null && ReferenceEquals(snapshot, source) && draftRows != null;
             preview.IsExpanded = false;
+            hiddenSummary.Visibility = limitToShown.Visibility = Visibility.Collapsed;
             previewView = null;
             previewFilter.SelectedIndex = 0;
             previewSearch.Clear();
@@ -193,7 +198,7 @@ namespace Manuscript_guide.UI
                 scopeSummary.Text += "。已保留本次选择，未自动加入新显示的建议。";
             }
             rules.ItemsSource = choices;
-            previewSearchBar.Visibility = Preview.Rows.Length >= 30 ? Visibility.Visible : Visibility.Collapsed;
+            previewSearchBar.Visibility = Preview.Rows.Length >= 8 ? Visibility.Visible : Visibility.Collapsed;
             profiles.Visibility = choices.Any(c => !c.Confirm) ? Visibility.Visible : Visibility.Collapsed;
             choiceList.Visibility = choices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             actionBar.Visibility = applyRules.Visibility = Visibility.Visible;
@@ -225,9 +230,31 @@ namespace Manuscript_guide.UI
             if (Editing) return;
             if (sender == clearRules) headings.Clear();
             foreach (var choice in choices)
-                if (sender != allRules || !choice.Confirm) choice.Selected = sender == allRules;
+                if (sender != allRules || !choice.Confirm) choice.Selected = sender == allRules && choice.CanApply;
             rules.Items.Refresh();
             Choice_Click(sender, e);
+        }
+
+        // A partial group is still a single group. Never grant permissions
+        // to headings or to items that were excluded by the scan itself.
+        private void SelectGroupRows(Choice group, IssueItem only)
+        {
+            group.Selected = true;
+            foreach (var item in group.Items)
+            {
+                if (only == null || ReferenceEquals(item, only)) omitted.Remove(item);
+                else omitted.Add(item);
+            }
+            group.Skip(group.Remaining - (only == null ? group.Count : 1));
+            rules.Items.Refresh();
+            Choice_Click(null, null);
+        }
+
+        private void RestoreGroup_Click(object sender, RoutedEventArgs e)
+        {
+            var group = (sender as Button)?.DataContext as Choice;
+            if (Editing || group == null || !choices.Contains(group) || !Ready(review, snapshot)) return;
+            SelectGroupRows(group, null);
         }
 
         private void ApplyGroup_Click(object sender, RoutedEventArgs e)
@@ -306,18 +333,19 @@ namespace Manuscript_guide.UI
 
         private void UpdateSelection(PreviewRow changed = null)
         {
-            int selected = choices.Count(c => c.Selected);
+            int selected = choices.Count(c => c.Selected && c.Remaining > 0);
             int count = choices.Where(c => c.Selected).Sum(c => c.Remaining) + headings.Count;
             selectedCount = count;
             selectionSummary.Text = (choices.Count == 0 ? "" : $"已选 {selected} / {choices.Count} 组") +
                 (titleCount == 0 ? "" : (choices.Count == 0 ? "" : " · ") + $"标题 {headings.Count} / {titleCount} 处");
             allRules.Visibility = choices.Any(c => !c.Confirm) ? Visibility.Visible : Visibility.Collapsed;
             allRules.Content = choices.Any(c => c.Confirm) ? "选自动项" : "全选";
-            allRules.IsEnabled = !Editing && choices.Any(c => !c.Confirm && !c.Selected);
-            clearRules.IsEnabled = !Editing && (selected > 0 || headings.Count > 0);
+            allRules.IsEnabled = !Editing && choices.Any(c => !c.Confirm && !c.Selected && c.CanApply);
+            clearRules.IsEnabled = !Editing && (choices.Any(c => c.Selected) || headings.Count > 0);
             applyRules.Content = $"修复所选项（{count} 处）";
             applyRules.IsEnabled = !Editing && count > 0 && staleMessage.Visibility != Visibility.Visible;
             preview.IsEnabled = !Editing;
+            hiddenSummary.Visibility = limitToShown.Visibility = Visibility.Collapsed;
             int total = Preview?.Rows.Length ?? 0;
             preview.Header = $"逐项预览 · 修复 {count} · 跳过 {total - count}";
             previewAll.Content = $"全部建议（{total}）";
@@ -337,7 +365,11 @@ namespace Manuscript_guide.UI
             new HashSet<string>(choices.Where(choice => choice.Selected).Select(choice => choice.Id), StringComparer.Ordinal);
 
         private void Preview_Expanded(object sender, RoutedEventArgs e) => RefreshPreview();
-        private void Preview_Collapsed(object sender, RoutedEventArgs e) => previewList.ItemsSource = null;
+        private void Preview_Collapsed(object sender, RoutedEventArgs e)
+        {
+            previewList.ItemsSource = null;
+            hiddenSummary.Visibility = limitToShown.Visibility = Visibility.Collapsed;
+        }
         private void PreviewFilter_Changed(object sender, SelectionChangedEventArgs e) => RefreshPreview();
 
         private void ViewTitles_Click(object sender, RoutedEventArgs e)
@@ -395,9 +427,8 @@ namespace Manuscript_guide.UI
             }
             else if (changed != null && previewFilter.SelectedIndex == 0)
             {
-                // The toggled item is visible, so the hidden repair count is unchanged.
+                // The toggled item is visible. Keep the virtualized list and focus.
                 changed.Refresh();
-                return;
             }
             else previewView.Refresh();
             previewList.ItemsSource = previewView;
@@ -407,10 +438,38 @@ namespace Manuscript_guide.UI
                 previewFilter.SelectedIndex == 1 ? selectedCount - previewView.Count :
                 search.Length == 0 ? 0 : selectedCount - previewView.Cast<PreviewRow>().Count(row => row.Included);
             string warning = hidden > 0 ? $"{hidden} 处未显示的建议仍将修复。" : "";
+            hiddenSummary.Visibility = hidden > 0 ? Visibility.Visible : Visibility.Collapsed;
+            hiddenSummary.Text = hidden > 0 ? $"含 {hidden} 处筛选外的修改" : "";
+            int visible = selectedCount - hidden;
+            limitToShown.Visibility = hidden > 0 && visible > 0 ? Visibility.Visible : Visibility.Collapsed;
+            limitToShown.Content = $"仅保留显示的 {visible} 处";
             searchSummary.Text = $"显示 {previewView.Count} / {Preview.Rows.Length} 处。" +
                 (hidden > 0 ? warning : "查找不会改变勾选。");
             searchSummary.SetResourceReference(TextBlock.ForegroundProperty, hidden > 0 ? "PaneWarning" : "PaneSecondary");
             previewHint.Text = previewSearchBar.Visibility == Visibility.Visible ? previewGuide : warning + previewGuide;
+        }
+
+        private void LimitToShown_Click(object sender, RoutedEventArgs e)
+        {
+            if (Editing || !preview.IsExpanded || previewView == null || !Ready(review, snapshot)) return;
+            // Intersect with existing grants, never select a visible but unapproved row.
+            var keep = new HashSet<IssueItem>(previewView.Cast<PreviewRow>().Where(r => r.Included)
+                .Select(r => r.Item.Issue));
+            if (keep.Count == 0 || keep.Count >= selectedCount) return;
+            headings.IntersectWith(keep);
+            foreach (var group in choices.Where(c => c.Selected))
+            {
+                int removed = 0;
+                foreach (var issue in group.Items)
+                    if (!keep.Contains(issue) && omitted.Add(issue)) ++removed;
+                if (removed > 0)
+                {
+                    if (group.Remaining == removed) group.Selected = false;
+                    group.Skip(removed);
+                }
+            }
+            RememberDraft();
+            UpdateSelection();
         }
 
         private void ToggleItem_Click(object sender, RoutedEventArgs e) =>
@@ -425,8 +484,14 @@ namespace Manuscript_guide.UI
 
         private void ToggleRow(PreviewRow row)
         {
-            if (Editing || row?.Editable != true || !previewList.Items.Contains(row) || !Ready(review, snapshot, row.Item)) return;
+            if (Editing || row == null || !previewList.Items.Contains(row)) return;
             var issue = row.Item.Issue;
+            if (row.CanJoin)
+            {
+                if (Ready(review, snapshot)) SelectGroupRows(row.Rule, issue);
+                return;
+            }
+            if (!row.Editable || !Ready(review, snapshot, row.Item)) return;
             if (issue.IsHeading)
             {
                 if (!headings.Remove(issue)) headings.Add(issue);

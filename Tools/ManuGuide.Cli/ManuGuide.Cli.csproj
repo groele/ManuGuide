@@ -14,7 +14,11 @@
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
-    <ProjectReference Include="..\..\Core\ManuGuide.Core.csproj"><Name>ManuGuide.Core</Name></ProjectReference>
+    <ProjectReference Include="..\..\Core\ManuGuide.Core.csproj">
+      <Name>ManuGuide.Core</Name>
+      <!-- Both projects target net472. The private Office build tools do not include NuGet framework negotiation. -->
+      <SkipGetTargetFrameworkProperties Condition="'$(ManuGuidePackageOnly)' == 'true'">true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
