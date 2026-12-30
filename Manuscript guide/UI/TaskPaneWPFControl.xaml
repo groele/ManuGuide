@@ -187,10 +187,8 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <Border Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,0,0,1" Padding="8,6">
+        <Border x:Name="pageHeader" Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,0,0,1" Padding="8,6">
             <DockPanel MinHeight="32">
-                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" FontSize="12" FontFamily="Segoe MDL2 Assets"
-                        Content="&#xE711;" Width="28" Padding="0" Click="ClosePane_Click" ToolTip="关闭面板" AutomationProperties.Name="关闭面板"/>
                 <Button x:Name="btnQuickResults" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}"
                         Content="返回结果" Padding="6,4" Margin="0,0,4,0" Visibility="Collapsed" Click="BackToReview_Click"/>
                 <TextBlock x:Name="currentFunction" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
@@ -567,6 +565,15 @@
                         <Setter Property="VerticalContentAlignment" Value="Center"/>
                         <Setter Property="Margin" Value="0,5"/><Setter Property="MaxDropDownHeight" Value="230"/>
                     </Style>
+                    <Style x:Key="LocalFontPicker" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                        <Setter Property="IsEditable" Value="False"/>
+                        <Setter Property="IsTextSearchEnabled" Value="True"/>
+                        <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+                        <Setter Property="ToolTip" Value="仅列出本机已安装的字体。输入字体名称的开头可快速定位。"/>
+                        <Setter Property="ItemsPanel">
+                            <Setter.Value><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></Setter.Value>
+                        </Setter>
+                    </Style>
                     <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
                         <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
                     </Style>
@@ -632,17 +639,13 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useLatin" Content="西文字体" AutomationProperties.Name="调整西文字体"/>
                             <ComboBox x:Name="fmtLatin" FontSize="12" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useLatin}"
-                                      AutomationProperties.Name="西文字体" IsEditable="True" SelectedIndex="0">
-                                <ComboBoxItem Content="Times New Roman"/><ComboBoxItem Content="Arial"/><ComboBoxItem Content="Calibri"/><ComboBoxItem Content="Cambria"/><ComboBoxItem Content="Aptos"/><ComboBoxItem Content="Georgia"/><ComboBoxItem Content="Helvetica"/><ComboBoxItem Content="Courier New"/>
-                            </ComboBox>
+                                      AutomationProperties.Name="西文字体" Style="{StaticResource LocalFontPicker}"/>
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                             <CheckBox x:Name="useEastAsian" Content="中文字体" AutomationProperties.Name="调整中文字体"/>
                             <ComboBox x:Name="fmtEastAsian" Grid.Column="1" IsEnabled="{Binding IsChecked, ElementName=useEastAsian}"
-                                      AutomationProperties.Name="中文字体" IsEditable="True" SelectedIndex="0">
-                                <ComboBoxItem Content="宋体"/><ComboBoxItem Content="黑体"/><ComboBoxItem Content="微软雅黑"/><ComboBoxItem Content="仿宋"/><ComboBoxItem Content="楷体"/><ComboBoxItem Content="等线"/>
-                            </ComboBox>
+                                      AutomationProperties.Name="中文字体" Style="{StaticResource LocalFontPicker}"/>
                         </Grid>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="98"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -1291,7 +1294,7 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="settingsBody" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="12,0,12,3">
                         <TextBlock x:Name="settingsWarning" TextWrapping="Wrap" Foreground="{DynamicResource PaneWarning}" Margin="2,3,2,8" Visibility="Collapsed" LineHeight="18"/>
                         <DockPanel>
@@ -1302,8 +1305,21 @@
                         </DockPanel>
                         <UniformGrid Columns="2" Margin="-3,0">
                             <Button Content="保存副本" Tag="backup" Margin="3,1" Height="34" Click="StartOverviewScan_Click"/>
-                            <Button Content="打开备份目录" Tag="backups" Margin="3,1" Height="34" Padding="4,3" Click="StartOverviewScan_Click"/>
+                            <Button Content="恢复时间线" Margin="3,1" Height="34" Style="{StaticResource SoftButton}" Click="OpenTimeline_Click"/>
                         </UniformGrid>
+                        <DockPanel Margin="1,14,1,4">
+                            <TextBlock Text="本稿定时备份" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <ComboBox x:Name="timedInterval" MinHeight="32" AutomationProperties.Name="本稿定时备份间隔"
+                                      SelectionChanged="TimedInterval_Changed" ToolTip="按本地文件路径记住选择，立即生效。"/>
+                        </DockPanel>
+                        <TextBlock Text="只在当前稿件有变化时保存本地副本，包含未保存的编辑。保留最近 10 份，不改动原稿。"
+                                   Margin="1,3,1,4" FontSize="12" LineHeight="18" TextWrapping="Wrap" Foreground="{DynamicResource PaneSecondary}"/>
+                        <DockPanel Margin="0,1,0,0">
+                            <Button x:Name="openTimedCopies" DockPanel.Dock="Right" Content="查看定时副本" Click="OpenTimedCopies_Click"
+                                    Style="{StaticResource GhostButton}" FontSize="12" Padding="5,4" Margin="4,0,0,0"/>
+                            <TextBlock x:Name="timedStatus" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource PaneSecondary}"/>
+                        </DockPanel>
                         <Separator Margin="0,17,0,10" Background="{DynamicResource PaneLine}"/>
                         <DockPanel Margin="2,4,0,12">
                             <TextBlock Text="面板外观" FontWeight="SemiBold" Margin="0,0,12,0" VerticalAlignment="Center"/>
@@ -1453,7 +1469,7 @@
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
-                <Border Grid.Row="1" Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,1,0,0" Padding="12,10">
+                <Border x:Name="settingsActions" Grid.Row="1" Background="{DynamicResource PaneSurface}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="0,1,0,0" Padding="12,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -1468,6 +1484,122 @@
                                 Click="SaveSettings_Click" ToolTip="保存所有设置并按新规则重新检测当前范围。"/>
                     </Grid>
                 </Border>
+                <Grid x:Name="timeline" Visibility="Collapsed" Grid.RowSpan="2" Margin="12,8,12,12" AutomationProperties.Name="恢复时间线">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <DockPanel>
+                            <Button x:Name="timelineBack" Style="{StaticResource GhostButton}" Click="TimelineBack_Click"
+                                    AutomationProperties.Name="返回" ToolTip="返回" Margin="-5,0,4,0">
+                                <Path Stroke="{DynamicResource PaneText}" StrokeThickness="1.4" Data="M7 1 L1 7 7 13 M1 7 H15"/>
+                            </Button>
+                            <Button x:Name="refreshHistory" Content="刷新" DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
+                                    Click="OpenTimeline_Click" ToolTip="重新读取本稿的备份记录"/>
+                            <TextBlock x:Name="historyTitle" Text="恢复时间线" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <TextBlock x:Name="historySource" Margin="2,6,0,10" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PaneSecondary}"/>
+                        <Separator Background="{DynamicResource PaneLine}"/>
+                    </StackPanel>
+                    <ListBox x:Name="historyList" Grid.Row="1" Background="Transparent" BorderThickness="0" Margin="0,5"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                             SelectionChanged="HistorySelection_Changed" AutomationProperties.Name="本稿备份，按时间倒序排列">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Foreground" Value="{DynamicResource PaneText}"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="ToolTip" Value="{Binding FullPath}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="row" Background="Transparent" CornerRadius="4">
+                                                <Grid>
+                                                    <Border Width="1" Margin="14,0,0,0" HorizontalAlignment="Left" Background="{DynamicResource PaneOutline}"/>
+                                                    <Ellipse x:Name="point" HorizontalAlignment="Left" Width="9" Height="9" Margin="10,0,0,0"
+                                                             Stroke="{DynamicResource PaneAccent}" StrokeThickness="1.5" Fill="{DynamicResource PaneSurface}"/>
+                                                    <ContentPresenter Margin="30,9,8,9"/>
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource PaneHover}"/></Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="row" Property="Background" Value="{DynamicResource PaneSelection}"/>
+                                                    <Setter TargetName="point" Property="Fill" Value="{DynamicResource PaneAccent}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding When}" FontWeight="SemiBold"/>
+                                    <DockPanel Margin="0,3,0,0" TextElement.Foreground="{DynamicResource PaneSecondary}" TextElement.FontSize="12">
+                                        <TextBlock Text="{Binding Size}" DockPanel.Dock="Right"/>
+                                        <TextBlock Text="{Binding Kind}"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <StackPanel x:Name="historyEmpty" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center" Margin="10">
+                        <TextBlock Text="还没有本稿的备份" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="保存一份副本，或返回设置开启定时备份。" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource PaneSecondary}" Margin="0,7,0,12"/>
+                        <Button Content="保存副本" Click="TimelineSave_Click" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <Grid x:Name="historyPreview" Grid.Row="1" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBlock x:Name="previewLabel" TextWrapping="Wrap" FontWeight="SemiBold" Margin="1,10"/>
+                        <TextBox x:Name="previewBody" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                 VerticalContentAlignment="Top" Padding="1,4,5,8" FontSize="13" Background="{DynamicResource PaneSurface}"
+                                 AutomationProperties.Name="所选备份的正文预览">
+                            <TextBox.Style>
+                                <Style TargetType="TextBox"><Setter Property="Foreground" Value="{DynamicResource PaneText}"/></Style>
+                            </TextBox.Style>
+                        </TextBox>
+                    </Grid>
+                    <Grid x:Name="historyDiff" Grid.Row="1" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <DockPanel Margin="0,7,0,5">
+                            <Button x:Name="nextChange" Content="下一处" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Click="MoveChange_Click"/>
+                            <Button x:Name="previousChange" Content="上一处" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Click="MoveChange_Click"/>
+                            <TextBlock x:Name="changeCount" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <ScrollViewer x:Name="changeScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="1,6,6,8">
+                                <TextBlock x:Name="beforeLabel" TextWrapping="Wrap" Foreground="{DynamicResource PanePriority}" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="beforeText" TextWrapping="Wrap" LineHeight="21" Margin="0,6,0,12"/>
+                                <Separator Background="{DynamicResource PaneLine}"/>
+                                <TextBlock x:Name="afterLabel" TextWrapping="Wrap" Foreground="{DynamicResource PaneSuccess}" FontWeight="SemiBold" Margin="0,12,0,0"/>
+                                <TextBlock x:Name="afterText" TextWrapping="Wrap" LineHeight="21" Margin="0,6,0,12"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                    <StackPanel Grid.Row="2">
+                        <Separator Background="{DynamicResource PaneLine}"/>
+                        <TextBlock x:Name="historyStatus" TextWrapping="Wrap" Foreground="{DynamicResource PaneSecondary}" FontSize="12" LineHeight="18" Margin="1,7"/>
+                        <DockPanel x:Name="historyTarget" Margin="0,2,0,10">
+                            <TextBlock Text="比较对象" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <ComboBox x:Name="compareTarget" MinHeight="32" AutomationProperties.Name="选择比较对象"/>
+                        </DockPanel>
+                        <UniformGrid Columns="2" Margin="-3,0">
+                            <Button x:Name="compareBackup" Margin="3,0" Content="比较差异" Padding="3,7" Click="CompareBackup_Click"/>
+                            <Button x:Name="restoreBackup" Margin="3,0" Content="恢复为副本…" Padding="3,7" Style="{StaticResource PrimaryButton}"
+                                    Click="RestoreBackup_Click" ToolTip="将所选备份另存为新 DOCX，保留当前稿件和未保存的编辑。"/>
+                        </UniformGrid>
+                        <UniformGrid Columns="2" Margin="0,6,0,-4">
+                            <Button x:Name="previewBackup" Content="预览正文" Style="{StaticResource GhostButton}"
+                                    Foreground="{DynamicResource PaneAccent}" Click="PreviewBackup_Click"/>
+                            <Button x:Name="historyFolder" Content="打开备份目录" Padding="2,5"
+                                    Style="{StaticResource GhostButton}" Foreground="{DynamicResource PaneAccent}" Click="HistoryFolder_Click"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Grid>
             </Grid>
 
         </Grid>

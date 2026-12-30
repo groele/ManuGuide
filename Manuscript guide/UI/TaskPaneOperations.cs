@@ -126,7 +126,7 @@ namespace Manuscript_guide.UI
             cancellationToken.ThrowIfCancellationRequested();
             string id = GetDocumentIdentitySafe(doc);
             string active = null;
-            try { active = GetDocumentIdentitySafe(WordHost.ActiveDocument); }
+            try { active = GetDocumentIdentitySafe(GetActiveDocument()); }
             catch (System.Runtime.InteropServices.COMException) { }
             if (operations.IsClosed || string.IsNullOrEmpty(id) ||
                 (ActiveOperation != null && !string.Equals(ActiveOperation.DocumentId, id, StringComparison.OrdinalIgnoreCase)) ||
@@ -150,12 +150,15 @@ namespace Manuscript_guide.UI
         }
 
         private System.Windows.Threading.DispatcherTimer toastTimer;
+        private System.Windows.Controls.Border activeToast;
 
         private void ShowToast(string message)
         {
             if (operations.IsClosed) return;
             txtToastMessage.Text = message;
-            borderToast.Visibility = Visibility.Visible;
+            if (activeToast != null) activeToast.Visibility = Visibility.Collapsed;
+            activeToast = lastModule?.IsVisible == true ? lastModule.notice : borderToast;
+            activeToast.Visibility = Visibility.Visible;
             if (toastTimer == null)
             {
                 toastTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -168,7 +171,8 @@ namespace Manuscript_guide.UI
         private void HideToast(object sender, EventArgs args)
         {
             toastTimer?.Stop();
-            borderToast.Visibility = Visibility.Collapsed;
+            if (activeToast != null) activeToast.Visibility = Visibility.Collapsed;
+            activeToast = null;
         }
     }
 }

@@ -218,6 +218,7 @@ namespace Manuscript_guide.UI
             btnChooseBatch.Visibility = CanBatchRepair ? Visibility.Visible : Visibility.Collapsed;
             btnChooseBatch.IsEnabled = btnFixAllModule.IsEnabled;
             if (panelRepairs.Visibility == Visibility.Visible) RefreshRepairPage();
+            if (!IsCurrentWindow) return;
             EventBus.PublishReviewState(new ReviewState
             {
                 Busy = !idle,

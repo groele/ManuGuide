@@ -17,7 +17,7 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private void OnClearHighlightsRequested(string moduleType)
+        internal void OnClearHighlightsRequested(string moduleType)
         {
             Dispatcher.Invoke(async () => { if (IsIdle) await ClearReviewMarksAsync(moduleType); });
         }
@@ -59,7 +59,7 @@ namespace Manuscript_guide.UI
                 operation = await BeginOperationAsync(doc, OperationKind.Cleanup);
                 ResetIssueProgress();
                 Visibility = Visibility.Visible;
-                if (host == null && Globals.ThisAddIn?.CustomPane != null) Globals.ThisAddIn.CustomPane.Visible = true;
+                if (openModule != null) ShowPanel("repairs");
                 bool recover = SettingsManager.IsRuleEnabled("global", "recover_orphan_shading");
                 txtFooterStatus.Text = recover ? "正在查找书签和旧版底纹…" : "正在查找校对标记…";
                 progressAudit.IsIndeterminate = true;

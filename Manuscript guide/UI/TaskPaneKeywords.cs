@@ -249,7 +249,7 @@ namespace Manuscript_guide.UI
             Word.Document doc = null;
             try
             {
-                doc = WordHost.ActiveDocument;
+                doc = GetActiveDocument();
             }
             catch (Exception)
             {

@@ -179,7 +179,7 @@ namespace Manuscript_guide.Services
             return value;
         }
 
-        private byte[] ReadSource(CancellationToken token)
+        internal byte[] ReadSource(CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             Local(source);
@@ -366,7 +366,7 @@ namespace Manuscript_guide.Services
             return CompareBytes(a.ReadSource(token), b.ReadSource(token), token);
         }
 
-        private static ManuscriptComparison CompareBytes(byte[] old, byte[] current, CancellationToken token)
+        internal static ManuscriptComparison CompareBytes(byte[] old, byte[] current, CancellationToken token)
         {
             bool identical = Equal(old, current);
             string a = PackageReader.VersionText(old, token);
@@ -380,7 +380,7 @@ namespace Manuscript_guide.Services
         internal void Restore(string id, string destination, CancellationToken token) =>
             WriteCopy(ReadCommit(id, token), destination, token);
 
-        private void WriteCopy(byte[] bytes, string destination, CancellationToken token)
+        internal void WriteCopy(byte[] bytes, string destination, CancellationToken token)
         {
             string path = LocalPath(destination);
             if (string.Equals(path, source, IgnoreCase) || path.StartsWith(root + "\\", IgnoreCase) || File.Exists(path))

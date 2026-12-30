@@ -429,11 +429,11 @@ namespace Manuscript_guide
             //
             this.btnBackups.Image = ((System.Drawing.Image)(resources.GetObject("btnBackups.Image")));
             this.btnBackups.KeyTip = "O";
-            this.btnBackups.Label = "备份目录";
+            this.btnBackups.Label = "恢复时间线";
             this.btnBackups.Name = "btnBackups";
-            this.btnBackups.ScreenTip = "打开备份目录";
+            this.btnBackups.ScreenTip = "查看和恢复历史备份";
             this.btnBackups.ShowImage = true;
-            this.btnBackups.SuperTip = "在文件资源管理器中查看备份副本，便于按时间查找和核对。";
+            this.btnBackups.SuperTip = "在侧边栏中浏览本稿备份，比较正文差异，或将所选备份恢复为新稿。";
             this.btnBackups.Click += new Microsoft.Office.Tools.Ribbon.RibbonControlEventHandler(this.ReviewButton_Click);
             //
             // btnExportSettings

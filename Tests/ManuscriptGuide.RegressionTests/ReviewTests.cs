@@ -393,6 +393,63 @@ namespace ManuscriptGuide.RegressionTests
 
         private static void RunWordReviewTests()
         {
+            RunBackupTest("Two Word windows isolate reviews and share filters with their own repairs pane", async root =>
+            {
+                var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
+                Word.Document first = null, second = null;
+                TaskPaneWPFControl a = null, b = null;
+                try
+                {
+                    using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                    {
+                        app.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
+                        first = app.Documents.Add();
+                        first.Content.Text = "MoSe₂ and CuInP₂S₆.";
+                        int id = app.ActiveWindow.Hwnd;
+                        var views = new Dictionary<string, FrameworkElement>();
+                        a = new TaskPaneWPFControl(app, _ => { }, (key, title, view) => views[key] = view,
+                            () => TaskPaneWPFControl.IsActiveFrame(app, id, first));
+                        await a.RunReviewCommandAsync(ReviewCommand.OpenRepairs);
+                        await a.RunReviewCommandAsync(ReviewCommand.OpenSearch);
+                        await a.RunReviewCommandAsync(ReviewCommand.OpenReview);
+                        CheckBackup(await a.RunScanAsync("sub"), "first window scan");
+                        await a.RunReviewCommandAsync(ReviewCommand.Panel);
+                        ((TextBox)a.FindName("txtIssueFilter")).Text = "MoSe";
+                        var picker = (BatchRulePicker)a.FindName("batchPicker");
+                        var repairs = views["repairs"];
+                        repairs.Measure(new Size(340, 700));
+                        repairs.Arrange(new Rect(0, 0, 340, 700));
+                        repairs.UpdateLayout();
+                        CheckBackup(views.Count == 3 && repairs.IsAncestorOf(picker), "missing repair window");
+                        CheckBackup(picker.Visibility == Visibility.Visible &&
+                            ((TextBlock)picker.FindName("scopeSummary")).Text.Contains("MoSe"), "repair filter mismatch");
+                        a.DeactivateWindow();
+                        second = app.Documents.Add();
+                        second.Content.Text = "Second document.";
+                        int secondId = app.ActiveWindow.Hwnd;
+                        CheckBackup(id != secondId && !TaskPaneWPFControl.IsActiveFrame(app, secondId, first),
+                            "incorrect frame or document association");
+                        b = new TaskPaneWPFControl(app, _ => { }, (key, title, view) => { },
+                            () => TaskPaneWPFControl.IsActiveFrame(app, secondId, second));
+                        CheckBackup(!EventBus.CurrentReviewState.CanFix && !await a.RunScanAsync("sub"),
+                            "inactive window read a different document");
+                        await a.FixCurrentIssuesAsync(false);
+                        CheckBackup(second.Content.Text.TrimEnd('\r') == "Second document." &&
+                            first.Content.Text.TrimEnd('\r') == "MoSe₂ and CuInP₂S₆.", "inactive window wrote to Word");
+                        b.DeactivateWindow();
+                        first.Activate();
+                        a.RefreshWindow();
+                        CheckBackup(EventBus.CurrentReviewState.CanFix &&
+                            ((ListBox)a.FindName("itemsIssueList")).Items.Count == 1, "lost original review");
+                    }
+                }
+                finally
+                {
+                    a?.Shutdown();
+                    b?.Shutdown();
+                    app.Quit(Word.WdSaveOptions.wdDoNotSaveChanges);
+                }
+            });
             RunBackupTest("Word pane filters, backs up, applies, rescans and rejects stale results", async root =>
             {
                 var word = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };

@@ -140,7 +140,7 @@ namespace Manuscript_guide.UI
         // Only visible, automatically themed panes check, at idle dispatcher priority.
         private void UpdateWordWatch()
         {
-            bool needed = !operations.IsClosed && IsLoaded && IsVisible &&
+            bool needed = !operations.IsClosed && HasVisiblePane &&
                 FluentPalette.Mode == 0 && !FluentPalette.HighContrast;
             if (!needed)
             {
@@ -161,7 +161,7 @@ namespace Manuscript_guide.UI
 
         private void CheckWordTheme(object sender, EventArgs args)
         {
-            if (operations.IsClosed || !IsVisible || !IsLoaded || FluentPalette.Mode != 0)
+            if (operations.IsClosed || !HasVisiblePane || FluentPalette.Mode != 0)
             {
                 UpdateWordWatch();
                 return;
@@ -253,6 +253,22 @@ namespace Manuscript_guide.UI
             catch (System.Runtime.InteropServices.ExternalException) { }
         }
 
+        private void WatchPane(FrameworkElement surface)
+        {
+            void Refresh()
+            {
+                if (operations.IsClosed) return;
+                WatchAppearance(HasVisiblePane);
+                if (HasVisiblePane) RequestPalette(true);
+                else UpdateWordWatch();
+            }
+            surface.Loaded += (sender, e) => Refresh();
+            surface.IsVisibleChanged += (sender, e) => Refresh();
+            surface.Unloaded += (sender, e) => Refresh();
+            surface.PreviewMouseDown += (sender, e) => lastModule = surface as ModulePane;
+            surface.PreviewGotKeyboardFocus += (sender, e) => lastModule = surface as ModulePane;
+        }
+
         internal void ApplyPanePalette(bool highContrast)
         {
             if (!paletteReady)
@@ -267,22 +283,7 @@ namespace Manuscript_guide.UI
                 // The Windows app color choice can change without a high contrast
                 // transition. Listen only while hosted and never root a Word pane.
                 preferenceHandler = PreferenceListener(weak);
-                Loaded += (sender, e) =>
-                {
-                    if (operations.IsClosed) return;
-                    RequestPalette(true);
-                    WatchAppearance(true);
-                };
-                IsVisibleChanged += (sender, e) =>
-                {
-                    if (IsVisible && IsLoaded) RequestPalette(true);
-                    else UpdateWordWatch();
-                };
-                Unloaded += (sender, e) =>
-                {
-                    WatchAppearance(false);
-                    UpdateWordWatch();
-                };
+                WatchPane(this);
             }
             FluentPalette.Configure(FluentPalette.Mode, highContrast);
             RequestPalette(false);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -11,11 +12,80 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private void OnOpenSettingsRequested()
+        internal bool BusyForBackup => !IsIdle;
+        private TimedBackupPlan shownPlan;
+        private bool settingInterval;
+
+        private void LoadTimedBackup()
+        {
+            try
+            {
+                var doc = host == null ? null : GetActiveDocument();
+                RefreshTimedBackup(TimedBackupPlan.ForDocument(doc));
+            }
+            catch (Exception ex)
+            {
+                RefreshTimedBackup(null);
+                timedStatus.Text = "暂时无法读取本稿备份设置。";
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
+        }
+
+        internal void RefreshTimedBackup(TimedBackupPlan plan)
+        {
+            if (panelRules.Visibility != Visibility.Visible) return;
+            settingInterval = true;
+            try
+            {
+                shownPlan = plan;
+                if (timedInterval.ItemsSource == null)
+                    timedInterval.ItemsSource = TimedBackupPlan.Intervals.Select(n => n == 0 ? "关闭" : $"每 {n} 分钟").ToArray();
+                timedInterval.SelectedIndex = Array.IndexOf(TimedBackupPlan.Intervals, plan?.Minutes ?? 0);
+                timedInterval.IsEnabled = plan != null && !plan.Running;
+                openTimedCopies.IsEnabled = plan != null && Directory.Exists(plan.Folder);
+                timedStatus.Text = plan == null ? "请先保存为本地 DOCX。" :
+                    plan.Minutes == 0 ? "按文件路径设置，立即生效。" :
+                    plan.Running ? "正在备份…" :
+                    (plan.Status == null ? "" : plan.Status + "\n") +
+                    (plan.DueUtc <= DateTime.UtcNow ? "等待空闲时检查" : "下次检查 " + plan.DueUtc.ToLocalTime().ToString("HH:mm"));
+            }
+            finally { settingInterval = false; }
+        }
+
+        private void TimedInterval_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (settingInterval || timedInterval.SelectedIndex < 0 || shownPlan == null) return;
+            try
+            {
+                var doc = GetActiveDocument();
+                if (!ReferenceEquals(shownPlan, TimedBackupPlan.ForDocument(doc))) return;
+                int minutes = TimedBackupPlan.Intervals[timedInterval.SelectedIndex];
+                if (minutes > 0 && (doc.ReadOnly || !new DocumentBackupService.WordSource(doc).CanExportDocx))
+                    throw new IOException("请选择可编辑、无保护且不含宏或签名的普通本地 DOCX。");
+                shownPlan.Configure(minutes, DateTime.UtcNow);
+            }
+            catch (Exception ex) { ShowNotice(ex.Message, "定时备份设置未生效", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            finally { LoadTimedBackup(); }
+        }
+
+        private void OpenTimedCopies_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (shownPlan == null || !ReferenceEquals(shownPlan, TimedBackupPlan.ForDocument(GetActiveDocument())))
+                { LoadTimedBackup(); return; }
+                PackageReader.ValidateLocal(shownPlan.Folder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    { FileName = shownPlan.Folder, UseShellExecute = true });
+            }
+            catch (Exception ex) { ShowNotice(ex.Message, "无法打开定时副本目录", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        }
+
+        internal void OnOpenSettingsRequested()
         {
             this.Dispatcher.Invoke(() =>
             {
-                if (!IsIdle || panelRules.Visibility == Visibility.Visible) return;
+                if (!IsIdle) return;
                 Visibility = Visibility.Visible;
                 ShowPanel("rules");
             });

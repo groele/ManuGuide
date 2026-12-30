@@ -91,7 +91,7 @@ namespace Manuscript_guide.Services
             CreateAsync(new WordSource(document), RecoveryDirectory, token, true);
 
         internal static async Task<string> CreateAsync(IBackupSource source, string recoveryDirectory,
-            CancellationToken token, bool preserveOriginal = false)
+            CancellationToken token, bool preserveOriginal = false, TimedBackupPlan timed = null)
         {
             token.ThrowIfCancellationRequested();
             if (source.ReadOnly) throw new IOException("当前文档为只读。");
@@ -104,7 +104,9 @@ namespace Manuscript_guide.Services
             string flatOpc = null;
             string name = source.Name;
             bool saved = source.Saved;
-            bool snapshot = cloud || (preserveOriginal && !saved);
+            bool snapshot = timed != null || cloud || (preserveOriginal && !saved);
+            if (timed != null && !timed.Matches(path))
+                throw new IOException("文档路径已改变，请重新设置定时备份。");
             if (string.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 throw new IOException("文档名称无法用于本地备份。");
             if (snapshot)
@@ -136,8 +138,13 @@ namespace Manuscript_guide.Services
             token.ThrowIfCancellationRequested();
             string stem = Path.GetFileNameWithoutExtension(name);
             if (stem.Length > 48) stem = stem.Substring(0, char.IsHighSurrogate(stem[47]) ? 47 : 48);
+            bool indexed = timed == null && Path.GetExtension(name).Equals(".docx", StringComparison.OrdinalIgnoreCase);
+            // Reserve the final digest's space before choosing a MAX_PATH-safe directory.
+            const string digestSuffix = "000000000000000000000000.docx";
             string fileName = stem + "_backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)
-                + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + Path.GetExtension(name);
+                + "_" + Guid.NewGuid().ToString("N").Substring(0, 8)
+                + (indexed ? (preserveOriginal ? "_M_" : "_B_") + TimedBackupPlan.SourceKey(path) + "_" + digestSuffix :
+                    Path.GetExtension(name));
             string target = null, temp = null;
             FileInfo version = null;
             FileStream staged = null;
@@ -150,8 +157,13 @@ namespace Manuscript_guide.Services
                     if (!snapshot) version = ReadVersion(path);
                     // Keep exclusive access across the STA validation. Otherwise a
                     // sync client can replace or truncate the verified temporary file.
-                    staged = OpenTemporary(cloud ? null : Path.GetDirectoryName(path),
-                        recoveryDirectory, fileName, out target, out temp);
+                    if (timed != null)
+                    {
+                        fileName = timed.NextFileName(flatOpc);
+                        if (fileName == null) return;
+                    }
+                    staged = OpenTemporary(cloud || timed != null ? null : Path.GetDirectoryName(path),
+                        timed?.Folder ?? recoveryDirectory, fileName, out target, out temp);
                     var binaries = snapshot ? WritePackage(flatOpc, staged, token) : null;
                     if (!snapshot) CopyLocal(path, version, staged, token);
                     staged.Flush(true);
@@ -160,10 +172,17 @@ namespace Manuscript_guide.Services
                     {
                         staged.Position = 0;
                         ValidatePackage(staged, binaries, token);
+                        if (timed != null) target = timed.VerifiedPath(fileName, staged);
+                    }
+                    if (indexed && target.EndsWith(digestSuffix, StringComparison.Ordinal))
+                    {
+                        staged.Position = 0;
+                        target = target.Substring(0, target.Length - digestSuffix.Length) + TimedBackupPlan.Digest(staged) + ".docx";
                     }
                 }, token);
 
                 token.ThrowIfCancellationRequested();
+                if (staged == null) return null; // Already have this verified snapshot.
                 if ((snapshot && !source.CanExportDocx) || source.FullName != path ||
                     source.Saved != saved || source.ReadOnly)
                     throw new IOException("备份期间文档状态或路径改变，请重新扫描。");
@@ -209,6 +228,9 @@ namespace Manuscript_guide.Services
                 throw new IOException("未找到本地备份目录。");
             Directory.CreateDirectory(recovery);
             target = Path.Combine(recovery, fileName);
+            int marker = fileName.LastIndexOf("_backup_", StringComparison.Ordinal);
+            if (target.Length + 5 >= 260 && marker > 0)
+                target = Path.Combine(recovery, "mg" + fileName.Substring(marker));
             if (target.Length + 5 >= 260)
                 target = Path.Combine(recovery, "mg_" + Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
             temp = target + ".part";
@@ -253,6 +275,19 @@ namespace Manuscript_guide.Services
         private const string MainType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
         private static XmlReaderSettings ReaderSettings() =>
             new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+
+        internal static byte[] ComparisonSnapshot(string xml, CancellationToken token)
+        {
+            using (var stream = new MemoryStream())
+            {
+                var binaries = WritePackage(xml, stream, token);
+                if (stream.Length > ManuscriptVersionStore.MaxDocument)
+                    throw new InvalidOperationException("当前稿件超过 64 MiB，无法在面板中比较。");
+                stream.Position = 0;
+                ValidatePackage(stream, binaries, token);
+                return stream.ToArray();
+            }
+        }
 
         // Stream each part directly into the ZIP. In particular do not build a second DOM
         // or allocate a decoded copy of every embedded figure alongside Word's BSTR.

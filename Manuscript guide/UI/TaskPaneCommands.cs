@@ -18,7 +18,7 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private void OnReviewRequested(ReviewCommand command)
+        internal void OnReviewRequested(ReviewCommand command)
         {
             Dispatcher.Invoke(async () =>
             {
@@ -31,7 +31,7 @@ namespace Manuscript_guide.UI
             });
         }
 
-        private void ShowReviewPanel()
+        internal void ShowReviewPanel()
         {
             Visibility = Visibility.Visible;
             if (displayedReview == null)
@@ -46,19 +46,28 @@ namespace Manuscript_guide.UI
         internal async Task RunReviewCommandAsync(ReviewCommand command)
         {
             if (OpenGroup(command)) return;
-            if (command == ReviewCommand.RevealPane) { Visibility = Visibility.Visible; return; }
+            if (command == ReviewCommand.RevealPane) { RevealReview(); return; }
             if (command == ReviewCommand.Cancel) { CancelCurrentOperation_Click(null, null); return; }
             if (!IsIdle) return;
             if (command == ReviewCommand.ExportSettings) { ExportSettings_Click(null, null); return; }
-            if (command == ReviewCommand.Backups) { OpenCurrentBackupDirectory(); return; }
+            if (command == ReviewCommand.Backups)
+            {
+                Visibility = Visibility.Visible;
+                ShowPanel("rules");
+                await OpenTimelineAsync();
+                return;
+            }
             if (command == ReviewCommand.Formatting) { Visibility = Visibility.Visible; ShowPanel("format"); return; }
+            if (command == ReviewCommand.Backup)
+            {
+                if (openModule != null) ShowPanel("rules");
+                await CreateManualBackupAsync();
+                return;
+            }
             ShowReviewPanel();
             switch (command)
             {
                 case ReviewCommand.Panel: return;
-                case ReviewCommand.Backup:
-                    await CreateManualBackupAsync();
-                    return;
                 case ReviewCommand.Rescan:
                     if (!btnRescan.IsEnabled) return;
                     ShowPanel("active");
@@ -117,6 +126,7 @@ namespace Manuscript_guide.UI
                 }
                 return;
             }
+            if (sender is ModulePane) return;
             if (panelSubmission.Visibility == Visibility.Visible)
             {
                 HandleSubmissionKey(e);
@@ -183,7 +193,7 @@ namespace Manuscript_guide.UI
                 EnsureOperationDocumentIsActive(doc, operation.Token);
                 RememberBackup(doc, path);
                 txtFooterStatus.Text = "已单独保存副本，原稿未被改写。";
-                ShowToast("备份完成。可从「备份目录」查看。");
+                ShowToast("备份完成。可从「恢复时间线」查看。");
             }
             catch (OperationCanceledException) { if (operation?.CanReport == true) txtFooterStatus.Text = "已停止备份。"; }
             catch (Exception error)

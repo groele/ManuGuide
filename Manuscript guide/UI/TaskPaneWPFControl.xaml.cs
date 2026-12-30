@@ -148,6 +148,7 @@ namespace Manuscript_guide.UI
 
         private Word.Document GetActiveDocument()
         {
+            if (!IsCurrentWindow) return null;
             try { return WordHost.ActiveDocument; }
             catch (System.Runtime.InteropServices.COMException) { return null; }
         }
@@ -155,8 +156,13 @@ namespace Manuscript_guide.UI
         public TaskPaneWPFControl() : this(null, null) { }
 
         internal TaskPaneWPFControl(Word.Application application, Action<string> notification)
+            : this(application, notification, null, null) { }
+
+        internal TaskPaneWPFControl(Word.Application application, Action<string> notification,
+            Action<string, string, FrameworkElement> open, Func<bool> current)
         {
             host = application;
+            currentWindow = current;
             notify = notification;
             InitializeComponent();
             ApplyPanePalette(SystemParameters.HighContrast);
@@ -165,14 +171,18 @@ namespace Manuscript_guide.UI
             InitializeFormatting();
             ShowPanel("overview");
 
-            // Register global event handlers from Ribbon or settings changes
+            openModule = open;
             SystemParameters.StaticPropertyChanged += OnSystemAppearanceChanged;
-            EventBus.ReviewRequested += OnReviewRequested;
-            EventBus.ScanTriggered += OnScanTriggered;
-            EventBus.FullScanRequested += OnFullScanRequested;
-            EventBus.FullFixRequested += OnFullFixRequested;
-            EventBus.ClearHighlightsRequested += OnClearHighlightsRequested;
-            EventBus.OpenSettingsRequested += OnOpenSettingsRequested;
+            // Standalone hosts receive commands directly. Word dispatches once to its active window.
+            if (open == null)
+            {
+                EventBus.ReviewRequested += OnReviewRequested;
+                EventBus.ScanTriggered += OnScanTriggered;
+                EventBus.FullScanRequested += OnFullScanRequested;
+                EventBus.FullFixRequested += OnFullFixRequested;
+                EventBus.ClearHighlightsRequested += OnClearHighlightsRequested;
+                EventBus.OpenSettingsRequested += OnOpenSettingsRequested;
+            }
             EventBus.SettingsChanged += OnSettingsChanged;
 
             // Build the large rule editor only when the settings tab opens.
@@ -234,13 +244,13 @@ namespace Manuscript_guide.UI
                 () => EventBus.ClearHighlightsRequested -= OnClearHighlightsRequested,
                 () => EventBus.OpenSettingsRequested -= OnOpenSettingsRequested,
                 () => EventBus.SettingsChanged -= OnSettingsChanged,
-                () => EventBus.PublishReviewState(new ReviewState()),
+                () => { if (openModule == null) EventBus.PublishReviewState(new ReviewState()); },
                 () => { if (toastTimer != null) { toastTimer.Stop(); toastTimer.Tick -= HideToast; toastTimer = null; } },
                 InvalidateFormattingPreview,
                 ResetReviewSession);
         }
 
-        private void OnScanTriggered(string moduleType)
+        internal void OnScanTriggered(string moduleType)
         {
             this.Dispatcher.Invoke(() =>
             {
@@ -261,7 +271,7 @@ namespace Manuscript_guide.UI
             });
         }
 
-        private void OnFullScanRequested()
+        internal void OnFullScanRequested()
         {
             this.Dispatcher.Invoke(async () =>
             {
@@ -273,7 +283,7 @@ namespace Manuscript_guide.UI
             });
         }
 
-        private void OnFullFixRequested()
+        internal void OnFullFixRequested()
         {
             this.Dispatcher.Invoke(async () =>
             {
@@ -304,27 +314,9 @@ namespace Manuscript_guide.UI
             });
         }
 
-        private void ClosePane_Click(object sender, RoutedEventArgs e)
-        {
-            operations.Cancel(false);
-            try
-            {
-                if (Globals.ThisAddIn.CustomPane != null)
-                {
-                    Globals.ThisAddIn.CustomPane.Visible = false;
-                    return;
-                }
-            }
-            catch (Exception)
-            {
-            }
-
-            this.Visibility = Visibility.Collapsed;
-        }
-
         private void GotoSettings_Click(object sender, RoutedEventArgs e)
         {
-            if (panelRules.Visibility == Visibility.Visible || !IsIdle) return;
+            if (!IsIdle) return;
             ShowPanel("rules");
         }
 

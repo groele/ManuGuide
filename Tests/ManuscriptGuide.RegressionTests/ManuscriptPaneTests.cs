@@ -19,6 +19,83 @@ namespace ManuscriptGuide.RegressionTests
         private static void RunManuscriptPaneTests()
         {
             Run("Manuscript page render fixtures", RenderManuscriptPages);
+            Run("Native module roots coexist, retain drafts and share only their window's commands", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var views = new Dictionary<string, FrameworkElement>();
+                    var titles = new HashSet<string>();
+                    bool active = true;
+                    int opens = 0;
+                    var pane = new TaskPaneWPFControl(null, _ => { }, (key, title, root) =>
+                    {
+                        if (views.TryGetValue(key, out var old))
+                            AssertTrue(ReferenceEquals(old, root), "replaced host " + key);
+                        views[key] = root;
+                        titles.Add(title);
+                        opens++;
+                    }, () => active);
+                    var other = new TaskPaneWPFControl(null, _ => { }, (key, title, root) => opens++, () => !active);
+                    try
+                    {
+                        AssertTrue(views.Count == 0, "created hidden hosts eagerly");
+                        foreach (var command in new[] { ReviewCommand.OpenSearch, ReviewCommand.OpenLanguage,
+                            ReviewCommand.OpenManuscript, ReviewCommand.OpenScience, ReviewCommand.OpenTools,
+                            ReviewCommand.OpenRepairs, ReviewCommand.OpenReview })
+                            pane.RunReviewCommandAsync(command).GetAwaiter().GetResult();
+                        AssertTrue(views.Count == 7 && titles.Count == 7 && views.Values.Distinct().Count() == 7 &&
+                            views["overview"] == pane && views.Values.OfType<ModulePane>().Count() == 6,
+                            "module host collision");
+                        var panels = new[] { "Overview", "Format", "Language", "Science", "Keyword", "Repairs", "Rules" };
+                        foreach (var name in panels)
+                        {
+                            var page = (Grid)pane.FindName("panel" + name);
+                            var root = views[(string)page.Tag];
+                            root.Measure(new Size(340, 700));
+                            root.Arrange(new Rect(0, 0, 340, 700));
+                            root.UpdateLayout();
+                            AssertTrue(page.Visibility == Visibility.Visible && root.IsAncestorOf(page) &&
+                                page.ActualWidth > 250 && page.ActualHeight > 300, "missing content " + name);
+                            AssertTrue(ReferenceEquals(page.FindResource("PaneSurface"), pane.FindResource("PaneSurface")),
+                                "incorrect theme " + name);
+                            if (Environment.GetEnvironmentVariable("MANUCHECK_RENDER_TEST") == "1" && Directory.Exists("work"))
+                            {
+                                var image = new RenderTargetBitmap(340, 700, 96, 96, PixelFormats.Pbgra32);
+                                image.Render(root);
+                                var encoder = new PngBitmapEncoder();
+                                encoder.Frames.Add(BitmapFrame.Create(image));
+                                using (var output = File.Create("work/pane-" + name + ".png")) encoder.Save(output);
+                            }
+                        }
+                        var latin = (CheckBox)pane.FindName("useLatin");
+                        var font = (ComboBox)pane.FindName("fmtLatin");
+                        latin.IsChecked = false;
+                        AssertTrue(!font.IsEnabled, "detached format binding");
+                        latin.IsChecked = true;
+                        AssertTrue(font.IsEnabled, "broken format options");
+                        var input = (TextBox)pane.FindName("txtKeywordInput");
+                        var draft = (TextBox)pane.FindName("txtWhitelistCasing");
+                        input.Text = "MoS2";
+                        draft.Text = "draft";
+                        pane.RunReviewCommandAsync(ReviewCommand.OpenSearch).GetAwaiter().GetResult();
+                        pane.RunReviewCommandAsync(ReviewCommand.OpenTools).GetAwaiter().GetResult();
+                        AssertTrue(opens == 9 && input.Text == "MoS2" && draft.Text == "draft" &&
+                            ((TextBox)other.FindName("txtKeywordInput")).Text != input.Text, "lost or leaked draft");
+                        var status = (TextBlock)pane.FindName("txtFooterStatus");
+                        status.Text = "working";
+                        AssertTrue(views.Values.OfType<ModulePane>().All(v =>
+                            ((TextBlock)v.FindName("description")).Text == status.Text), "detached progress");
+                        active = false;
+                        var state = EventBus.CurrentReviewState;
+                        pane.RunReviewCommandAsync(ReviewCommand.OpenSearch).GetAwaiter().GetResult();
+                        EventBus.TriggerReview(ReviewCommand.OpenSearch);
+                        pane.Shutdown();
+                        AssertTrue(opens == 9 && ReferenceEquals(EventBus.CurrentReviewState, state),
+                            "inactive window handled a command or reset the ribbon");
+                    }
+                    finally { pane.Shutdown(); other.Shutdown(); }
+                }
+            });
             RunBackupTest("Ribbon opens seven pages directly, preserves drafts and respects busy state", async root =>
             {
                 using (SettingsManager.UseReadSnapshot(new PluginSettings()))
@@ -116,6 +193,35 @@ namespace ManuscriptGuide.RegressionTests
                         !Directory.EnumerateDirectories(root, ".git", SearchOption.AllDirectories).Any(), "modified the source directory");
                 }
                 finally { pane.Shutdown(); other.Shutdown(); }
+            });
+            Run("Both font pickers list installed families only and resolve Word aliases", () =>
+            {
+                var pane = new TaskPaneWPFControl(null, _ => { });
+                try
+                {
+                    var latin = (ComboBox)pane.FindName("fmtLatin");
+                    var chinese = (ComboBox)pane.FindName("fmtEastAsian");
+                    var local = Fonts.SystemFontFamilies.Where(f => f.FamilyMaps.Count == 0).ToList();
+                    var installed = new HashSet<string>(local.SelectMany(f => f.FamilyNames.Values), StringComparer.OrdinalIgnoreCase);
+                    foreach (var picker in new[] { latin, chinese })
+                    {
+                        var options = picker.Items.Cast<string>().ToList();
+                        AssertTrue(!picker.IsEditable && options.Count > 0 && options.All(installed.Contains) &&
+                            options.Distinct(StringComparer.OrdinalIgnoreCase).Count() == options.Count, "invalid local font list");
+                        AssertTrue(local.All(f => f.FamilyNames.Values.Any(options.Contains)), "missing installed family");
+                    }
+                    var initial = chinese.SelectedItem;
+                    latin.SelectedIndex = 0;
+                    AssertTrue(Equals(chinese.SelectedItem, initial), "font choices are coupled");
+                    if (installed.Contains("SimSun") && installed.Contains("宋体"))
+                        AssertTrue(LocalFontFamilies.Current.Resolve("SimSun") == "宋体", "unresolved Word font alias");
+                    ((CheckBox)pane.FindName("useLatin")).IsChecked = true;
+                    latin.SelectedIndex = -1;
+                    try { pane.ReadFormatOptions(); }
+                    catch (InvalidOperationException) { return; }
+                    throw new InvalidOperationException("empty selection silently replaced a font");
+                }
+                finally { pane.Shutdown(); }
             });
             Run("Navigation, format presets and independently switchable manuscript rules", () =>
             {

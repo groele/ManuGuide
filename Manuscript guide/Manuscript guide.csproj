@@ -243,6 +243,13 @@
     <Compile Include="UI\TaskPaneOperations.cs" />
     <Compile Include="UI\TaskPaneCommands.cs" />
     <Compile Include="UI\TaskPaneNavigation.cs" />
+    <Compile Include="UI\ModulePane.xaml.cs">
+      <DependentUpon>ModulePane.xaml</DependentUpon>
+    </Compile>
+    <Page Include="UI\ModulePane.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Compile Include="UI\BatchRulePicker.xaml.cs">
       <DependentUpon>BatchRulePicker.xaml</DependentUpon>
     </Compile>
@@ -341,6 +348,9 @@
     <Compile Include="Services\CorrectionTracker.cs" />
     <Compile Include="Services\SubscriptFormatter.cs" />
     <Compile Include="Services\DocumentBackupService.cs" />
+    <Compile Include="Services\TimedBackupPlan.cs" />
+    <Compile Include="Services\BackupTimeline.cs" />
+    <Compile Include="UI\TaskPaneTimeline.cs" />
     <Compile Include="Services\DocumentSnapshotBuilder.cs" />
     <Compile Include="Services\FormattingQueryPlan.cs" />
     <Compile Include="Services\ScannerOrchestrator.cs" />

@@ -31,8 +31,16 @@ namespace Manuscript_guide.UI
         private FormatProfile SelectedProfile => (formatPreset.SelectedItem as ComboBoxItem)?.Tag as FormatProfile;
         private const string PreviewHint = "先预览更改。应用后可按 Ctrl+Z 一次撤销。";
 
+        private void ResetFontChoices()
+        {
+            fmtLatin.SelectedItem = LocalFontFamilies.Current.Resolve("Times New Roman");
+            fmtEastAsian.SelectedItem = LocalFontFamilies.Current.Resolve("宋体");
+        }
+
         private void InitializeFormatting()
         {
+            fmtLatin.ItemsSource = fmtEastAsian.ItemsSource = LocalFontFamilies.Current.Names;
+            ResetFontChoices();
             builtInPresets = formatPreset.Items.Cast<ComboBoxItem>().ToArray();
             builtInPresetNames = builtInPresets.Select(item => (string)item.Content).ToArray();
             profileName.TextChanged += (sender, args) => UpdateProfileActions();
@@ -101,7 +109,12 @@ namespace Manuscript_guide.UI
                 void Populate(CheckBox box, ComboBox input, string text)
                 {
                     if (text == null) return;
-                    input.Text = text;
+                    if (input == fmtLatin || input == fmtEastAsian)
+                    {
+                        input.SelectedItem = LocalFontFamilies.Current.Resolve(text);
+                        if (input.SelectedIndex < 0) return;
+                    }
+                    else input.Text = text;
                     box.IsChecked = true;
                     fields++;
                 }
@@ -377,8 +390,7 @@ namespace Manuscript_guide.UI
                 profileName.Clear();
                 foreach (var box in new[] { useLatin, useEastAsian, useSize, useSpacing, useBefore, useAfter,
                                                useIndent, useAlignment, useNext, useTogether, useWidow }) box.IsChecked = false;
-                fmtLatin.Text = "Times New Roman";
-                fmtEastAsian.Text = "宋体";
+                ResetFontChoices();
                 fmtSize.Text = "12";
                 fmtSpacing.Text = "1.5";
                 fmtBefore.Text = fmtAfter.Text = "0";
@@ -414,6 +426,15 @@ namespace Manuscript_guide.UI
             }
             finally { settingPreset = false; }
             InvalidateFormattingPreview();
+            if ((useLatin.IsChecked == true && fmtLatin.SelectedIndex < 0) ||
+                (useEastAsian.IsChecked == true && fmtEastAsian.SelectedIndex < 0))
+                SetFormatMessage("本机未安装预设字体。请从列表选择其他字体，或取消勾选该项。", true);
+        }
+
+        private static string ReadFont(CheckBox check, ComboBox input)
+        {
+            if (check.IsChecked != true) return null;
+            return input.SelectedItem as string ?? throw new InvalidOperationException($"请从本机字体列表选择“{check.Content}”。");
         }
 
         private static float? ReadFormatNumber(CheckBox check, ComboBox input)
@@ -443,8 +464,8 @@ namespace Manuscript_guide.UI
             var options = new SelectionFormatOptions();
             if (font)
             {
-                if (useLatin.IsChecked == true) options.LatinFont = fmtLatin.Text.Trim();
-                if (useEastAsian.IsChecked == true) options.EastAsianFont = fmtEastAsian.Text.Trim();
+                options.LatinFont = ReadFont(useLatin, fmtLatin);
+                options.EastAsianFont = ReadFont(useEastAsian, fmtEastAsian);
                 options.FontSize = ReadFormatNumber(useSize, fmtSize);
             }
             if (paragraph)

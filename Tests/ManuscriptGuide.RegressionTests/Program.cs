@@ -146,6 +146,19 @@ namespace ManuscriptGuide.RegressionTests
                 RunWordScopedReviewTests();
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Length > 0 && args[0] == "--backup")
+            {
+                RunBackupSafetyTests();
+                RunBackupTest("Cloud Word backups export without saving", TestCloudBackup);
+                RunBackupTest("Local Word backup preserves original bytes", TestLocalBackup);
+                RunBackupTest("Rejected or cancelled backups leave no files", TestRejectedBackups);
+                return failures == 0 ? 0 : 1;
+            }
+            if (args.Length > 0 && args[0] == "--timeline-word")
+            {
+                RunBackupTest("Word timeline compares pending edits and recovers earlier DOCX with comments", TestWordTimeline);
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--backup-word")
             {
                 RunBackupTest("Word cloud round-trip and 41 native subscript edits", root => WordRoundTrip(root, null));
@@ -574,6 +587,21 @@ namespace ManuscriptGuide.RegressionTests
                     doc.Comments.Add(doc.Range(0, 7), "review");
                     doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Range.Text = "Round-trip header";
                     CheckBackup(!doc.Saved, "expected dirty document");
+                    var plan = new TimedBackupPlan(file, Path.Combine(root, "timed"), DateTime.UtcNow);
+                    plan.Configure(5, DateTime.UtcNow);
+                    var live = new DocumentBackupService.WordSource(doc);
+                    await plan.RunIfDueAsync(live, plan.DueUtc, token);
+                    await plan.RunIfDueAsync(live, plan.DueUtc, token);
+                    var copies = Directory.GetFiles(plan.Folder, "*.docx");
+                    CheckBackup(copies.Length == 1 && !doc.Saved && doc.FullName == file,
+                        "timed copy missing, duplicated or saved original: " + plan.Status);
+                    var restored = word.Documents.Open(copies[0], ReadOnly: true, AddToRecentFiles: false, Visible: false);
+                    try
+                    {
+                        CheckBackup(restored.Content.Text == doc.Content.Text && restored.Comments.Count == 1 &&
+                            restored.Revisions.Count > 0, "timed copy lost unsaved edits, comments or revisions");
+                    }
+                    finally { restored.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
                     await ReopenBackup(word, doc, source, root);
                     doc.TrackRevisions = false;
                     doc.Protect(Word.WdProtectionType.wdAllowOnlyReading, NoReset: true);

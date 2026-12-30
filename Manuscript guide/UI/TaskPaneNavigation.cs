@@ -1,12 +1,57 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Manuscript_guide.Services;
+using Word = Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
+        private readonly Action<string, string, FrameworkElement> openModule;
+        private readonly Func<bool> currentWindow;
+        private readonly Dictionary<string, ModulePane> modules = new Dictionary<string, ModulePane>();
+        private ModulePane lastModule;
+        private bool IsCurrentWindow => !operations.IsClosed && (currentWindow == null || currentWindow());
+        private bool HasVisiblePane => (IsLoaded && IsVisible) || modules.Values.Any(m => m.IsLoaded && m.IsVisible);
+
+        internal static bool IsActiveFrame(Word.Application app, int handle, Word.Document doc)
+        {
+            try
+            {
+                var current = app.ActiveWindow;
+                return current != null && current.Hwnd == handle && ReferenceEquals(current.Document, doc);
+            }
+            catch (System.Runtime.InteropServices.COMException) { return false; }
+        }
+
+        internal void ShowHome() => ShowPanel("overview");
+
+        internal void DeactivateWindow()
+        {
+            operations.Cancel(true);
+            InvalidateFormattingPreview();
+        }
+
+        internal void RefreshWindow()
+        {
+            if (!IsCurrentWindow) return;
+            HandleActiveDocumentChanged(GetActiveDocument());
+            if (panelRules.Visibility == Visibility.Visible) LoadTimedBackup();
+            UpdateReviewControls();
+        }
+
+        private void RevealReview()
+        {
+            lastModule = null;
+            Visibility = Visibility.Visible;
+            if (IsCurrentWindow)
+                openModule?.Invoke("overview", AutomationProperties.GetName(panelOverview), this);
+        }
+
         private bool OpenGroup(ReviewCommand command)
         {
             if (operations.IsClosed) return true;
@@ -23,25 +68,65 @@ namespace Manuscript_guide.UI
                 default: return false;
             }
             Visibility = Visibility.Visible;
-            if (IsIdle) ShowPanel(destination);
+            if (IsIdle || (openModule != null && destination != "overview")) ShowPanel(destination);
+            else RevealReview();
             return true;
+        }
+
+        private Grid ModulePage(string name)
+        {
+            switch (name)
+            {
+                case "format": return panelFormat;
+                case "language": return panelLanguage;
+                case "science": return panelScience;
+                case "keyword": return panelKeyword;
+                case "repairs": return panelRepairs;
+                case "rules": return panelRules;
+                default: return null;
+            }
         }
 
         private void ShowPanel(string panelName)
         {
             if (operations.IsClosed) return;
-            if (panelName == "rules" && panelRules.Visibility == Visibility.Visible) return;
-            if (panelName == "rules" || panelName == "overview") RefreshSettingsWarning();
-            if (panelName != "format") InvalidateFormattingPreview();
-            operationFooter.Visibility = panelName == "active" || !IsIdle ? Visibility.Visible : Visibility.Collapsed;
-            foreach (Grid page in panePages.Children)
+            if (panelName == "rules" && IsIdle) CloseTimeline();
+            var module = openModule == null ? null : ModulePage(panelName);
+            if (module != null)
             {
-                bool selected = (string)page.Tag == panelName;
-                page.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
-                if (selected) currentFunction.Text = AutomationProperties.GetName(page);
+                if (!IsCurrentWindow) return;
+                // Transfer this page exactly once. It remains mounted in its own ElementHost
+                // when Word hides the pane or the user opens another group.
+                if (!modules.TryGetValue(panelName, out var view))
+                {
+                    panePages.Children.Remove(module);
+                    view = new ModulePane(this, module, CancelCurrentOperation_Click);
+                    modules.Add(panelName, view);
+                    view.PreviewKeyDown += Pane_PreviewKeyDown;
+                    WatchPane(view);
+                }
+                module.Visibility = Visibility.Visible;
+                lastModule = view;
+                openModule(panelName, AutomationProperties.GetName(module), view);
             }
-            UpdateResultsShortcut();
+            else
+            {
+                if (panelName == "rules" && panelRules.Visibility == Visibility.Visible) return;
+                if (openModule == null && panelName != "format") InvalidateFormattingPreview();
+                operationFooter.Visibility = panelName == "active" || !IsIdle ? Visibility.Visible : Visibility.Collapsed;
+                foreach (Grid page in panePages.Children)
+                {
+                    bool selected = (string)page.Tag == panelName;
+                    page.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+                    if (selected) currentFunction.Text = AutomationProperties.GetName(page);
+                }
+                pageHeader.Visibility = openModule != null && (panelName == "overview" || panelName == "active")
+                    ? Visibility.Collapsed : Visibility.Visible;
+                UpdateResultsShortcut();
+                if (openModule != null) RevealReview();
+            }
 
+            if (panelName == "rules" || panelName == "overview") RefreshSettingsWarning();
             switch (panelName)
             {
                 case "repairs":
@@ -56,11 +141,10 @@ namespace Manuscript_guide.UI
                     break;
                 case "keyword":
                     RefreshKeywordColor();
-                    txtTitleText.Text = "关键词标记";
                     break;
                 case "rules":
+                    LoadTimedBackup();
                     LoadSettingsToUI();
-                    txtTitleText.Text = "高级设置";
                     break;
             }
         }
