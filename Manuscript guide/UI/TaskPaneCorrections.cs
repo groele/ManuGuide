@@ -88,11 +88,25 @@ namespace Manuscript_guide.UI
                 }
 
                 bool success;
-                using (hasCurrentProtectionSnapshot ? WordWriteGuard.UseProtection(doc, currentProtectionRanges) : null)
+                var undo = doc.Application.UndoRecord;
+                bool startedUndo = false;
+                if (!undo.IsRecordingCustomRecord)
                 {
-                    success = EnsureIssueBookmark(doc, issue) &&
-                        CorrectionTracker.Instance.ExecuteCorrection(doc, issueId, issue.Type, issue.RecommendFix,
-                            CorrectionActionResolver.Resolve(issue, doc), true);
+                    undo.StartCustomRecord("ManuCheck 应用修改");
+                    startedUndo = true;
+                }
+                try
+                {
+                    using (hasCurrentProtectionSnapshot ? WordWriteGuard.UseProtection(doc, currentProtectionRanges) : null)
+                    {
+                        success = EnsureIssueBookmark(doc, issue) &&
+                            CorrectionTracker.Instance.ExecuteCorrection(doc, issueId, issue.Type, issue.RecommendFix,
+                                CorrectionActionResolver.Resolve(issue, doc), true);
+                    }
+                }
+                finally
+                {
+                    if (startedUndo) undo.EndCustomRecord();
                 }
                 if (!success)
                 {

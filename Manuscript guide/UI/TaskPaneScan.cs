@@ -17,10 +17,7 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private async void RunActiveScan(string moduleType)
-        {
-            await RunScanAsync(moduleType);
-        }
+        private void RunActiveScan(string moduleType) => RunUiAsync(() => RunScanAsync(moduleType));
 
         private Task<bool> RunFullScanAsync() => RunScanAsync("all");
 

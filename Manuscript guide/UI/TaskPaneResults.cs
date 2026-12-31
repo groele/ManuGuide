@@ -244,10 +244,10 @@ namespace Manuscript_guide.UI
                 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private async void Rescan_Click(object sender, RoutedEventArgs e)
+        private void Rescan_Click(object sender, RoutedEventArgs e)
         {
             if (IsIdle && !string.IsNullOrEmpty(currentModuleType))
-                await RunScanAsync(currentModuleType, true);
+                RunUiAsync(() => RunScanAsync(currentModuleType, true));
         }
 
         private async void ExportReview_Click(object sender, RoutedEventArgs e)
@@ -270,7 +270,8 @@ namespace Manuscript_guide.UI
                     !scanComplete || currentSnapshot == null ? "当前列表，重新扫描后再批量处理" : "已完成扫描";
                 string html = plan.ExportHtml(DiagnosticModuleRegistry.GetDisplayName(currentModuleType), state);
                 string destination = dialog.FileName;
-                await Task.Run(() => File.WriteAllText(destination, html, new System.Text.UTF8Encoding(false)));
+                byte[] payload = new System.Text.UTF8Encoding(false).GetBytes(html);
+                await Task.Run(() => SettingsStore.WriteExport(destination, payload));
                 ShowToast("已导出 " + plan.Visible.Count + " 条校对记录。");
             }
             catch (Exception error)

@@ -7,15 +7,15 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Cli")]
-[assembly: AssemblyVersion("4.0.4.0")]
-[assembly: AssemblyFileVersion("4.0.4.0")]
+[assembly: AssemblyVersion("4.0.5.0")]
+[assembly: AssemblyFileVersion("4.0.5.0")]
 
 namespace ManuGuide
 {
     internal static class Program
     {
         private const string Help =
-@"ManuGuide 4.0.4 · 本地只读核验
+@"ManuGuide 4.0.5 · 本地只读核验
   ManuGuide.Cli profile PROFILE.json [--sample FILE [--compare CURRENT.json]] [--out REPORT.html]
   ManuGuide.Cli text MAIN [--journal PROFILE.json] [--out REPORT.html]
   ManuGuide.Cli submit MAIN [--captions FILE] [--supplement FILE] [--response FILE] [--journal PROFILE.json] [--privacy main|all] [--out REPORT.html [--view full|pending]]
@@ -45,7 +45,7 @@ profile 退出码按副本及样稿判定，当前方案仅作对照。
                 Console.CancelKeyPress += stop;
                 try { return Run(args, source.Token); }
                 catch (OperationCanceledException) { Console.Error.WriteLine("已取消核验。"); return 130; }
-                catch (InvalidDataException error) when ((args[0] == "profile" || args[0] == "submit") && error.Data["ProfileRole"] is string)
+                catch (InvalidDataException error) when (error.Data["ProfileRole"] is string)
                 {
                     Console.Error.WriteLine(error.Message);
                     return 3;
@@ -96,6 +96,7 @@ profile 退出码按副本及样稿判定，当前方案仅作对照。
                 }
             }
             if (view != null && output == null) throw new ArgumentException();
+            string validatedOutput = output == null ? null : ValidateOutputPath(output);
             string html, summary;
             int status;
             if (profile)
@@ -126,26 +127,37 @@ profile 退出码按副本及样稿判定，当前方案仅作对照。
                     pending > 0 ? 1 : 0;
             }
             token.ThrowIfCancellationRequested();
-            if (output != null) Save(output, html, token);
+            if (validatedOutput != null) Save(validatedOutput, html, token);
             Console.WriteLine(summary);
             return status;
         }
 
-        private static void Save(string output, string html, CancellationToken token)
+        private static string ValidateOutputPath(string output)
         {
             string path = Path.GetFullPath(output);
             if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.IndexOf(':', 2) >= 0 ||
-                !string.Equals(Path.GetExtension(path), ".html", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(Path.GetExtension(path), ".html", StringComparison.OrdinalIgnoreCase) ||
+                File.Exists(path) || Directory.Exists(path))
                 throw new ArgumentException();
             var parent = new DirectoryInfo(Path.GetDirectoryName(path));
+            if (!parent.Exists) throw new ArgumentException();
             var drive = new DriveInfo(parent.Root.FullName);
             if (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable)
                 throw new ArgumentException();
+            const FileAttributes disallowed = FileAttributes.ReparsePoint | FileAttributes.Offline |
+                (FileAttributes)0x40000 | (FileAttributes)0x400000;
             var chain = new Stack<DirectoryInfo>();
             for (var d = parent; d != null; d = d.Parent) chain.Push(d);
             foreach (var dir in chain)
-                if ((dir.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) != 0)
+                if ((dir.Attributes & disallowed) != 0)
                     throw new ArgumentException();
+            return path;
+        }
+
+        private static void Save(string path, string html, CancellationToken token)
+        {
+            path = ValidateOutputPath(path);
+            var parent = new DirectoryInfo(Path.GetDirectoryName(path));
             string temporary = Path.Combine(parent.FullName, ".manuguide-" + Guid.NewGuid().ToString("N") + ".tmp");
             bool created = false;
             try
@@ -155,12 +167,21 @@ profile 退出码按副本及样稿判定，当前方案仅作对照。
                     created = true;
                     var data = new UTF8Encoding(false, true).GetBytes(html);
                     stream.Write(data, 0, data.Length);
+                    stream.Flush(true);
                 }
                 token.ThrowIfCancellationRequested();
                 File.Move(temporary, path);
                 created = false;
             }
-            finally { if (created) File.Delete(temporary); }
+            finally
+            {
+                if (created)
+                {
+                    try { if (File.Exists(temporary)) File.Delete(temporary); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
         }
     }
 }

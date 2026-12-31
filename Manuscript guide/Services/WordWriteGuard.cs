@@ -51,6 +51,11 @@ namespace Manuscript_guide.Services
                     reason = "文稿为只读或设有编辑限制，无法安全修改。";
                     return false;
                 }
+                if (doc.TrackRevisions || doc.Final)
+                {
+                    reason = "文稿已开启修订模式或已标记为最终状态，请先关闭修订并处理未决修订后再自动修改。";
+                    return false;
+                }
                 reason = null;
                 return true;
             }
@@ -94,11 +99,14 @@ namespace Manuscript_guide.Services
                     !string.Equals(range.Text, expectedText, StringComparison.Ordinal)) return false;
                 if (range.Fields.Count != 0 || range.OMaths.Count != 0 || range.InlineShapes.Count != 0 ||
                     range.ContentControls.Count != 0 || range.ParentContentControl != null ||
+                    range.Revisions.Count != 0 ||
                     InField(range, Word.WdInformation.wdInFieldCode) ||
                     InField(range, Word.WdInformation.wdInFieldResult) ||
                     IsProtected(doc, expectedStart, expectedText))
                 {
-                    reason = "目标涉及受保护的文字、域、公式或内容控件，已停止修改。";
+                    reason = range.Revisions.Count != 0
+                        ? "目标区域包含未决修订，请先接受或拒绝修订后再修改。"
+                        : "目标涉及受保护的文字、域、公式或内容控件，已停止修改。";
                     return false;
                 }
                 reason = null;

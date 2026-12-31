@@ -304,11 +304,25 @@ namespace Manuscript_guide.Services
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
+                    if (names == null)
+                    {
+                        int liveCount = bookmarks.Count;
+                        if (i > liveCount) { i = liveCount + 1; continue; }
+                    }
                     Bookmark bookmark = names == null ? bookmarks[i] : null;
                     string name = names == null ? bookmark.Name : names[i - 1];
                     if (ShouldClearBookmark(name, modulePrefix, allowProtectedClear, protectedPrefix))
                     {
-                        if (names != null) bookmark = bookmarks[name];
+                        if (names != null)
+                        {
+                            if (!bookmarks.Exists(name)) continue;
+                            bookmark = bookmarks[name];
+                        }
+                        bool isProtectedMarker = name.StartsWith(protectedPrefix, StringComparison.OrdinalIgnoreCase);
+                        if (!allowProtectedClear && !isProtectedMarker && ProtectedRangeService.IsRangeProtected(bookmark.Range))
+                        {
+                            continue;
+                        }
                         if (ClearTrackedBookmark(bookmark, name, palette, report, cancellationToken))
                         {
                             removed++;

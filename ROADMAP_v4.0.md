@@ -41,10 +41,10 @@
 ~~~powershell
 .\Tests\Run-Regression.ps1 -Group Full -Render
 .\Tests\Run-Regression.ps1 -Group RecoveryWord -Render
-.\Tests\Test-SetupUpgrade.ps1
+.\Tests\Test-SetupUpgrade.ps1 -TargetInstaller ".\Manuscript guide\dist\ManuscriptGuide_Setup_v4.0.5.exe" -TargetSha256 "<SHA256>"
 ~~~
 
-[安装隔离测试](Tests/Test-SetupUpgrade.ps1)需要将 [3.10.0 的安装包和 SHA256SUMS.txt](https://github.com/groele/ManuGuide/releases/tag/v3.10.0) 放在同一目录。用 `-BaselineInstaller` 指定旧安装包，默认目录为 `Manuscript guide\dist`。脚本校验哈希、原始签名证书指纹和部署文件，使用随机测试目录及注册表子键。检测到 Word 在运行时，保留安装保护并只测组件，跳过实际安装和卸载。没有新版安装包时只检查基线版本。若要验证升级，提供可信的新版安装器路径 `-TargetInstaller` 与独立核对的 `-TargetSha256`。请分别查看日志中的 PASS、FAIL 和 SKIP，脚本结束不代表所有条件都已具备。
+[安装隔离测试](Tests/Test-SetupUpgrade.ps1)使用必填参数 `-TargetInstaller` 与独立核对的 `-TargetSha256`，校验哈希、原始签名证书指纹和部署文件，使用随机测试目录及注册表子键，可选 `-VerifyOnly` 仅做静态校验。检测到 Word 在运行时，保留安装保护并拒绝写入。请分别查看日志中的 PASS、FAIL 和 INFO，脚本结束不代表所有条件都已具备。
 
 也可用 `-Group All` 串行执行以上验收组，并验证在 Word 中从 Git 历史恢复带批注和修订的稿件。Word 组包含基础工作区用例，汇总时只计一次。需要额外验证不同卷之间的接续时，可以把 `MANUGUIDE_TEST_VOLUME` 环境变量设为另一驱动器上用于测试的空目录，再运行 Core 组。
 

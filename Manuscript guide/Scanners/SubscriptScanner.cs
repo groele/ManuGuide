@@ -32,6 +32,13 @@ namespace Manuscript_guide.Scanners
             "H2", "O2", "O3", "N2", "F2", "Cl2", "Br2", "I2", "P4", "S8", "C60", "C70"
         };
 
+        private static readonly HashSet<string> NonChemicalAcronymExclusions = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "HIV1", "HIV2", "HPV16", "HPV18", "H1N1", "H5N1", "H7N9", "CoV2",
+            "IC50", "EC50", "LD50", "PC1", "PC2", "PC3", "SP2", "SP3", "UV2",
+            "NF1", "NF2", "NK1", "B2B", "P2P", "NO1", "VB12"
+        };
+
         private static readonly Regex ElementFormulaRegex = new Regex(
             @"(?<![A-Za-z0-9_])(?:[A-Z][a-z]?\d{0,3})*\d(?:[A-Z][a-z]?\d{0,3})*(?![A-Za-z0-9_])",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
@@ -41,8 +48,32 @@ namespace Manuscript_guide.Scanners
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex LatexInlineSubSupRegex = new Regex(
-            @"(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})_\{?[A-Za-z0-9\-]{1,8}\}?|(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})\^\{?[A-Za-z0-9+\-=]{1,8}\}?",
+            @"(?<![A-Za-z0-9_])(?:[A-Za-z][A-Za-z0-9]{0,4})(?:_\{[A-Za-z0-9\-]{1,8}\}|_[A-Za-z0-9\-]{1,8}|\^\{[A-Za-z0-9+\-=]{1,8}\}|\^[A-Za-z0-9+\-=]{1,8})(?![A-Za-z0-9_])",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex DigitCheckRegex = new Regex(@"\d", RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex SuppRefTokenRegex = new Regex(@"^[A-Z]\d+[A-Za-z]?$", RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex SuppRefPrefixRegex = new Regex(
+            @"(?:Fig\.?|Figs\.?|Figure|Figures|Table|Tables|Scheme|Schemes|Supplementary|Movie)\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex InlineBracedSubRegex = new Regex(
+            @"^[A-Za-z][A-Za-z0-9]{0,4}_\{[A-Za-z0-9\-]{1,8}\}$",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex InlinePlainSubRegex = new Regex(
+            @"^[A-Za-z]_[A-Za-z0-9\-]{1,3}$",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex InlineUnitSupRegex = new Regex(
+            @"^(?:cm|m|s|K|eV|Hz|W|A|V|mol|J|Pa)\^(?:\{[-+]?\d{1,2}\}|[-+]?\d{1,2})$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex PhysicalContextRegex = new Regex(
+            @"\b(gap|energy|Fermi|level|Boltzmann|gate|threshold|temperature|critical|resistance|sheet|current|drain|source|photocurrent|photoluminescence|PL|voltage|field|carrier|mobility|peak|spectrum|spectra|intensity)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex KilobytePrefixRegex = new Regex(
+            @"\d(?:\.\d+)?\s*$",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex UrlOrPathContextRegex = new Regex(
+            @"(?:https?://|www\.|github\.com|gitlab\.com|doi\s*:|[A-Za-z]:\\|/[A-Za-z0-9_\-]+/)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         // The previous Unicode pattern consumed one maximal run of ASCII word
         // characters and script characters, provided the run contained a script.
@@ -106,8 +137,8 @@ namespace Manuscript_guide.Scanners
                     int left = Math.Max(previous, mark - 6);
                     previous = mark;
                     if (mark <= available || cursor >= end || !IsAsciiAlphaNumeric(text[mark - 1])) continue;
-                    // Marker, optional braces and at most eight characters inside.
-                    int right = mark + Math.Min(11, end - mark);
+                    // Marker, optional braces, at most eight characters inside, plus one lookahead boundary character.
+                    int right = mark + Math.Min(12, end - mark);
                     var match = LatexInlineSubSupRegex.Match(text, left, right - left);
                     if (!match.Success || match.Index >= mark || match.Index < available) continue;
                     available = match.Index + match.Length;
@@ -216,7 +247,7 @@ namespace Manuscript_guide.Scanners
                     if (needFormatting)
                     {
                         AddIssue(doc, text, "DescriptiveSubscript", match.Index, match.Length, word, word,
-                            $"学术描述性角标“{word}”格式不规范。按照学术标准，表示物理意义的角标（如 gap 缩写 g，Bohr 缩写 B）必须设为【正体下标】（如 $E_\\mathrm{{g}}$、$k_\\mathrm{{B}}$），而非斜体或普通字符。", issues);
+                            $"学术描述性角标“{word}”格式不规范。按照学术标准，表示物理意义的角标（如 gap 缩写 g，Boltzmann 缩写 B）必须设为【正体下标】（如 $E_\\mathrm{{g}}$、$k_\\mathrm{{B}}$），而非斜体或普通字符。", issues);
                     }
                     else
                     {
@@ -250,7 +281,7 @@ namespace Manuscript_guide.Scanners
 
         private static bool IsLikelyElementFormulaToken(string token)
         {
-            if (string.IsNullOrEmpty(token) || !Regex.IsMatch(token, @"\d"))
+            if (string.IsNullOrEmpty(token) || NonChemicalAcronymExclusions.Contains(token) || !DigitCheckRegex.IsMatch(token))
             {
                 return false;
             }
@@ -317,14 +348,14 @@ namespace Manuscript_guide.Scanners
                 return false;
             }
 
-            if (!Regex.IsMatch(token, @"^[A-Z]\d+[A-Za-z]?$"))
+            if (!SuppRefTokenRegex.IsMatch(token))
             {
                 return false;
             }
 
             int start = Math.Max(0, index - 28);
             string before = text.Substring(start, index - start);
-            return Regex.IsMatch(before, @"(?:Fig\.?|Figs\.?|Figure|Figures|Table|Tables|Scheme|Schemes|Supplementary|Movie)\s*$", RegexOptions.IgnoreCase);
+            return SuppRefPrefixRegex.IsMatch(before);
         }
 
         private static bool HasUnformattedFormulaDigit(DocumentSnapshot snapshot, int start, int length)
@@ -350,10 +381,21 @@ namespace Manuscript_guide.Scanners
                 return false;
             }
 
+            // Exclude kilobyte data-size units such as "256 kB" or "10 kB".
+            if (token == "kB")
+            {
+                int beforeStart = Math.Max(0, index - 16);
+                if (KilobytePrefixRegex.IsMatch(text.Substring(beforeStart, index - beforeStart)))
+                {
+                    return false;
+                }
+                return true;
+            }
+
             // These compact physical labels are unambiguous enough to audit on
             // their own. Requiring a nearby keyword caused legitimate E_g/E_F
-            // and k_B notation to disappear in short captions and table cells.
-            if (token == "Eg" || token == "EF" || token == "kB")
+            // notation to disappear in short captions and table cells.
+            if (token == "Eg" || token == "EF")
             {
                 return true;
             }
@@ -368,14 +410,26 @@ namespace Manuscript_guide.Scanners
                 return false;
             }
 
+            if (UrlOrPathContextRegex.IsMatch(GetWindow(text, index, 32)))
+            {
+                return false;
+            }
+
             if (expression.Contains("_"))
             {
-                return Regex.IsMatch(expression, @"^[A-Za-z][A-Za-z0-9]{0,4}_\{?[A-Za-z0-9\-]{1,8}\}?$");
+                if (InlineBracedSubRegex.IsMatch(expression))
+                {
+                    return true;
+                }
+
+                // Require single-letter base + short subscript for unbraced "_"
+                // so snake_case code identifiers (batch_size, p_value, train_loss) are never corrupted.
+                return InlinePlainSubRegex.IsMatch(expression);
             }
 
             if (expression.Contains("^"))
             {
-                if (Regex.IsMatch(expression, @"^(cm|m|s|K|eV|Hz|W|A|V|mol|J|Pa)\^\{?[-+]?\d{1,2}\}?$", RegexOptions.IgnoreCase))
+                if (InlineUnitSupRegex.IsMatch(expression))
                 {
                     return true;
                 }
@@ -389,7 +443,7 @@ namespace Manuscript_guide.Scanners
         private static bool LooksLikePhysicalContext(string text, int index)
         {
             string window = GetWindow(text, index, 52);
-            return Regex.IsMatch(window, @"\b(gap|energy|Fermi|level|Boltzmann|gate|threshold|temperature|critical|resistance|sheet|current|drain|source|photocurrent|photoluminescence|PL|voltage|field|carrier|mobility|peak|spectrum|spectra|intensity)\b", RegexOptions.IgnoreCase);
+            return PhysicalContextRegex.IsMatch(window);
         }
 
         private static string GetWindow(string text, int index, int radius)

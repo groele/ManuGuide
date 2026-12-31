@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.0.5 - 2026-12-31
+
+- Fix high-impact scanner false positives and missed rules across scientific notation (`2 x 100`), unit spacing (XPS orbitals, decades, CAS numbers, compound figure references), bilingual full-width punctuation, chemical/ratio/database colon tokens, `snake_case`/URL/biomedical acronym subscripts, abbreviated Latin phrases (`et al.`, `vs.`, `e.g.`, `i.e.`, `ca.`), sentence-initial wording case, mixed CJK/ASCII spacing bounds, acronym definition trimming, and `ContentStart` alignment for protected ranges.
+- Harden Word write safety and recovery: block automatic writes when Track Changes, Final mode, or pending revisions exist in the target range; restore automatic shading on undo; group single-issue acceptance into a Word undo record; handle null-result and nested Word fields, table header `"Reference"` cells, LaTeX block/currency separation, and bookmark cleanup bounds.
+- Fix backup lock recovery from orphaned crash lock files without breaking cross-process exclusion; release file handles before cross-volume moves (FAT32/exFAT); enforce DOCX export policy, full `MAX_PATH` digest accounting, durable `Flush(true)` writes, rollback on identity registration failures, inline-format/hidden-text guards during paragraph restore, and Git JobObject termination + local config validation.
+- Expand redacted DOCX privacy checks to cover `docProps/app.xml`, `docProps/custom.xml`, modern comment parts, `settings.xml` (`docVar`/`mailMerge`/`attachedTemplate`), footnotes, endnotes, document/header-footer hyperlinks and local file paths, revision authors, and `<w:txbxContent>` text boxes.
+- Bound structured-abstract keyword lookahead in word counts, keep heading/bold fallbacks in title protection when style objects are absent, synchronize batch picker profile state and group re-selection, guard all task-pane `async void` entry points with `RunUiAsync`, and route HTML report exports through `SettingsStore.WriteExport`.
+- Sign the compiled add-in DLL before VSTO manifest hashing, pass RFC 3161 timestamps to VSTO manifests, harden installer atomic rollback/uninstall/Word `Resiliency\DisabledItems` cleanup, align `ManuGuide.Core` and `ManuGuide.Cli` at `4.0.5` with unified exception redaction and pre-scan output validation, add MIT `LICENSE`, and fix PowerShell 5.1 default paths in `Tests/Run-Regression.ps1`.
+
 ## v4.0.4 - 2026-12-30
 
 - Restore the docked widths of all nine modules from the appearance settings. Respect the current display scale and available Word window width.

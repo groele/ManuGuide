@@ -17,11 +17,20 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.4/ManuscriptGuide_Setup_v4.0.4.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.4/SHA256SUMS.txt) · [4.0.4 发行说明](RELEASE_NOTES_v4.0.4.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.5/ManuscriptGuide_Setup_v4.0.5.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.5/SHA256SUMS.txt) · [4.0.5 发行说明](RELEASE_NOTES_v4.0.5.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.0.5 · 扫描降误报、写入保护与隐私/安装器加固
+
+安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.0.5.md)。
+
+- **扫描准确度**　修复科学计数法、XPS 轨道/年代/CAS 号、中文混排标点、化学定位与比值（`N,N`、`C:N`、`MoS2:WSe2`、`arXiv:`）、`snake_case`/URL/生医缩写上下标、缩略拉丁语（`et al.`、`vs.`、`e.g.`、`i.e.`、`ca.`）与保护区偏移对齐问题。
+- **写入与撤销安全**　开启修订跟踪、最终态或目标区含未决修订时拒绝自动改写；撤销恢复自动底纹，单条修改纳入 Word `UndoRecord`；兼容无结果域/嵌套域，避免表格列头 `Reference` 误屏蔽全文。
+- **备份与隐私复查**　崩溃遗留 `.lock` 文件可自愈，跨卷发布兼容 FAT32/exFAT，重要写入统一 `Flush(true)`；DOCX 隐私复查补齐 `app.xml`/`custom.xml`、新式批注、文档设置与模板关系、脚注/尾注、超链接本地路径、修订作者及文本框。
+- **界面与打包**　限定结构式摘要关键词前瞻范围，统一兜底任务窗格异步异常防止 Word 崩溃；打包流程在 VSTO 清单哈希前签名 DLL，安装器支持清理 Word `Resiliency\DisabledItems` 与更稳健的原子回滚/卸载；`ManuGuide.Core` 与 `ManuGuide.Cli` 同步至 `4.0.5`。
 
 ## 4.0.4 · 缩小批量修改范围、恢复侧栏宽度
 
-安装包使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[操作与验收记录](docs/QA-v4.0.4.md)。
+见 [4.0.4 发行说明](RELEASE_NOTES_v4.0.4.md) 与[操作与验收记录](docs/QA-v4.0.4.md)。
 
 - **只改一处**　在未勾选的组中，展开「逐项预览」并点「仅加入此处」。同组的其他位置保持跳过。
 - **只保留匹配项**　预览查找不改变勾选。若筛选外还有待修改项，底部会显示数量。点「仅保留显示的 N 处」再执行修复，就能排除未显示的项。

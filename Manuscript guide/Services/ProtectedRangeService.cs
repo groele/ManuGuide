@@ -40,7 +40,7 @@ namespace Manuscript_guide.Services
 
         private static readonly string[] FormulaFieldMarkers =
         {
-            "EQUATION.DSMT",
+            "EQUATION.",
             "MATHTYPE",
             "MTEF",
             "OMATH"
@@ -57,14 +57,25 @@ namespace Manuscript_guide.Services
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex LatexBlockRegex = new Regex(
-            @"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(?:equation|equation\*|align|align\*|gather|gather\*|multline|multline\*)\}[\s\S]*?\\end\{(?:equation|equation\*|align|align\*|gather|gather\*|multline|multline\*)\}",
+            @"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|eqnarray\*?|flalign\*?|alignat\*?|displaymath|subequations)\}[\s\S]*?\\end\{\1\}",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex LatexInlineRegex = new Regex(
             @"(?<!\\)\$[^\r\n$]{1,500}?(?<!\\)\$|\\\([^\r\n]{1,500}?\\\)",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
-        internal static bool IsFormulaCode(string code) => ContainsAnyMarker(code, FormulaFieldMarkers);
+        private static readonly Regex CurrencySpanRegex = new Regex(
+            @"^\$\d+(?:,\d{3})*(?:\.\d+)?\s+[A-Za-z][A-Za-z\s,;:\-]+\$$",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        internal static bool IsFormulaCode(string code)
+        {
+            if (ContainsAnyMarker(code, FormulaFieldMarkers)) return true;
+            if (string.IsNullOrWhiteSpace(code)) return false;
+            string trimmed = code.TrimStart();
+            return trimmed.StartsWith("EQ ", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.StartsWith("EQ\\", StringComparison.OrdinalIgnoreCase);
+        }
 
         public static bool IsProtectionEnabled()
         {
@@ -371,13 +382,36 @@ namespace Manuscript_guide.Services
                 for (int i = 1; i <= count; i++)
                 {
                     var field = fields[i];
-                    int left = field.Code.Start - 1, right = field.Result.End + 1;
+                    var code = field.Code;
+                    var result = field.Result;
+                    int left = code.Start - 1;
+                    int right = result == null ? code.End + 1 : result.End + 1;
                     if (left < cursor && right <= cursor) continue;
                     if (left < cursor || right <= left || right > end)
                         throw new InvalidOperationException("Word 域坐标无法核实。");
                     if (cursor < left) buffer.Append(CheckedGap(doc.Range(cursor, left).Text, left - cursor));
-                    ranges.Add(new ProtectedTextRange { Start = left, End = right, Source = "word-field" });
-                    buffer.Append('\u0001', right - left);
+                    bool isFormula = formula && IsFormulaCode(code.Text);
+                    if (result == null)
+                    {
+                        ranges.Add(new ProtectedTextRange { Start = left, End = right, Source = "field-code" });
+                        buffer.Append('\u0001', right - left);
+                    }
+                    else if (references || isFormula || result.Fields.Count > 0)
+                    {
+                        ranges.Add(new ProtectedTextRange { Start = left, End = right, Source = isFormula ? "formula-field" : "word-field" });
+                        buffer.Append('\u0001', right - left);
+                    }
+                    else
+                    {
+                        int resultStart = result.Start;
+                        if (resultStart <= left || resultStart >= right)
+                            throw new InvalidOperationException("Word 域结果坐标无法核实。");
+                        ranges.Add(new ProtectedTextRange { Start = left, End = resultStart, Source = "field-code" });
+                        ranges.Add(new ProtectedTextRange { Start = right - 1, End = right, Source = "field-end" });
+                        buffer.Append('\u0001', resultStart - left);
+                        buffer.Append(CheckedGap(result.Text, right - 1 - resultStart));
+                        buffer.Append('\u0001');
+                    }
                     cursor = right;
                 }
                 if (cursor < end) buffer.Append(CheckedGap(doc.Range(cursor, end).Text, end - cursor));
@@ -407,7 +441,8 @@ namespace Manuscript_guide.Services
                         new List<ProtectedTextRange>();
                     if (references)
                     {
-                        var section = FindReferencesSectionInText(documentText, origin, CancellationToken.None);
+                        var section = FindReferencesSectionInText(documentText, origin, CancellationToken.None,
+                            pos => IsPositionInWordTable(doc, pos));
                         if (section != null) matches.Add(section);
                     }
                     evidence.Text = documentText;
@@ -525,10 +560,37 @@ namespace Manuscript_guide.Services
                 }
             }
 
-            // One worker builds both text-only providers and merges the finished
-            // intervals. Publish diagnostics only after returning to the Word STA.
-            var notices = await Task.Run(() => CompleteTextProtection(ranges, documentText, contentStart,
-                protectFormulae, protectReferences, cancellationToken), cancellationToken);
+            // One worker builds text-only providers; validate candidate reference
+            // headings against Word tables on the owning STA to prevent table column
+            // headers ("References" / "Reference") from blinding the rest of the paper.
+            var candidates = protectReferences
+                ? await Task.Run(() => FindReferenceHeadingOffsets(documentText, cancellationToken), cancellationToken)
+                : null;
+            ProtectedTextRange validatedRefSection = null;
+            if (candidates != null && candidates.Count > 0)
+            {
+                foreach (int offset in candidates)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int docPos = contentStart + offset;
+                    if (!IsPositionInWordTable(doc, docPos))
+                    {
+                        validatedRefSection = new ProtectedTextRange
+                        {
+                            Start = docPos,
+                            End = contentStart + documentText.Length,
+                            Source = "references-heading"
+                        };
+                        break;
+                    }
+                }
+            }
+            var notices = await Task.Run(() =>
+            {
+                if (validatedRefSection != null) ranges.Add(validatedRefSection);
+                return CompleteTextProtection(ranges, documentText, contentStart,
+                    protectFormulae, false, cancellationToken);
+            }, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             foreach (var notice in notices) warnings.Add(notice);
             return ranges;
@@ -585,9 +647,11 @@ namespace Manuscript_guide.Services
                 return ranges;
             }
 
+            var blockRanges = new List<(int Start, int End)>();
             foreach (Match match in LatexBlockRegex.Matches(documentText))
             {
                 token.ThrowIfCancellationRequested();
+                blockRanges.Add((match.Index, match.Index + match.Length));
                 ranges.Add(new ProtectedTextRange
                 {
                     Start = contentStart + match.Index,
@@ -596,9 +660,29 @@ namespace Manuscript_guide.Services
                 });
             }
 
-            foreach (Match match in LatexInlineRegex.Matches(documentText))
+            // Mask block-level LaTeX spans before scanning inline $...$ so the closing $
+            // of one $$...$$ block can never pair with the opening $ of a later $$...$$ block.
+            string inlineInput = documentText;
+            if (blockRanges.Count > 0)
+            {
+                char[] masked = documentText.ToCharArray();
+                foreach (var block in blockRanges)
+                {
+                    for (int i = block.Start; i < block.End; i++)
+                    {
+                        if (masked[i] != '\r' && masked[i] != '\n') masked[i] = '\u0001';
+                    }
+                }
+                inlineInput = new string(masked);
+            }
+
+            foreach (Match match in LatexInlineRegex.Matches(inlineInput))
             {
                 token.ThrowIfCancellationRequested();
+                if (LooksLikeCurrencyPair(documentText, match.Index, match.Length))
+                {
+                    continue;
+                }
                 ranges.Add(new ProtectedTextRange
                 {
                     Start = contentStart + match.Index,
@@ -608,6 +692,62 @@ namespace Manuscript_guide.Services
             }
 
             return ranges;
+        }
+
+        private static bool LooksLikeCurrencyPair(string text, int index, int length)
+        {
+            if (length < 4 || text[index] != '$' || text[index + length - 1] != '$') return false;
+            int after = index + length;
+            if (after >= text.Length || !char.IsDigit(text[after])) return false;
+            return CurrencySpanRegex.IsMatch(text.Substring(index, length));
+        }
+
+        private static bool IsPositionInWordTable(Document doc, int docPos)
+        {
+            if (doc == null) return false;
+            try
+            {
+                var r = doc.Range(docPos, Math.Min(doc.Content.End, docPos + 1));
+                object val = r.Information[WdInformation.wdWithInTable];
+                return val != null && Convert.ToInt32(val) != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static List<int> FindReferenceHeadingOffsets(string documentText, CancellationToken token)
+        {
+            var offsets = new List<int>();
+            if (string.IsNullOrEmpty(documentText)) return offsets;
+            for (int start = 0; start < documentText.Length;)
+            {
+                token.ThrowIfCancellationRequested();
+                DocumentScanContext.CheckCancellation();
+                int next = documentText.IndexOfAny(ReferenceBreaks, start);
+                int end = next < 0 ? documentText.Length : next;
+                bool isTableCell = next >= 0 && documentText[next] == '\a';
+                if (!isTableCell)
+                {
+                    bool heading = IsReferenceHeading(documentText, start, end);
+                    if (!heading && next >= 0 && documentText[next] != '\r')
+                    {
+                        int first = SkipHeadingPrefix(documentText, start, end);
+                        if (first < end && "wWlL".IndexOf(documentText[first]) >= 0)
+                        {
+                            int cursor = next + 1;
+                            while (cursor < documentText.Length && documentText[cursor] != '\r' &&
+                                char.IsWhiteSpace(documentText[cursor])) ++cursor;
+                            int after = documentText.IndexOfAny(ReferenceBreaks, cursor);
+                            heading = IsReferenceHeading(documentText, start, after < 0 ? documentText.Length : after);
+                        }
+                    }
+                    if (heading) offsets.Add(start);
+                }
+                start = end + 1;
+            }
+            return offsets;
         }
 
         private static int SkipHeadingPrefix(string text, int start, int end)
@@ -655,40 +795,21 @@ namespace Manuscript_guide.Services
             return ReferencesHeadingRegex.Match(text, first, end - first).Success;
         }
 
-        internal static ProtectedTextRange FindReferencesSectionInText(string documentText, int contentStart, CancellationToken token)
+        internal static ProtectedTextRange FindReferencesSectionInText(string documentText, int contentStart, CancellationToken token) =>
+            FindReferencesSectionInText(documentText, contentStart, token, null);
+
+        internal static ProtectedTextRange FindReferencesSectionInText(string documentText, int contentStart, CancellationToken token, Func<int, bool> isInTable)
         {
             if (string.IsNullOrEmpty(documentText)) return null;
-            for (int start = 0; start < documentText.Length;)
+            foreach (int start in FindReferenceHeadingOffsets(documentText, token))
             {
-                token.ThrowIfCancellationRequested();
-                DocumentScanContext.CheckCancellation();
-                int next = documentText.IndexOfAny(ReferenceBreaks, start);
-                int end = next < 0 ? documentText.Length : next;
-                bool heading = IsReferenceHeading(documentText, start, end);
-                // Older documents may wrap "Works cited" or "Literature cited"
-                // across a manual line break. Keep protecting that single title.
-                if (!heading && next >= 0 && documentText[next] != '\r')
+                if (isInTable != null && isInTable(contentStart + start)) continue;
+                return new ProtectedTextRange
                 {
-                    int first = SkipHeadingPrefix(documentText, start, end);
-                    if (first < end && "wWlL".IndexOf(documentText[first]) >= 0)
-                    {
-                        int cursor = next + 1;
-                        while (cursor < documentText.Length && documentText[cursor] != '\r' &&
-                            char.IsWhiteSpace(documentText[cursor])) ++cursor;
-                        int after = documentText.IndexOfAny(ReferenceBreaks, cursor);
-                        heading = IsReferenceHeading(documentText, start, after < 0 ? documentText.Length : after);
-                    }
-                }
-                if (heading)
-                {
-                    return new ProtectedTextRange
-                    {
-                        Start = contentStart + start,
-                        End = contentStart + documentText.Length,
-                        Source = "references-heading"
-                    };
-                }
-                start = end + 1;
+                    Start = contentStart + start,
+                    End = contentStart + documentText.Length,
+                    Source = "references-heading"
+                };
             }
             return null;
         }

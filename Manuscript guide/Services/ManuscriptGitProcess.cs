@@ -108,8 +108,25 @@ namespace Manuscript_guide.Services
             return info;
         }
 
-        internal byte[] Run(string arguments, byte[] input, int maxOutput, CancellationToken token) =>
-            Execute(arguments, input, maxOutput, token, null);
+        internal byte[] Run(string arguments, byte[] input, int maxOutput, CancellationToken token)
+        {
+            string configPath = Path.Combine(repository, "config");
+            if (File.Exists(configPath))
+            {
+                try
+                {
+                    PackageReader.ValidateLocal(configPath);
+                    using (var config = new FileStream(configPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        ValidateConfig(config);
+                        return Execute(arguments, input, maxOutput, token, null);
+                    }
+                }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is SecurityException || e is InvalidDataException)
+                { throw new InvalidOperationException("无法核对本机 Git 配置，请检查版本库访问权限。"); }
+            }
+            return Execute(arguments, input, maxOutput, token, null);
+        }
 
         // A batch reader consumes framed blobs directly from stdout. Never buffer the whole history.
         internal byte[] ReadBatch(byte[] input, Func<Stream, CancellationToken, byte[]> read, CancellationToken token) =>
@@ -132,13 +149,15 @@ namespace Manuscript_guide.Services
             try
             {
                 // Reject pushurl, insteadOf, includes and local helper overrides. Deny replacement until the operation ends.
-                using (var config = new FileStream(Path.Combine(repository, "config"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                string configPath = Path.Combine(repository, "config");
+                PackageReader.ValidateLocal(configPath);
+                using (var config = new FileStream(configPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     ValidateConfig(config);
                     return Execute(arguments, null, maxOutput, token, uri.AbsoluteUri);
                 }
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is SecurityException)
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is SecurityException || e is InvalidDataException)
             { throw new InvalidOperationException("无法核对本机 Git 配置，请检查版本库访问权限。"); }
         }
 
@@ -168,9 +187,52 @@ namespace Manuscript_guide.Services
         }
 
         // Git uses child processes for pack files, HTTPS and Git Credential Manager.
-        // Windows jobs let cancellation stop the whole operation on .NET Framework.
+        // Windows jobs let cancellation stop the whole operation on .NET Framework,
+        // and KILL_ON_JOB_CLOSE ensures no orphaned git processes survive a host crash.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectBasicLimitInformation
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct IoCounters
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct JobObjectExtendedLimitInformation
+        {
+            public JobObjectBasicLimitInformation BasicLimitInformation;
+            public IoCounters IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        private const int JobObjectExtendedLimitInfoClass = 9;
+        private const uint JobObjectLimitKillOnJobClose = 0x2000;
+
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern SafeFileHandle CreateJobObject(IntPtr attributes, string name);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass,
+            ref JobObjectExtendedLimitInformation info, uint length);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool AssignProcessToJobObject(SafeFileHandle job, IntPtr process);
         [DllImport("kernel32.dll")]
@@ -188,7 +250,14 @@ namespace Manuscript_guide.Services
                 using (var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token))
                 using (var process = new Process { StartInfo = StartInfo(arguments, remoteUrl) })
                 {
-                    if (job.IsInvalid || !process.Start()) throw new InvalidOperationException(Failure);
+                    if (job.IsInvalid) throw new InvalidOperationException(Failure);
+                    var limits = new JobObjectExtendedLimitInformation
+                    {
+                        BasicLimitInformation = new JobObjectBasicLimitInformation { LimitFlags = JobObjectLimitKillOnJobClose }
+                    };
+                    SetInformationJobObject(job, JobObjectExtendedLimitInfoClass, ref limits,
+                        (uint)Marshal.SizeOf(typeof(JobObjectExtendedLimitInformation)));
+                    if (!process.Start()) throw new InvalidOperationException(Failure);
                     Task[] pipes = null;
                     try
                     {

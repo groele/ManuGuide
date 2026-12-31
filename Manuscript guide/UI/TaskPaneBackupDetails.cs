@@ -13,10 +13,10 @@ namespace Manuscript_guide.UI
     {
         private const string PinnedFilter = "已固定";
         private const string PointsFilter = "操作恢复点";
-        private async void ViewRestorePoints_Click(object sender, RoutedEventArgs e)
+        private void ViewRestorePoints_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
-            await OpenTimelineAsync(points: true);
+            RunUiAsync(() => OpenTimelineAsync(points: true));
         }
 
         private static string PointSummary()
@@ -107,10 +107,10 @@ namespace Manuscript_guide.UI
             detailsName.SelectAll();
         }
 
-        private async void PinBackup_Click(object sender, RoutedEventArgs e)
+        private void PinBackup_Click(object sender, RoutedEventArgs e)
         {
             var entry = SelectedBackup;
-            if (entry != null) await SaveDetailsAsync(entry.Title, entry.Notes, !entry.Pinned);
+            if (entry != null) RunUiAsync(() => SaveDetailsAsync(entry.Title, entry.Notes, !entry.Pinned));
         }
 
         internal async Task SaveDetailsAsync(string name, string notes, bool pinned)

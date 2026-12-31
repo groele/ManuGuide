@@ -107,7 +107,7 @@ namespace Manuscript_guide.Services
             bool saved = source.Saved;
             bool docx = name != null && name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase);
             bool snapshot = timed != null || cloud || !saved || liveSnapshot;
-            if (!cloud && docx && (operation.HasValue || !saved))
+            if (!cloud && docx)
             {
                 ReadVersion(path);
                 if (!source.CanExportDocx) throw new IOException("当前文档不支持创建备份。");
@@ -170,7 +170,9 @@ namespace Manuscript_guide.Services
                     int suffix = fileName.LastIndexOf("_backup_", StringComparison.Ordinal);
                     if (target.Length >= 260 && suffix > 0)
                         target = Path.Combine(destination, "mg" + fileName.Substring(suffix));
-                    if (target.Length >= 260)
+                    // Timed filenames append a 24-char digest and ".docx" (+29 chars) via VerifiedPath.
+                    int finalLength = target.Length + (timed != null ? 29 : 0);
+                    if (finalLength >= 260)
                         throw new IOException("备份路径过长，无法生成可识别的副本。");
                     temp = Path.Combine(staging, Guid.NewGuid().ToString("N") + ".part");
                     staged = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
@@ -221,7 +223,9 @@ namespace Manuscript_guide.Services
                 if (staged != null && !published)
                 {
                     staged.Dispose();
-                    if (File.Exists(temp)) File.Delete(temp);
+                    try { if (File.Exists(temp)) File.Delete(temp); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                 }
             }
         }

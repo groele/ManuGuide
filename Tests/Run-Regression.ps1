@@ -4,11 +4,14 @@
 param(
     [ValidateSet('Core', 'Word', 'Versions', 'All', 'Workflow', 'EditingWord', 'RecoveryWord', 'InsightsWord', 'ManuscriptWord', 'SubmissionWord', 'BatchWord', 'ScopeWord', 'Full')]
     [string]$Group = 'Core',
-    [string]$TestExecutable = (Join-Path $PSScriptRoot 'ManuscriptGuide.RegressionTests\bin\Release\ManuscriptGuide.RegressionTests.exe'),
+    [string]$TestExecutable = '',
     [switch]$Render
 )
 
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($TestExecutable)) {
+    $TestExecutable = Join-Path $PSScriptRoot 'ManuscriptGuide.RegressionTests\bin\Release\ManuscriptGuide.RegressionTests.exe'
+}
 $binary = Get-Item -LiteralPath $TestExecutable
 if ($binary.Name -ne 'ManuscriptGuide.RegressionTests.exe' -or $binary.PSIsContainer) {
     throw 'Expected the compiled ManuscriptGuide regression test executable.'

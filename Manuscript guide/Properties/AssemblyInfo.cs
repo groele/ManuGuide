@@ -7,11 +7,11 @@ using System.Security;
 // 控制。更改这些特性值可修改
 // 与程序集关联的信息。
 [assembly: AssemblyTitle("Manuscript guide")]
-[assembly: AssemblyDescription("")]
+[assembly: AssemblyDescription("Microsoft Word add-in for bilingual scientific manuscript checking and formatting.")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("HP")]
+[assembly: AssemblyCompany("ManuGuide")]
 [assembly: AssemblyProduct("Manuscript guide")]
-[assembly: AssemblyCopyright("Copyright © HP 2026")]
+[assembly: AssemblyCopyright("Copyright © ManuGuide 2026")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
@@ -33,8 +33,8 @@ using System.Security;
 //可以指定所有这些值，也可以使用“生成号”和“修订号”的默认值，
 // 方法是按如下所示使用“*”: :
 // [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion("4.0.4.0")]
-[assembly: AssemblyFileVersion("4.0.4.0")]
-[assembly: AssemblyInformationalVersion("4.0.4")]
+[assembly: AssemblyVersion("4.0.5.0")]
+[assembly: AssemblyFileVersion("4.0.5.0")]
+[assembly: AssemblyInformationalVersion("4.0.5")]
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ManuscriptGuide.RegressionTests")]

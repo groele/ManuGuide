@@ -253,12 +253,11 @@ namespace Manuscript_guide.Services
         private void PublishAcrossVolumes(string from, string to, string expected, CancellationToken token)
         {
             string temp = Path.Combine(profile.Target, Temporary() + ".partial");
-            using (var input = File.OpenRead(from))
-            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.Delete))
+            bool moved = false;
+            try
             {
-                // Deny read sharing until rename. Mark a cancelled file for deletion
-                // while still holding the handle, before the drive client can read it.
-                try
+                using (var input = File.OpenRead(from))
+                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     var buffer = new byte[81920];
                     int n;
@@ -268,11 +267,21 @@ namespace Manuscript_guide.Services
                         output.Write(buffer, 0, n);
                     }
                     output.Flush(true);
-                    Verify(expected, token);
-                    token.ThrowIfCancellationRequested();
-                    File.Move(temp, to);
                 }
-                catch { File.Delete(temp); throw; }
+                Verify(expected, token);
+                token.ThrowIfCancellationRequested();
+                // Close output before renaming so FAT32/exFAT removable drives never fail with ERROR_SHARING_VIOLATION.
+                File.Move(temp, to);
+                moved = true;
+            }
+            finally
+            {
+                if (!moved)
+                {
+                    try { if (File.Exists(temp)) File.Delete(temp); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
         }
     }

@@ -410,7 +410,7 @@ namespace Manuscript_guide.Services
                     doc.Bookmarks.Add(backup.BookmarkName, restored);
                     if (backup.Marked && SettingsManager.Current.Colors.TryGetValue(moduleType, out string color) &&
                         fill == SettingsManager.GetFadedColor(color))
-                        ShadingManager.ApplyActiveShading(restored, moduleType, true);
+                        restored.Shading.BackgroundPatternColor = WdColor.wdColorAutomatic;
                     history.Pending[issueId] = new PendingTarget { Start = start, Text = backup.OriginalText, Name = backup.BookmarkName };
                     backups.Remove(issueId);
                     history.MoveFollowing(start, backup.AppliedText.Length, backup.OriginalText.Length);

@@ -476,10 +476,10 @@ namespace Manuscript_guide.UI
                 .Any(rule => SettingsManager.IsRuleEnabled(rule.ModuleType, rule.RuleId));
         }
 
-        private async void ScienceScan_Click(object sender, RoutedEventArgs e)
+        private void ScienceScan_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
-            if (sender == btnScienceSelection) await RunSelectionScanAsync(DiagnosticModuleRegistry.Science);
+            if (sender == btnScienceSelection) RunUiAsync(() => RunSelectionScanAsync(DiagnosticModuleRegistry.Science));
             else OnScanTriggered(DiagnosticModuleRegistry.Science);
         }
 
@@ -520,13 +520,13 @@ namespace Manuscript_guide.UI
             if (IsIdle) OnClearHighlightsRequested("all");
         }
 
-        private async void RepairPage_Click(object sender, RoutedEventArgs e)
+        private void RepairPage_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
             if (sender == btnRestoreReview) { OnReviewRequested(ReviewCommand.RestoreIgnored); return; }
             if (sender == btnInspectReview && (displayedReview == null || NeedsBatchRefresh))
             {
-                await PrepareBatchAsync();
+                RunUiAsync(PrepareBatchAsync);
                 return;
             }
             if (displayedReview == null) return;

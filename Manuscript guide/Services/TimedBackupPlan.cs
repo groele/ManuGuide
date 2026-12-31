@@ -146,11 +146,21 @@ namespace Manuscript_guide.Services
             string temp = Path.Combine(Folder, Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
-                File.WriteAllText(temp, minutes.ToString(CultureInfo.InvariantCulture) + (tiers ? ":T" : ""));
+                byte[] payload = Encoding.UTF8.GetBytes(minutes.ToString(CultureInfo.InvariantCulture) + (tiers ? ":T" : ""));
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(payload, 0, payload.Length);
+                    stream.Flush(true);
+                }
                 if (File.Exists(Preference)) File.Replace(temp, Preference, null);
                 else File.Move(temp, Preference);
             }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             Minutes = minutes;
             Tiered = tiers;
             Restart(now);

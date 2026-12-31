@@ -87,9 +87,9 @@ namespace Manuscript_guide.Services
                 else if (level == Word.WdOutlineLevel.wdOutlineLevelBodyText)
                 {
                     var style = paragraph.get_Style() as Word.Style;
-                    if (style != null && titleStyle != null)
-                        value = style.NameLocal == titleStyle || LooksLikeHeading(text, start, end, aliases) ||
-                            IsBoldHeading(paragraph, text, start, end);
+                    bool isTitleStyle = style != null && titleStyle != null && style.NameLocal == titleStyle;
+                    value = isTitleStyle || LooksLikeHeading(text, start, end, aliases) ||
+                        IsBoldHeading(paragraph, text, start, end);
                 }
             }
             catch (COMException ex) { Debug.WriteLine(ex); }

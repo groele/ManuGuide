@@ -31,8 +31,14 @@ namespace ManuscriptGuide.RegressionTests
                 RunWordTitleProtectionTests();
                 return failures == 0 ? 0 : 1;
             }
+            if (args.Length > 0 && args[0] == "--remediation")
+            {
+                RunAuditRemediationTests();
+                return failures == 0 ? 0 : 1;
+            }
             if (args.Length > 0 && args[0] == "--workspace")
             {
+                RunAuditRemediationTests();
                 RunKeywordSearchTests();
                 RunSelectionTextCleanupTests();
                 RunManuscriptPaneTests();

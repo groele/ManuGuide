@@ -81,12 +81,30 @@ namespace Manuscript_guide.Services
         }
 
         // Serialize pin changes with both kinds of cleanup, including another Word instance.
+        // OpenOrCreate recovers automatically from orphaned zero-byte lock files after a crash/BSOD,
+        // while FileShare.None still rejects concurrent active writers.
         internal static FileStream Lock(string folder)
         {
             Directory.CreateDirectory(folder);
             PackageReader.ValidateLocal(folder);
-            return new FileStream(Path.Combine(folder, "write.lock"), FileMode.CreateNew,
-                FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            string lockPath = Path.Combine(folder, "write.lock");
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(lockPath))
+                    {
+                        if ((File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0)
+                            throw new IOException("锁文件指向其他位置。");
+                    }
+                    return new FileStream(lockPath, FileMode.OpenOrCreate,
+                        FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                }
+                catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && attempt < 4)
+                {
+                    System.Threading.Thread.Sleep(25 * (attempt + 1));
+                }
+            }
         }
 
         internal void CheckCurrent(string folder, string file)

@@ -557,8 +557,8 @@ namespace Manuscript_guide.UI
             return options;
         }
 
-        private async void FormatPreview_Click(object sender, RoutedEventArgs e) => await RunFormattingAsync(false);
-        private async void FormatApply_Click(object sender, RoutedEventArgs e) => await RunFormattingAsync(true);
+        private void FormatPreview_Click(object sender, RoutedEventArgs e) => RunUiAsync(() => RunFormattingAsync(false));
+        private void FormatApply_Click(object sender, RoutedEventArgs e) => RunUiAsync(() => RunFormattingAsync(true));
 
         internal async Task RunFormattingAsync(bool apply)
         {

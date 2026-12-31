@@ -5,7 +5,9 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using System.Xml;
@@ -32,6 +34,43 @@ namespace ManuscriptGuideInstaller
         private static readonly Version Version = Self.GetName().Version;
         private static readonly string Title = "ManuCheck " + Version.ToString(3);
         private const string Local = "|vstolocal";
+        private const int MoveFileDelayUntilReboot = 4;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool MoveFileEx(string existingFileName, string newFileName, int flags);
+
+        private static void ClearWordDisabledItems(RegistryKey root)
+        {
+            string[] versions = { "16.0", "15.0" };
+            byte[] markerVsto = Encoding.Unicode.GetBytes(Manifest.ToLowerInvariant());
+            byte[] markerDll = Encoding.Unicode.GetBytes(Library.ToLowerInvariant());
+            foreach (string ver in versions)
+            {
+                string path = @"Software\Microsoft\Office\" + ver + @"\Word\Resiliency\DisabledItems";
+                try
+                {
+                    using (var key = root.OpenSubKey(path, true))
+                    {
+                        if (key == null) continue;
+                        string[] names = key.GetValueNames();
+                        foreach (string valueName in names)
+                        {
+                            byte[] raw = key.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as byte[];
+                            if (raw == null || raw.Length < markerDll.Length) continue;
+                            string decoded = Encoding.Unicode.GetString(raw).ToLowerInvariant();
+                            if (decoded.IndexOf(Manifest.ToLowerInvariant(), StringComparison.Ordinal) >= 0 ||
+                                decoded.IndexOf(Library.ToLowerInvariant(), StringComparison.Ordinal) >= 0)
+                            {
+                                key.DeleteValue(valueName, false);
+                            }
+                        }
+                    }
+                }
+                catch (UnauthorizedAccessException) { }
+                catch (IOException) { }
+                catch (System.Security.SecurityException) { }
+            }
+        }
 
         [STAThread]
         private static int Main(string[] args)
@@ -276,6 +315,7 @@ namespace ManuscriptGuideInstaller
                         throw new IOException("Word 未指向新版加载项。");
                 }
                 if (legacy.Present) legacy.Clear();
+                ClearWordDisabledItems(root);
                 if (afterRegistration != null) afterRegistration();
                 using (var key = root.OpenSubKey(Legacy))
                 {
@@ -299,8 +339,12 @@ namespace ManuscriptGuideInstaller
                     string previous = Path.Combine(staging, file) + ".previous";
                     string current = Path.Combine(folder, file);
                     restore(() => {
-                        if (File.Exists(previous)) File.Copy(previous, current, true);
-                        else File.Delete(current);
+                        if (File.Exists(previous))
+                        {
+                            if (File.Exists(current)) File.Replace(previous, current, null);
+                            else File.Move(previous, current);
+                        }
+                        else if (File.Exists(current)) File.Delete(current);
                     });
                 }
                 if (regTouched)
@@ -341,6 +385,7 @@ namespace ManuscriptGuideInstaller
         {
             RequireClosed();
             var active = new SavedKey(root, Canonical, AddinValues);
+            var legacy = new SavedKey(root, Legacy, AddinValues);
             var uninstall = new SavedKey(root, Uninstall, InstallValues);
             if (!Same(uninstall.Value("InstallLocation"), folder) ||
                 uninstall.Value("DisplayVersion") != Version.ToString(3))
@@ -349,9 +394,71 @@ namespace ManuscriptGuideInstaller
             if (File.Exists(Path.Combine(folder, Library)) &&
                 AssemblyName.GetAssemblyName(Path.Combine(folder, Library)).Version != Version)
                 throw new IOException("已安装的 DLL 版本已更改，已停止卸载。");
-            if (Same(ManifestFile(active.Value("Manifest")), Path.Combine(folder, Manifest))) active.Clear();
-            foreach (string file in Payload) File.Delete(Path.Combine(folder, file));
-            uninstall.Clear();
+
+            // Stage deleted files so any mid-uninstall failure can roll back cleanly.
+            string rollbackDir = Path.Combine(folder, ".uninstall-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(rollbackDir);
+            var moved = new Stack<string>();
+            bool regTouched = false;
+            try
+            {
+                foreach (string file in Payload)
+                {
+                    string target = Path.Combine(folder, file);
+                    if (!File.Exists(target)) continue;
+                    if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("安装文件指向其他位置。");
+                    File.Move(target, Path.Combine(rollbackDir, file));
+                    moved.Push(file);
+                }
+                regTouched = true;
+                if (Same(ManifestFile(active.Value("Manifest")), Path.Combine(folder, Manifest))) active.Clear();
+                if (legacy.Present)
+                {
+                    string legacyManifest = ManifestFile(legacy.Value("Manifest"));
+                    if (legacyManifest != null && Same(legacyManifest, Path.Combine(folder, Manifest))) legacy.Clear();
+                }
+                uninstall.Clear();
+            }
+            catch
+            {
+                while (moved.Count != 0)
+                {
+                    string file = moved.Pop();
+                    try { File.Move(Path.Combine(rollbackDir, file), Path.Combine(folder, file)); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+                if (regTouched)
+                {
+                    try { active.Restore(); } catch { }
+                    try { legacy.Restore(); } catch { }
+                    try { uninstall.Restore(); } catch { }
+                }
+                throw;
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(rollbackDir)) Directory.Delete(rollbackDir, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+
+            // Schedule self-cleanup of ManuGuide.Setup.exe on reboot only for the real user install folder.
+            string defaultFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ManuscriptGuide");
+            if (root == Registry.CurrentUser && Same(folder, defaultFolder))
+            {
+                string setupPath = Path.Combine(folder, SetupName);
+                if (File.Exists(setupPath))
+                {
+                    MoveFileEx(setupPath, null, MoveFileDelayUntilReboot);
+                    MoveFileEx(folder, null, MoveFileDelayUntilReboot);
+                }
+            }
         }
     }
 }

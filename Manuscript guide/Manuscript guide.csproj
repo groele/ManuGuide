@@ -207,7 +207,6 @@
     <EmbeddedResource Include="Ribbon1.resx">
       <DependentUpon>Ribbon1.cs</DependentUpon>
     </EmbeddedResource>
-    <None Include="Manuscript guide_TemporaryKey.pfx" />
     <None Include="Properties\Settings.settings">
       <Generator>SettingsSingleFileGenerator</Generator>
       <LastGenOutput>Settings.Designer.cs</LastGenOutput>
@@ -410,7 +409,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>4.0.4.0</ApplicationVersion>
+    <ApplicationVersion>4.0.5.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>
@@ -430,6 +429,13 @@
     <PrepareForRunDependsOn>$([MSBuild]::Unescape($(PrepareForRunDependsOn.Replace('RegisterOfficeAddin', ''))))</PrepareForRunDependsOn>
     <VSTOCleanDependsOn>$([MSBuild]::Unescape($(VSTOCleanDependsOn.Replace('UnregisterOfficeAddin', ''))))</VSTOCleanDependsOn>
   </PropertyGroup>
+  <!-- Sign the compiled add-in assembly before VSTO manifest generation so the manifest hashes the signed DLL. -->
+  <Target Name="SignAddInAssembly" AfterTargets="AfterCompile" Condition="'$(ManuGuidePackageOnly)' == 'true' And '$(SignManifests)' == 'true' And '$(ManifestCertificateThumbprint)' != ''">
+    <PropertyGroup>
+      <_AddInTimestampArgs Condition="'$(ManifestTimestampUrl)' != ''">/tr "$(ManifestTimestampUrl)" /td SHA256</_AddInTimestampArgs>
+    </PropertyGroup>
+    <Exec Command="signtool.exe sign /sha1 &quot;$(ManifestCertificateThumbprint)&quot; /fd SHA256 $(_AddInTimestampArgs) &quot;@(IntermediateAssembly)&quot;" />
+  </Target>
   <!-- The Office build target uses the local machine's registered organization.
        Generate the distributable descriptor with explicit product metadata. -->
   <Target Name="SetPackagePublisher" AfterTargets="VisualStudioForApplicationsBuild" Condition="'$(ManuGuidePackageOnly)' == 'true'">

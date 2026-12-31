@@ -203,13 +203,19 @@ namespace Manuscript_guide.Services
                 var code = field.Code;
                 var result = field.Result;
                 int left = code.Start - 1;
-                int right = result.End + 1;
+                // Result-less fields (XE, TC, SET, RD, TA, PRIVATE) return null for field.Result.
+                int right = result == null ? code.End + 1 : result.End + 1;
                 if (!StartsOuterField(start, end, outerStart, cursor, left, right)) continue;
                 outerStart = left;
                 if (left > cursor)
                     buffer.Append(NormalizeGap(doc.Range(cursor, left).Text, left - cursor));
                 bool formula = inspectCode && ProtectedRangeService.IsFormulaCode(code.Text);
-                if (protectReferences || formula)
+                if (result == null)
+                {
+                    fields.Add(new ProtectedTextRange { Start = left, End = right, Source = "field-code" });
+                    buffer.Append('\u0001', right - left);
+                }
+                else if (protectReferences || formula || result.Fields.Count > 0)
                 {
                     fields.Add(new ProtectedTextRange { Start = left, End = right,
                         Source = formula ? "formula-field" : "word-field" });
@@ -248,7 +254,8 @@ namespace Manuscript_guide.Services
         {
             string gap = (text ?? string.Empty).Replace("\r\a", "\r");
             if (gap.Length != length)
-                throw new InvalidOperationException($"Word 文本与位置数不符（{gap.Length}/{length}），已停止以免错位修改。");
+                throw new InvalidOperationException(
+                    $"Word 文本与位置数不符（{gap.Length}/{length}），文档可能包含隐藏文字或未决修订。请在 Word 中显示隐藏文字或处理修订后重试。");
             return gap;
         }
 
@@ -444,50 +451,61 @@ namespace Manuscript_guide.Services
                         {
                             int cursor = chunkStart;
                             Find find = null;
-                            while (cursor < chunkEnd)
+                            try
                             {
-                                CheckBudget();
-                                if (runs >= MaxFindRunsPerFormat)
-                                    throw new TimeoutException("格式过于密集，已达到检索上限。请分专项检查。");
-                                // A slow Font read or range reset may already have consumed this turn.
-                                // Word's shared Find options must be configured after any dispatcher yield.
-                                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                                while (cursor < chunkEnd)
                                 {
-                                    await PauseAsync();
-                                    find = null;
-                                }
-                                if (find == null)
-                                {
-                                    timing?.Mark(Step.FindSetup);
-                                    find = ConfigureFormattingFind(range, type, cancellationToken);
                                     CheckBudget();
+                                    if (runs >= MaxFindRunsPerFormat)
+                                        throw new TimeoutException("格式过于密集，已达到检索上限。请分专项检查。");
+                                    // A slow Font read or range reset may already have consumed this turn.
+                                    // Word's shared Find options must be configured after any dispatcher yield.
+                                    if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                                    {
+                                        await PauseAsync();
+                                        find = null;
+                                    }
+                                    if (find == null)
+                                    {
+                                        timing?.Mark(Step.FindSetup);
+                                        find = ConfigureFormattingFind(range, type, cancellationToken);
+                                        CheckBudget();
+                                    }
+                                    timing?.Mark(Step.FindExecute);
+                                    bool found = find.Execute();
+                                    timing?.Mark(Step.Other);
+                                    CheckBudget();
+                                    if (!found) break;
+                                    timing?.Mark(Step.FindBounds);
+                                    int start = range.Start;
+                                    int end = range.End;
+                                    timing?.Mark(Step.Other);
+                                    CheckBudget();
+                                    if (start >= chunkEnd) break;
+                                    if (start < cursor || end <= start)
+                                        throw new InvalidOperationException($"Word 查找未前进 ({cursor}, {start}–{end})。");
+                                    end = Math.Min(end, chunkEnd);
+                                    index.AddRange(start - contentStart, end - contentStart);
+                                    runs++;
+                                    cursor = end;
+                                    if (cursor == chunkEnd) break;
+                                    if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                                    {
+                                        await PauseAsync();
+                                        find = null;
+                                    }
+                                    timing?.Mark(Step.FindReset);
+                                    range.SetRange(cursor, chunkEnd);
+                                    timing?.Mark(Step.Other);
                                 }
-                                timing?.Mark(Step.FindExecute);
-                                bool found = find.Execute();
-                                timing?.Mark(Step.Other);
-                                CheckBudget();
-                                if (!found) break;
-                                timing?.Mark(Step.FindBounds);
-                                int start = range.Start;
-                                int end = range.End;
-                                timing?.Mark(Step.Other);
-                                CheckBudget();
-                                if (start >= chunkEnd) break;
-                                if (start < cursor || end <= start)
-                                    throw new InvalidOperationException($"Word 查找未前进 ({cursor}, {start}–{end})。");
-                                end = Math.Min(end, chunkEnd);
-                                index.AddRange(start - contentStart, end - contentStart);
-                                runs++;
-                                cursor = end;
-                                if (cursor == chunkEnd) break;
-                                if (slice.ElapsedMilliseconds >= UiSliceBudgetMilliseconds)
+                            }
+                            finally
+                            {
+                                if (find != null)
                                 {
-                                    await PauseAsync();
-                                    find = null;
+                                    try { find.ClearFormatting(); }
+                                    catch { }
                                 }
-                                timing?.Mark(Step.FindReset);
-                                range.SetRange(cursor, chunkEnd);
-                                timing?.Mark(Step.Other);
                             }
                         }
 

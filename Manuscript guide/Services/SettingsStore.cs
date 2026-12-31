@@ -96,13 +96,32 @@ namespace Manuscript_guide.Services
             string folder = Path.GetDirectoryName(path);
             Directory.CreateDirectory(folder);
             // Cooperating Word processes must serialize both the comparison and the replacement.
-            // DeleteOnClose also releases the lock after a Word crash.
-            using (new FileStream(path + ".lock", FileMode.CreateNew, FileAccess.ReadWrite,
-                FileShare.None, 1, FileOptions.DeleteOnClose))
+            // OpenOrCreate + DeleteOnClose recovers from orphaned lock files after power loss,
+            // while FileShare.None still blocks active concurrent writers.
+            using (AcquireLock(path + ".lock"))
             {
                 WriteAtomic(path, bytes, previous ?? new SettingsStore(path, null));
             }
             return next;
+        }
+
+        private static FileStream AcquireLock(string lockPath)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(lockPath) &&
+                        (File.GetAttributes(lockPath) & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException("设置锁文件指向其他位置。");
+                    return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                        FileShare.None, 1, FileOptions.DeleteOnClose);
+                }
+                catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) && attempt < 4)
+                {
+                    System.Threading.Thread.Sleep(25 * (attempt + 1));
+                }
+            }
         }
 
         internal static void WriteExport(string path, byte[] bytes)

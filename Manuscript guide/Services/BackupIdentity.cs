@@ -210,18 +210,62 @@ namespace Manuscript_guide.Services
                 var aliases = new[] { path }.Concat(prior?.Elements("path").Select(p => p.Value) ?? paths)
                     .Distinct(StringComparer.OrdinalIgnoreCase).Take(16);
                 var record = Registration(aliases);
-                foreach (string file in new[] { physical, location })
+                string physicalBackup = null;
+                bool physicalUpdated = false;
+                try
                 {
-                    string temp = Path.Combine(root, Guid.NewGuid().ToString("N") + ".tmp");
-                    try
+                    physicalBackup = WriteXmlAtomicWithBackup(root, physical, record);
+                    physicalUpdated = true;
+                    string locBackup = WriteXmlAtomicWithBackup(root, location, record);
+                    TryDeleteQuiet(locBackup);
+                    TryDeleteQuiet(physicalBackup);
+                }
+                catch
+                {
+                    if (physicalUpdated)
                     {
-                        record.Save(temp);
-                        if (File.Exists(file)) File.Replace(temp, file, null);
-                        else File.Move(temp, file);
+                        try
+                        {
+                            if (physicalBackup != null && File.Exists(physicalBackup))
+                                File.Replace(physicalBackup, physical, null);
+                            else if (prior == null && File.Exists(physical))
+                                File.Delete(physical);
+                        }
+                        catch { }
                     }
-                    finally { if (File.Exists(temp)) File.Delete(temp); }
+                    TryDeleteQuiet(physicalBackup);
+                    throw;
                 }
             }
+        }
+
+        private static string WriteXmlAtomicWithBackup(string root, string target, XElement record)
+        {
+            string temp = Path.Combine(root, Guid.NewGuid().ToString("N") + ".tmp");
+            string backup = File.Exists(target) ? Path.Combine(root, Guid.NewGuid().ToString("N") + ".bak") : null;
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    record.Save(stream);
+                    stream.Flush(true);
+                }
+                if (backup != null) File.Replace(temp, target, backup);
+                else File.Move(temp, target);
+                return backup;
+            }
+            finally
+            {
+                TryDeleteQuiet(temp);
+            }
+        }
+
+        private static void TryDeleteQuiet(string file)
+        {
+            if (string.IsNullOrEmpty(file)) return;
+            try { if (File.Exists(file)) File.Delete(file); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
 
         private XElement Registration(System.Collections.Generic.IEnumerable<string> aliases) =>

@@ -44,7 +44,7 @@ namespace Manuscript_guide.Scanners
                     return null;
                 }
 
-                if (snapshot.ProtectedRanges.Intersects(start, start + length))
+                if (snapshot.ProtectedRanges.Intersects(snapshot.ContentStart + start, snapshot.ContentStart + start + length))
                 {
                     DocumentScanContext.RecordSkip(moduleType, subtype, ScannerSkipReason.ProtectedRange);
                     return null;
@@ -66,7 +66,9 @@ namespace Manuscript_guide.Scanners
                     return null;
                 }
 
-                if (ProtectedRangeService.IsRangeProtected(doc, start, start + length))
+                int docStart = DocumentScanContext.TextOffsetToDocumentPosition(doc, start);
+                int docEnd = DocumentScanContext.TextOffsetToDocumentPosition(doc, start + length);
+                if (ProtectedRangeService.IsRangeProtected(doc, docStart, docEnd))
                 {
                     DocumentScanContext.RecordSkip(moduleType, subtype, ScannerSkipReason.ProtectedRange);
                     return null;

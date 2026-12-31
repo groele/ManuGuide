@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using Manuscript_guide.Models;
+using Manuscript_guide.Scanners;
+using Manuscript_guide.Services;
+
+namespace ManuscriptGuide.RegressionTests
+{
+    internal static partial class Program
+    {
+        private static void RunAuditRemediationTests()
+        {
+            Run("DataValueScanner blocks dimension/orbital/decade/CAS/span-edge false positives and catches em-dash ranges", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    AssertEqual(0, ScanText("data", "Dimensions are 2 x 100 µm, 4 x 1000 rpm, and 2 x 1024 pixels.").Count(i => i.Subtype == "ScientificNotation"),
+                        "ordinary multiplication misclassified as scientific notation");
+                    AssertTrue(ScanText("data", "Density is 5.2x10^12 and 1.5*10⁻⁴.").Count(i => i.Subtype == "ScientificNotation") == 2,
+                        "valid scientific notation lost");
+
+                    AssertEqual(0, ScanText("data", "In the 1990s and 2020s, XPS C 1s and O 1s peaks on 3M tape at 10pm; see Fig. 1A and 2A.").Count(i => i.Subtype == "ValueUnitSpacing"),
+                        "decade, orbital, brand, time or compound figure falsely flagged");
+
+                    var emRange = ScanText("data", "Temperature range 10—300 K.").Where(i => i.Subtype == "RangeEnDash").ToList();
+                    AssertTrue(emRange.Count == 1 && emRange[0].RecommendFix == "10–300", "tight em-dash range missed");
+
+                    var fromMultiSpace = ScanText("data", "varies from  10-20 K");
+                    AssertTrue(fromMultiSpace.Count(i => i.Subtype == "RangeExpression") == 1 &&
+                        fromMultiSpace.Count(i => i.Subtype == "RangeEnDash") == 0, "multi-space from-range duplicated");
+
+                    AssertEqual(0, ScanText("data", "Ethanol (CAS 64-17-5), pp. 120-135 in ref.").Count(i => i.Subtype == "RangeEnDash"),
+                        "CAS number or page range falsely flagged");
+
+                    // NegativeNumberRegex must not treat a ScannableSpan slice edge after a protected span as start-of-line.
+                    const string afterFormula = "X-1,4-glucan";
+                    var snap = CreateSnapshot(afterFormula, new SnapshotTextSpan { Start = 1, End = afterFormula.Length });
+                    using (DocumentScanContext.Begin(null, snap))
+                        AssertEqual(0, new DataValueScanner().Scan(null).Count(i => i.Subtype == "NegativeMinusSign"),
+                            "hyphen after protected span misclassified as standalone negative number");
+                }
+            });
+
+            Run("PunctuationScanner preserves Chinese prose and scientific locants/ratios", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    AssertEqual(0, ScanText("punc", "在 300 K 下测得 MoS2 的 PL 谱，如图 1 所示。").Count(i => i.RuleId == "punc.fullwidth_punctuation" || i.Subtype.StartsWith("全角")),
+                        "Chinese punctuation inside mixed prose corrupted");
+                    AssertTrue(ScanText("punc", "The sample shows high mobility，and stability。").Count >= 2,
+                        "English full-width punctuation missed");
+                    AssertEqual(0, ScanText("punc", "N,N-dimethylformamide, D,L-alanine, C:N ratio, MoS2:WSe2, arXiv:cond-mat.").Count(i => i.Subtype == "MissingSpaceAfterPunctuation"),
+                        "scientific locant/ratio/identifier punctuation broken");
+                }
+            });
+
+            Run("SubscriptScanner protects snake_case, URLs, kilobytes and biomedical acronyms while keeping real formulas", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings { UseNativeSubscript = true }))
+                {
+                    AssertEqual(0, ScanText("sub", "Variables p_value, batch_size, train_validation_loss, x_{1 and https://github.com/org/my_repo_name.")
+                        .Count(i => i.Subtype == "LaTeXStyleClean"), "snake_case, unbalanced brace or URL corrupted");
+                    AssertEqual(0, ScanText("sub", "Memory usage was 256 kB and 10 kB.").Count(i => i.Subtype == "DescriptiveSubscript"),
+                        "kilobyte unit misclassified as Boltzmann constant");
+                    AssertEqual(0, ScanText("sub", "Strains HIV1, HPV16, H1N1, CoV2, IC50, PC1, PC2, SP2, UV2, NF1.")
+                        .Count(i => i.Subtype == "ChemicalSubscriptMissing"), "non-chemical acronym misclassified as chemical formula");
+                    AssertTrue(ScanText("sub", "Film Al2O3 has E_g and V_{th}.").Count >= 3, "valid chemical/LaTeX subscripts lost");
+                }
+            });
+
+            Run("ItalicsScanner matches abbreviated Latin phrases and respects ContentStart on protected ranges", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    const string text = "Smith et al. (2024) used e.g., i.e., vs. and ca. 300 K.";
+                    var snap = CreateSnapshot(text, new SnapshotTextSpan { End = text.Length });
+                    var italic = new FormattingIndex();
+                    italic.AddRange(0, text.Length);
+                    italic.SortAndMerge();
+                    snap.Italics = italic;
+                    using (DocumentScanContext.Begin(null, snap))
+                    {
+                        var found = new ItalicsScanner().Scan(null).Where(i => i.Subtype == "LatinUpright")
+                            .Select(i => i.OriginalText).ToArray();
+                        AssertTrue(found.SequenceEqual(new[] { "et al.", "e.g.", "i.e.", "vs.", "ca." }),
+                            "abbreviated Latin phrases missed: " + string.Join(", ", found));
+                    }
+
+                    // Non-zero ContentStart must align with ProtectedRangeIndex document coordinates.
+                    var shifted = CreateSnapshot("300K", new SnapshotTextSpan { End = 4 });
+                    shifted.ContentStart = 100;
+                    shifted.ProtectedRanges = new ProtectedRangeIndex(new List<ProtectedTextRange> { new ProtectedTextRange { Start = 100, End = 104, Source = "word-field" } });
+                    using (DocumentScanContext.Begin(null, shifted))
+                        AssertEqual(0, new DataValueScanner().Scan(null).Count, "ContentStart offset mismatch bypassed protection");
+                }
+            });
+
+            Run("WordingGrammar, DashSpacing and Capitalization scanners preserve sentence case, mixed spacing and definition bounds", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var wording = ScanText("word", "In order to verify this, As is shown in Fig. 1, the data is valid.");
+                    AssertEqual("To", wording.Single(i => i.Subtype == "RedundantInOrderTo").RecommendFix, "sentence-initial In order to lowercased");
+                    AssertEqual("As shown in", wording.Single(i => i.Subtype == "RedundantAsIsShown").RecommendFix, "sentence-initial As is shown in lowercased");
+
+                    var dash = ScanText("dash", "在300K下测试了薄膜性能");
+                    AssertTrue(dash.Any(i => i.OriginalText == "在3") && dash.Any(i => i.OriginalText == "K下"),
+                        "mixed spacing near unit suppressed by overly broad exclusion window");
+
+                    var cap = ScanText("cap", "We used scanning electron microscopy (SEM) and again scanning electron microscopy (SEM). See table\r1 and table S1.");
+                    var redundant = cap.Single(i => i.Subtype == "RedundantDefinition");
+                    AssertEqual("scanning electron microscopy (SEM)", redundant.OriginalText, "greedy prefix leaked into acronym definition");
+                    var refs = cap.Where(i => i.Subtype == "CrossRefCapitalization").Select(i => i.OriginalText).ToArray();
+                    AssertTrue(refs.SequenceEqual(new[] { "table S1" }), "cross-ref matched across newline or missed supplementary label");
+                }
+            });
+
+            Run("ProtectedRangeService isolates $$ blocks, currency pairs, EQ fields and table Reference headers", () =>
+            {
+                var ranges = new List<ProtectedTextRange>();
+                const string text = "$$a$$ and 300K $$b$$\rIt costs $12 compared to $450.\rReference\a\rBody 300K\rReferences\r[1] Test.";
+                ProtectedRangeService.CompleteTextProtection(ranges, text, 0, true, true, CancellationToken.None);
+                var index = new ProtectedRangeIndex(ranges);
+                int first300 = text.IndexOf("300K", StringComparison.Ordinal);
+                int body300 = text.LastIndexOf("300K", StringComparison.Ordinal);
+                int compared = text.IndexOf("compared", StringComparison.Ordinal);
+                int refItem = text.IndexOf("[1]", StringComparison.Ordinal);
+                AssertTrue(!index.Intersects(first300, first300 + 4), "prose between $$ blocks swallowed");
+                AssertTrue(!index.Intersects(compared, compared + 8), "prose between currency $ swallowed");
+                AssertTrue(!index.Intersects(body300, body300 + 4), "table cell Reference blinded manuscript");
+                AssertTrue(index.Intersects(refItem, refItem + 3), "real References section not protected");
+                AssertTrue(ProtectedRangeService.IsFormulaCode(" EQ \\f(1,2)") &&
+                    !ProtectedRangeService.IsFormulaCode(" SEQ Figure \\* ARABIC"), "EQ field classification wrong");
+            });
+
+            Run("Orphaned lock files recover automatically in SettingsStore and BackupDetails", () =>
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "mg-lock-recover-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(dir);
+                try
+                {
+                    string settingsPath = Path.Combine(dir, "settings-v4.json");
+                    File.WriteAllBytes(settingsPath + ".lock", Array.Empty<byte>());
+                    var saved = SettingsStore.Commit(settingsPath, new PluginSettings(), null);
+                    AssertTrue(saved != null && File.Exists(settingsPath) && !File.Exists(settingsPath + ".lock"),
+                        "SettingsStore permanently deadlocked on orphaned lock file");
+
+                    string backupDir = Path.Combine(dir, "backup");
+                    Directory.CreateDirectory(backupDir);
+                    File.WriteAllBytes(Path.Combine(backupDir, "write.lock"), Array.Empty<byte>());
+                    using (BackupDetails.Lock(backupDir)) { }
+                    AssertTrue(!File.Exists(Path.Combine(backupDir, "write.lock")),
+                        "BackupDetails.Lock permanently deadlocked on orphaned write.lock");
+                }
+                finally { try { Directory.Delete(dir, true); } catch { } }
+            });
+
+            Run("DocxPrivacy and HeaderFooterPrivacy catch extended metadata, footnotes, links, textboxes and header revisions", () =>
+            {
+                const string w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                const string r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+                const string rels = "http://schemas.openxmlformats.org/package/2006/relationships";
+                using (var buffer = new MemoryStream())
+                {
+                    using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
+                    {
+                        void Put(string name, string xml)
+                        {
+                            using (var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false)))
+                                writer.Write(xml);
+                        }
+                        Put("docProps/app.xml", "<Properties xmlns='http://schemas.openxmlformats.org/officeDocument/2006/extended-properties'><Company>SECRET Lab</Company><Template>SECRET.dotm</Template></Properties>");
+                        Put("docProps/custom.xml", "<Properties xmlns='http://schemas.openxmlformats.org/officeDocument/2006/custom-properties'><property fmtid='{D5CDD505-2E9C-101B-9397-08002B2CF9AE}' pid='2' name='AuthorId'><vt:lpwstr xmlns:vt='http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes'>SECRET</vt:lpwstr></property></Properties>");
+                        Put("word/commentsExtended.xml", "<w15:commentsEx xmlns:w15='http://schemas.microsoft.com/office/word/2012/wordml'><w15:commentEx w15:paraId='00000001'/></w15:commentsEx>");
+                        Put("word/settings.xml", $"<w:settings xmlns:w='{w}'><w:docVars><w:docVar w:name='EN' w:val='C:\\Users\\SECRET\\lib.enl'/></w:docVars></w:settings>");
+                        Put("word/_rels/settings.xml.rels", $"<Relationships xmlns='{rels}'><Relationship Id='rId1' Type='{r}/attachedTemplate' Target='file:///C:/Users/SECRET/lab.dotm' TargetMode='External'/></Relationships>");
+                        Put("word/footnotes.xml", $"<w:footnotes xmlns:w='{w}'><w:footnote w:id='1'><w:p><w:r><w:t>Contact SECRET@example.org</w:t></w:r></w:p></w:footnote></w:footnotes>");
+                        Put("word/_rels/document.xml.rels", $"<Relationships xmlns='{rels}'><Relationship Id='rId1' Type='{r}/hyperlink' Target='file:///C:/Users/SECRET/data.xlsx' TargetMode='External'/></Relationships>");
+                        Put("word/document.xml", $"<w:document xmlns:w='{w}'><w:body><w:p><w:r><w:drawing><w:txbxContent><w:p><w:r><w:t>Corresponding author: SECRET@example.org</w:t></w:r></w:p></w:txbxContent></w:drawing></w:r></w:p></w:body></w:document>");
+                        Put("word/header1.xml", $"<w:hdr xmlns:w='{w}'><w:p><w:ins w:id='1' w:author='SECRET Author'><w:r><w:t>Running head</w:t></w:r></w:ins></w:p></w:hdr>");
+                        Put("word/_rels/header1.xml.rels", $"<Relationships xmlns='{rels}'><Relationship Id='rId1' Type='{r}/hyperlink' Target='file:///C:/Users/SECRET/ref.pdf' TargetMode='External'/></Relationships>");
+                    }
+                    buffer.Position = 0;
+                    using (var zip = new ZipArchive(buffer, ZipArchiveMode.Read, true))
+                    {
+                        var docRows = DocxPrivacy.Inspect(zip, CancellationToken.None);
+                        var hfRows = HeaderFooterPrivacy.Inspect(zip, CancellationToken.None);
+                        var all = docRows.Concat(hfRows).ToList();
+                        var report = new PackageResult(1, 1, all).ToHtml();
+                        AssertTrue(!report.Contains("SECRET"), "private value leaked in extended privacy report");
+                        foreach (string title in new[] { "扩展文档属性", "自定义文档属性", "批注扩展记录", "文档设置与模板线索",
+                            "脚注或尾注身份线索", "正文超链接身份线索", "文本框身份线索", "页眉身份线索" })
+                            AssertTrue(all.Any(x => x.Level == "Review" && x.Title == title), "missing privacy finding: " + title);
+                    }
+                }
+            });
+
+            Run("ManuscriptWordCounts resets structured-abstract boundary across bilingual abstracts", () =>
+            {
+                const string bilingual =
+                    "摘要\r方法\r中文摘要方法说明。\r关键词：材料；器件\r" +
+                    "Abstract\rEnglish summary paragraph without keywords.\r" +
+                    "Results\rThis main body section contains twenty distinct English words to verify main body counting works reliably after a bilingual abstract.\r" +
+                    "Discussion\rFurther analysis of the measured experimental data.\r" +
+                    "References\r[1] Test, 2026.";
+                var insights = ManuscriptInsights.Read(bilingual, false, false, CancellationToken.None);
+                AssertTrue(insights.HasBody && insights.Total(ManuscriptInsights.Part.Main).Words >= 20,
+                    "Results/Discussion swallowed into second abstract after bilingual abstract");
+            });
+        }
+    }
+}

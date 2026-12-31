@@ -8,8 +8,8 @@ using System.Threading;
 using Manuscript_guide.Services;
 
 [assembly: AssemblyTitle("ManuGuide.Core")]
-[assembly: AssemblyVersion("4.0.1.0")]
-[assembly: AssemblyFileVersion("4.0.1.0")]
+[assembly: AssemblyVersion("4.0.5.0")]
+[assembly: AssemblyFileVersion("4.0.5.0")]
 
 namespace ManuGuide
 {
@@ -25,7 +25,7 @@ namespace ManuGuide
             CancellationToken cancellationToken, PackagePrivacyScope privacy)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return PackageAudit.RunSelected(files, ReadJournal(journalPath), null, true, true, cancellationToken, privacy: privacy);
+            return PackageAudit.RunSelected(files, ReadProfileInput(journalPath, "核对", out _), null, true, true, cancellationToken, privacy: privacy);
         }
 
         /// <summary>Inspect the main text and selected files in one read-only, anonymized pass.</summary>
@@ -129,7 +129,7 @@ namespace ManuGuide
             cancellationToken.ThrowIfCancellationRequested();
             if (text == null || text.Length > 2000000 || (!evidence.Partial && string.IsNullOrWhiteSpace(text)))
                 throw new InvalidDataException("请提供非空正文，最多 200 万个字符。");
-            var profile = ReadJournal(journalPath);
+            var profile = ReadProfileInput(journalPath, "投稿", out _);
             var scope = new List<SubmissionCheck>
             {
                 new SubmissionCheck(SubmissionLevel.Unknown, "离线文字核验",

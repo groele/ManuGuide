@@ -57,6 +57,9 @@ $targetDll = Join-Path $releaseBinDir "Manuscript guide.dll"
 $options = @('/nologo', '/nr:false', '/v:minimal', '/p:Configuration=Release', '/p:Platform=AnyCPU',
     '/p:ManuGuidePackageOnly=true', '/p:UseSharedCompilation=false', '/p:SignManifests=true',
     "/p:ManifestCertificateThumbprint=$SigningThumbprint")
+if ($TimestampUrl) {
+    $options += "/p:ManifestTimestampUrl=$TimestampUrl"
+}
 $oldPath, $oldReferencePath, $oldFrameworkRoot = $env:PATH, $env:ReferencePath, $env:TargetFrameworkRootPath
 try {
     if ($UsePrivateTools) {
@@ -151,6 +154,7 @@ if (-not (Test-Path $cscExe)) {
 # Zip release binaries into a temporary payload zip
 $scratch = Join-Path $PSScriptRoot ("obj/installer-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
+try {
 $tempZip = Join-Path $scratch "payload.zip"
 $csSourcePath = Join-Path $scratch "installer.cs"
 $candidate = Join-Path $scratch ([IO.Path]::GetFileName($outputExe))
@@ -218,7 +222,6 @@ if (Test-Path -LiteralPath $candidate) {
     foreach ($backup in $previousExe, $previousSum) {
         if ([IO.File]::Exists($backup)) { [IO.File]::Delete($backup) }
     }
-    Remove-Item -LiteralPath $scratch
     Write-Host "SHA-256: $digest"
     Write-Host ""
     Write-Host "==================================================" -ForegroundColor Green
@@ -228,4 +231,9 @@ if (Test-Path -LiteralPath $candidate) {
 } else {
     Write-Error "Failed to generate installer EXE file!"
     exit 1
+}
+} finally {
+    if (Test-Path -LiteralPath $scratch) {
+        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

@@ -115,6 +115,21 @@ namespace Manuscript_guide.UI
             cancellationToken.ThrowIfCancellationRequested();
         }
 
+        private async void RunUiAsync(Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+                if (!operations.IsClosed)
+                    ShowNotice("操作未完成。\n" + ex.Message, "ManuCheck", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void CancelCurrentOperation_Click(object sender, RoutedEventArgs e)
         {
             if (!operations.Busy || operations.IsClosed) return;

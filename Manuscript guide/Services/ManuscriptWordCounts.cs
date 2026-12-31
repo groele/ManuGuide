@@ -143,6 +143,8 @@ namespace Manuscript_guide.Services
                             HasIntroduction = true;
                         }
                         inAbstract = next == Part.Abstract;
+                        if (inAbstract || next == Part.Keywords || next == Part.Main || next == Part.Methods)
+                            abstractBoundaryAhead = null;
                         if (next == Part.Main || next == Part.Methods) HasEnd = false;
                         if (HasBody && (next == Part.References || next == Part.EndMatter ||
                             next == Part.Supplement || next == Part.Legends)) HasEnd = true;
@@ -166,20 +168,30 @@ namespace Manuscript_guide.Services
 
         private static bool HasAbstractBoundaryAhead(string text, int pos, CancellationToken token)
         {
-            for (int i = pos; i < text.Length;)
+            // Bound lookahead so a distant Keywords line later in the paper cannot
+            // swallow the main body (Methods/Results/Discussion) into an earlier abstract.
+            const int MaxAbstractCharsAhead = 6000;
+            const int MaxAbstractLinesAhead = 24;
+            int limit = Math.Min(text.Length, pos + MaxAbstractCharsAhead);
+            int seenLines = 0;
+            for (int i = pos; i < limit && seenLines < MaxAbstractLinesAhead;)
             {
                 token.ThrowIfCancellationRequested();
                 int end = text.IndexOfAny(Breaks, i);
                 if (end == -1) end = text.Length;
                 int first = i;
                 while (first < end && char.IsWhiteSpace(text[first])) first++;
-                if (first < end && SubmissionStructure.Heading(text, first, end, true, out _) == Label.Keywords)
-                    return true;
-                if (end > first && end - first <= 100)
+                if (first < end)
                 {
-                    string key = SubmissionSections.HeadingKey(text.Substring(first, end - first));
-                    if (SubmissionLength.Recognize(key) == Heading.Intro || key == "正文" || key == "MAIN TEXT" || key == "MAIN") return true;
-                    if (SubmissionSections.IsEnd(key)) return false;
+                    seenLines++;
+                    if (SubmissionStructure.Heading(text, first, end, true, out _) == Label.Keywords)
+                        return true;
+                    if (end - first <= 100)
+                    {
+                        string key = SubmissionSections.HeadingKey(text.Substring(first, end - first));
+                        if (SubmissionLength.Recognize(key) == Heading.Intro || key == "正文" || key == "MAIN TEXT" || key == "MAIN") return true;
+                        if (SubmissionSections.IsEnd(key)) return false;
+                    }
                 }
                 i = end + 1;
             }

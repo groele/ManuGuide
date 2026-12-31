@@ -297,19 +297,19 @@ namespace Manuscript_guide.UI
 
         internal void OnFullScanRequested()
         {
-            this.Dispatcher.Invoke(async () =>
+            this.Dispatcher.Invoke(() => RunUiAsync(async () =>
             {
                 if (!operations.CanStartScan) return;
                 this.Visibility = Visibility.Visible;
                 ShowPanel("active");
                 txtTitleText.Text = "全文校对";
                 await RunFullScanAsync();
-            });
+            }));
         }
 
         internal void OnFullFixRequested()
         {
-            this.Dispatcher.Invoke(async () =>
+            this.Dispatcher.Invoke(() => RunUiAsync(async () =>
             {
                 if (!operations.CanStartScan) return;
                 if (ReturnToBatchPreview()) return;
@@ -326,7 +326,7 @@ namespace Manuscript_guide.UI
                     !IsIdle || !IsCurrentWindow) return;
                 if (CanPreviewBatch) await OpenBatchPreviewAsync();
                 else ShowToast(scanTruncated ? "结果已截断，请缩小范围。" : "全文没有符合批量修复条件的建议。");
-            });
+            }));
         }
 
         private void GotoSettings_Click(object sender, RoutedEventArgs e) => OnOpenSettingsRequested();

@@ -332,6 +332,11 @@ namespace Manuscript_guide.UI
                 {
                     OnFullScanRequested();
                 }
+                else if (ScienceRulesDisabled(currentModuleType))
+                {
+                    ShowPanel("science");
+                    ShowToast(DiagnosticModuleRegistry.GetDisplayName(currentModuleType) + "规则已关闭，请先在「管理规则」中启用。");
+                }
                 else if (currentModuleType != "keyword" && currentModuleType != "rules")
                 {
                     ShowPanel("active");
@@ -634,7 +639,7 @@ namespace Manuscript_guide.UI
             string key = rect.Tag as string;
             if (string.IsNullOrEmpty(key)) return;
 
-            TextBox txt = FindName("txtColor" + char.ToUpper(key[0]) + key.Substring(1)) as TextBox;
+            TextBox txt = FindName("txtColor" + char.ToUpperInvariant(key[0]) + key.Substring(1)) as TextBox;
             if (txt == null) return;
 
             using (var dialog = new System.Windows.Forms.ColorDialog())

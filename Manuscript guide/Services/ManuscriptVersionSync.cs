@@ -118,12 +118,22 @@ namespace Manuscript_guide.Services
             string temp = Path.Combine(root, Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
-                File.WriteAllText(temp, "ManuGuide.Sync/1\n" + (profile.Mode == VersionMode.Folder ? "folder" : "git") +
-                    "\n" + profile.Target + "\n" + profile.Project, Utf8);
+                byte[] payload = Utf8.GetBytes("ManuGuide.Sync/1\n" + (profile.Mode == VersionMode.Folder ? "folder" : "git") +
+                    "\n" + profile.Target + "\n" + profile.Project);
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(payload, 0, payload.Length);
+                    stream.Flush(true);
+                }
                 if (File.Exists(ProfileFile)) { Local(ProfileFile); File.Replace(temp, ProfileFile, null); }
                 else File.Move(temp, ProfileFile);
             }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         internal VersionSyncPlan Inspect(VersionProfile profile, string bundlePath, CancellationToken token)

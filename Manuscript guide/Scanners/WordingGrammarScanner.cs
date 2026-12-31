@@ -70,7 +70,7 @@ namespace Manuscript_guide.Scanners
                 foreach (Match match in DocumentScanContext.EnumerateMatches(DataPluralRegex, text))
                 {
                     string origText = match.Value;
-                    string verb = match.Groups[2].Value.ToLower();
+                    string verb = match.Groups[2].Value.ToLowerInvariant();
                     string recommendVerb = "are";
                     if (verb == "has") recommendVerb = "have";
                     if (verb == "was") recommendVerb = "were";
@@ -110,6 +110,13 @@ namespace Manuscript_guide.Scanners
             foreach (Match match in DocumentScanContext.EnumerateMatches(regex, text))
             {
                 string origText = match.Value;
+                string adjustedReplacement = replacement;
+                if (origText.Length > 0 && char.IsUpper(origText[0]) &&
+                    adjustedReplacement.Length > 0 && char.IsLower(adjustedReplacement[0]) &&
+                    subtype != "ChinglishCompanionSyntax")
+                {
+                    adjustedReplacement = char.ToUpperInvariant(adjustedReplacement[0]) + adjustedReplacement.Substring(1);
+                }
                 IssueItem issue = IssueMatchFactory.Create(
                     doc,
                     text,
@@ -118,7 +125,7 @@ namespace Manuscript_guide.Scanners
                     match.Index,
                     match.Length,
                     origText,
-                    replacement,
+                    adjustedReplacement,
                     desc);
                 if (issue != null)
                 {

@@ -17,7 +17,7 @@ namespace Manuscript_guide.UI
 {
     public partial class TaskPaneWPFControl
     {
-        private async void OpenBatch_Click(object sender, RoutedEventArgs e) => await OpenBatchPreviewAsync();
+        private void OpenBatch_Click(object sender, RoutedEventArgs e) => RunUiAsync(OpenBatchPreviewAsync);
 
         private async Task OpenBatchPreviewAsync()
         {
@@ -77,7 +77,7 @@ namespace Manuscript_guide.UI
             return true;
         }
 
-        private async void ApplyBatchRules_Click(object sender, RoutedEventArgs e) => await ApplySelectedBatchAsync();
+        private void ApplyBatchRules_Click(object sender, RoutedEventArgs e) => RunUiAsync(ApplySelectedBatchAsync);
 
         internal async Task ApplySelectedBatchAsync()
         {

@@ -272,6 +272,11 @@ namespace Manuscript_guide.UI
 
         private void Choice_Click(object sender, RoutedEventArgs e)
         {
+            if (sender is CheckBox box && box.DataContext is Choice group && group.Selected && group.Remaining == 0)
+            {
+                SelectGroupRows(group, null);
+                return;
+            }
             appliedProfile = null;
             RememberDraft();
             profiles.Header = "常用方案";
@@ -468,6 +473,9 @@ namespace Manuscript_guide.UI
                     group.Skip(removed);
                 }
             }
+            appliedProfile = null;
+            profiles.Header = "常用方案";
+            rules.Items.Refresh();
             RememberDraft();
             UpdateSelection();
         }
@@ -498,6 +506,8 @@ namespace Manuscript_guide.UI
             }
             else if (omitted.Remove(issue)) row.Rule.Skip(-1);
             else { omitted.Add(issue); row.Rule.Skip(1); }
+            appliedProfile = null;
+            profiles.Header = "常用方案";
             RememberDraft(row.Item);
             int position = previewList.Items.IndexOf(row);
             UpdateSelection(row);

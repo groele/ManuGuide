@@ -42,7 +42,7 @@ namespace Manuscript_guide.Scanners
                 if (entry.StyleOnly && (rule.Italic == true
                     ? snapshot.Italics.IsSpanFullyCovered(start, stop)
                     : !snapshot.Italics.HasAnyFormatting(start, stop))) continue;
-                if (entry.Exhausted && !snapshot.ProtectedRanges.Intersects(start, stop))
+                if (entry.Exhausted && !snapshot.ProtectedRanges.Intersects(snapshot.ContentStart + start, snapshot.ContentStart + stop))
                 {
                     entry.Omitted++;
                     continue;

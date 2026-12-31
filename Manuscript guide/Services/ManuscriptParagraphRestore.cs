@@ -126,10 +126,16 @@ namespace Manuscript_guide.Services
                 area.InlineShapes.Count != 0 || (doc.Shapes.Count != 0 && area.ShapeRange.Count != 0) ||
                 area.ContentControls.Count != 0 || area.Hyperlinks.Count != 0 ||
                 area.Footnotes.Count != 0 || area.Endnotes.Count != 0 || area.Comments.Count != 0 ||
-                HasBookmark(area) || area.Revisions.Count != 0 || range.Font.Hidden != 0 ||
+                HasBookmark(area) || area.Revisions.Count != 0 || range.Font.Hidden != 0 || area.Font.Hidden != 0 ||
                 doc.Range(start, start + 1).ParentContentControl != null ||
                 doc.Range(range.End - 1, range.End).ParentContentControl != null)
-                throw new InvalidOperationException("选区所在段落含表格、批注、修订、书签或其他复杂结构。请改用复制本段。");
+                throw new InvalidOperationException("选区所在段落含表格、批注、修订、书签、隐藏文字或其他复杂结构。请改用复制本段。");
+            const int mixed = (int)Word.WdConstants.wdUndefined;
+            var font = range.Font;
+            if (font.Italic == mixed || font.Bold == mixed || font.Subscript == mixed || font.Superscript == mixed ||
+                (int)font.Underline == mixed || font.Size == mixed || (int)font.Color == mixed ||
+                (int)range.HighlightColorIndex == mixed || string.IsNullOrEmpty(font.Name))
+                throw new InvalidOperationException("选区包含混合字符格式（如斜体、角标或高亮），纯文本恢复会丢失原格式。请改用复制本段。");
             var safety = new PluginSettings();
             safety.EnabledRules["global.filter_references_and_citations"] = true;
             safety.EnabledRules["global.skip_latex_formula_regions"] = true;

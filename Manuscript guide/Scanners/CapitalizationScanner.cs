@@ -16,7 +16,7 @@ namespace Manuscript_guide.Scanners
             @"\b([a-zA-Z0-9 \t\-]{3,80}) \(([A-Z]{2,6})\)(?![A-Za-z0-9_])",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex CrossRefRegex = new Regex(
-            @"\b(fig\.|figure|table|eq\.|equation|ref\.)(\s+)(\d+[A-Za-z]?|[A-Z])\b",
+            @"\b(fig\.|figure|table|eq\.|equation|ref\.)([ \t\u00A0]+)(S?\d+[A-Za-z]?|[A-HJ-Z])\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex RomanNumeralRegex = new Regex(
             @"^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII|XIII|XIV|XV)$",
@@ -196,22 +196,24 @@ namespace Manuscript_guide.Scanners
             // Group 1: Full name, Group 2: Acronym
             foreach (Match match in EnumerateDefinitions(text))
             {
-                string full = match.Groups[1].Value.Trim();
+                string rawFull = match.Groups[1].Value;
                 string acronym = match.Groups[2].Value;
 
-                // Simple validation to ensure the full text words match acronym letters roughly
-                if (IsLikelyAcronymDefinition(full, acronym))
+                // Validate and trim leading prose words outside the actual full-name span.
+                if (TryExtractAcronymDefinition(rawFull, acronym, out int fullOffset, out string full))
                 {
+                    int actualStart = match.Groups[1].Index + fullOffset;
+                    int actualLength = match.Index + match.Length - actualStart;
+                    string actualValue = text.Substring(actualStart, actualLength);
                     if (!definitionPositions.ContainsKey(acronym))
                     {
-                        definitionPositions[acronym] = match.Index;
+                        definitionPositions[acronym] = actualStart;
                         definitionTexts[acronym] = full;
                     }
                     else
                     {
                         // Redundant definition: second definition occurrence in text
-                        int idx = match.Index;
-                        AddIssue(doc, text, issues, "RedundantDefinition", idx, match.Length, match.Value, acronym,
+                        AddIssue(doc, text, issues, "RedundantDefinition", actualStart, actualLength, actualValue, acronym,
                             $"缩写词 '{acronym}' 已在前文定义过，此处重复定义。");
                     }
                 }
@@ -354,30 +356,52 @@ namespace Manuscript_guide.Scanners
             }
         }
 
-        private bool IsLikelyAcronymDefinition(string fullName, string acronym)
+        private bool TryExtractAcronymDefinition(string rawFullName, string acronym, out int startOffset, out string trimmedFull)
         {
-            string cleanFull = NonNameCharacterRegex.Replace(fullName, "");
-            string[] words = cleanFull.Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries);
+            startOffset = 0;
+            trimmedFull = null;
+            var tokens = new List<(int Start, int Length, string Word)>();
+            for (int i = 0; i < rawFullName.Length;)
+            {
+                while (i < rawFullName.Length && !char.IsLetter(rawFullName[i])) i++;
+                if (i >= rawFullName.Length) break;
+                int first = i;
+                while (i < rawFullName.Length && char.IsLetter(rawFullName[i])) i++;
+                tokens.Add((first, i - first, rawFullName.Substring(first, i - first)));
+            }
 
             // Read backwards from the parenthesis. An established abbreviation
             // can contribute several initials, e.g. time-resolved PL (TRPL).
             int acronymIndex = acronym.Length - 1;
-            for (int i = words.Length - 1; i >= 0 && acronymIndex >= 0; i--)
+            int firstMatchedToken = -1;
+            for (int i = tokens.Count - 1; i >= 0 && acronymIndex >= 0; i--)
             {
-                string word = words[i];
+                string word = tokens[i].Word;
                 if (word.Length > 1 && word.Length <= acronymIndex + 1 &&
                     string.CompareOrdinal(acronym, acronymIndex + 1 - word.Length, word, 0, word.Length) == 0)
+                {
                     acronymIndex -= word.Length;
+                    firstMatchedToken = i;
+                }
                 else if (char.ToUpperInvariant(word[0]) == acronym[acronymIndex])
+                {
                     acronymIndex--;
+                    firstMatchedToken = i;
+                }
                 else if (acronymIndex >= 1 && acronym[acronymIndex - 1] == 'H' &&
                     acronym[acronymIndex] == 'B' &&
                     (word.StartsWith("homobilayer", StringComparison.OrdinalIgnoreCase) ||
                      word.StartsWith("heterobilayer", StringComparison.OrdinalIgnoreCase)))
+                {
                     acronymIndex -= 2;
+                    firstMatchedToken = i;
+                }
             }
 
-            return acronymIndex < 0;
+            if (acronymIndex >= 0 || firstMatchedToken < 0) return false;
+            startOffset = tokens[firstMatchedToken].Start;
+            trimmedFull = rawFullName.Substring(startOffset).Trim();
+            return trimmedFull.Length > 0;
         }
 
         private bool IsRomanNumeral(string text)
@@ -418,7 +442,7 @@ namespace Manuscript_guide.Scanners
                 // If first letter is lowercase
                 if (char.IsLower(word[0]))
                 {
-                    string capitalizedWord = char.ToUpper(word[0]) + word.Substring(1);
+                    string capitalizedWord = char.ToUpperInvariant(word[0]) + word.Substring(1);
                     string orig = match.Value;
                     string replacement = capitalizedWord + spacing + number;
 

@@ -11,7 +11,7 @@ namespace Manuscript_guide.UI
     {
         internal void OnClearHighlightsRequested(string moduleType)
         {
-            Dispatcher.Invoke(async () => { if (IsIdle) await ClearReviewMarksAsync(moduleType); });
+            Dispatcher.Invoke(() => RunUiAsync(async () => { if (IsIdle) await ClearReviewMarksAsync(moduleType); }));
         }
 
         private sealed class CleanupReporter : IProgress<CleanupProgress>

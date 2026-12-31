@@ -85,7 +85,7 @@ namespace Manuscript_guide.Scanners
                         if ((!AsciiLetter(left) && (uint)(left - '0') > 9) || !AsciiLetter(text[i + 1])) continue;
                         int index = i - 1;
                         i += 2; // NextMatch consumes all three characters, even on a URL skip.
-                        if (LooksLikeUrlOrEmailContext(text, index)) continue;
+                        if (LooksLikeUrlOrEmailContext(text, index) || IsScientificPunctuationException(text, index, mark)) continue;
                         string original = text.Substring(index, 3);
                         var issue = IssueMatchFactory.Create(doc, text, ModuleType,
                             "MissingSpaceAfterPunctuation", index, 3, original, original.Insert(2, " "),
@@ -148,10 +148,10 @@ namespace Manuscript_guide.Scanners
                         int end = range.End;
 
                         // Check equation spacing before
-                        if (checkEquationSpacing && start > 0)
+                        if (checkEquationSpacing && start > 0 && start <= text.Length)
                         {
                             string preText = text.Substring(start - 1, 1);
-                            if (!string.IsNullOrEmpty(preText) && Regex.IsMatch(preText, @"[a-zA-Z0-9]"))
+                            if (IsAsciiAlphaNumeric(preText[0]))
                             {
                                 IssueItem issue = IssueMatchFactory.Create(
                                     doc,
@@ -171,12 +171,12 @@ namespace Manuscript_guide.Scanners
                         }
 
                         // Check equation spacing & punctuation after
-                        if (end < text.Length)
+                        if (end >= 0 && end < text.Length)
                         {
                             string postText = text.Substring(end, 1);
 
                             // Missing space after formula when followed by an alphanumeric character
-                            if (checkEquationSpacing && !string.IsNullOrEmpty(postText) && Regex.IsMatch(postText, @"[a-zA-Z0-9]"))
+                            if (checkEquationSpacing && IsAsciiAlphaNumeric(postText[0]))
                             {
                                 IssueItem issue = IssueMatchFactory.Create(
                                     doc,
@@ -195,10 +195,10 @@ namespace Manuscript_guide.Scanners
                             }
 
                             // Missing punctuation when equation paragraph ends
-                            if (checkEquationTerminalPunctuation && !string.IsNullOrEmpty(postText) && (postText == "\r" || postText == "\n"))
+                            if (checkEquationTerminalPunctuation && end > 0 && (postText == "\r" || postText == "\n"))
                             {
                                 string lastChar = text.Substring(end - 1, 1);
-                                if (!string.IsNullOrEmpty(lastChar) && !Regex.IsMatch(lastChar, @"[,.;:?!，。；：？！]"))
+                                if (!IsTerminalPunctuation(lastChar[0]))
                                 {
                                     IssueItem issue = IssueMatchFactory.Create(
                                         doc,
@@ -226,15 +226,16 @@ namespace Manuscript_guide.Scanners
                     {
                         foreach (OMath omath in doc.OMaths)
                         {
+                            DocumentScanContext.CheckCancellation();
                             Range omathRange = omath.Range;
                             int start = DocumentScanContext.DocumentPositionToTextOffset(doc, omathRange.Start);
                             int end = DocumentScanContext.DocumentPositionToTextOffset(doc, omathRange.End);
 
                             // Check equation spacing before
-                            if (checkEquationSpacing && start > 0)
+                            if (checkEquationSpacing && start > 0 && start <= text.Length)
                             {
                                 string preText = text.Substring(start - 1, 1);
-                                if (!string.IsNullOrEmpty(preText) && Regex.IsMatch(preText, @"[a-zA-Z0-9]"))
+                                if (IsAsciiAlphaNumeric(preText[0]))
                                 {
                                     IssueItem issue = IssueMatchFactory.Create(
                                         doc,
@@ -254,12 +255,12 @@ namespace Manuscript_guide.Scanners
                             }
 
                             // Check equation spacing & punctuation after
-                            if (end < text.Length)
+                            if (end >= 0 && end < text.Length)
                             {
                                 string postText = text.Substring(end, 1);
 
                                 // Missing space after formula when followed by an alphanumeric character
-                                if (checkEquationSpacing && !string.IsNullOrEmpty(postText) && Regex.IsMatch(postText, @"[a-zA-Z0-9]"))
+                                if (checkEquationSpacing && IsAsciiAlphaNumeric(postText[0]))
                                 {
                                     IssueItem issue = IssueMatchFactory.Create(
                                         doc,
@@ -278,10 +279,10 @@ namespace Manuscript_guide.Scanners
                                 }
 
                                 // Missing punctuation when equation paragraph ends
-                                if (checkEquationTerminalPunctuation && !string.IsNullOrEmpty(postText) && (postText == "\r" || postText == "\n"))
+                                if (checkEquationTerminalPunctuation && end > 0 && (postText == "\r" || postText == "\n"))
                                 {
                                     string lastChar = text.Substring(end - 1, 1);
-                                    if (!string.IsNullOrEmpty(lastChar) && !Regex.IsMatch(lastChar, @"[,.;:?!，。；：？！]"))
+                                    if (!IsTerminalPunctuation(lastChar[0]))
                                     {
                                         IssueItem issue = IssueMatchFactory.Create(
                                             doc,
@@ -301,6 +302,10 @@ namespace Manuscript_guide.Scanners
                                 }
                             }
                         }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
                     }
                     catch (Exception)
                     {
@@ -324,9 +329,18 @@ namespace Manuscript_guide.Scanners
         private static readonly FullWidthRule FullWidthCloseParenRule =
             new FullWidthRule(")", "全角括号", "在英文手稿中误用了中文全角右括号“）”");
         private static bool AsciiLetter(char value) => (uint)((value | 32) - 'a') < 26;
+        private static bool IsAsciiAlphaNumeric(char value) => AsciiLetter(value) || (uint)(value - '0') <= 9;
+        private static bool IsTerminalPunctuation(char value) => ",.;:?!，。；：？！".IndexOf(value) >= 0;
+        private static bool IsCjkChar(char c) => (c >= '\u4E00' && c <= '\u9FFF') || (c >= '\u3400' && c <= '\u4DBF');
         private static readonly Regex UrlOrEmailContextRegex = new Regex(
             @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|@\w|[\w.-]+\.[A-Za-z]{2,})",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex ChemicalLocantCommaRegex = new Regex(
+            @"(?<![A-Za-z0-9])(?:N,N|O,O|S,S|D,L|R,S|cis,trans|trans,cis)(?=[-'\s,)]|$)",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex ScientificColonTokenRegex = new Regex(
+            @"(?<![A-Za-z0-9])(?:(?:arXiv|UniProt|PDB|ISBN|ISSN|PMID|PMCID|ORCID|DOI|GO|EC|KEGG|GEO|SRA|PRJNA):[A-Za-z0-9._-]+|(?:[A-Z][a-z]?\d*){1,4}:(?:[A-Z][a-z]?\d*){1,4}(?![A-Za-z0-9]))",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static bool TryGetFullWidthRule(char value, out FullWidthRule rule)
         {
@@ -376,16 +390,54 @@ namespace Manuscript_guide.Scanners
 
         private static bool IsLikelyEnglishContext(string text, int index)
         {
+            // Adjacent CJK characters strongly indicate Chinese prose with embedded English terms.
+            int prev = index - 1;
+            while (prev >= 0 && char.IsWhiteSpace(text[prev])) prev--;
+            int next = index + 1;
+            while (next < text.Length && char.IsWhiteSpace(text[next])) next++;
+            bool prevCjk = prev >= 0 && IsCjkChar(text[prev]);
+            bool nextCjk = next < text.Length && IsCjkChar(text[next]);
+            if (prevCjk && nextCjk) return false;
+
             int start = Math.Max(0, index - 18);
             int end = Math.Min(text.Length, index + 19);
+            int latinCount = 0;
+            int cjkCount = 0;
             for (int i = start; i < end; i++)
             {
-                if ((text[i] >= 'A' && text[i] <= 'Z') || (text[i] >= 'a' && text[i] <= 'z'))
-                {
-                    return true;
-                }
+                char c = text[i];
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) latinCount++;
+                else if (IsCjkChar(c)) cjkCount++;
             }
 
+            if (latinCount == 0) return false;
+            if (cjkCount == 0) return true;
+            // In mixed Chinese-English sentences, preserve Chinese punctuation unless
+            // the local window is clearly predominantly English and neither side is CJK.
+            if (prevCjk || nextCjk) return false;
+            return latinCount >= cjkCount * 3;
+        }
+
+        private static bool IsScientificPunctuationException(string text, int index, char mark)
+        {
+            int start = Math.Max(0, index - 12);
+            int end = Math.Min(text.Length, index + 15);
+            string window = text.Substring(start, end - start);
+            int relMark = index + 1 - start;
+            if (mark == ',')
+            {
+                foreach (Match m in ChemicalLocantCommaRegex.Matches(window))
+                {
+                    if (m.Index <= relMark && m.Index + m.Length > relMark) return true;
+                }
+            }
+            else if (mark == ':')
+            {
+                foreach (Match m in ScientificColonTokenRegex.Matches(window))
+                {
+                    if (m.Index <= relMark && m.Index + m.Length > relMark) return true;
+                }
+            }
             return false;
         }
 

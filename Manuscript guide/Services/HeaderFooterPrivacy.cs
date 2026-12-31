@@ -25,7 +25,7 @@ namespace Manuscript_guide.Services
 
         private sealed class Signals
         {
-            internal bool Email, Orcid, Author, Field, Partial;
+            internal bool Email, Orcid, Author, Field, LocalPath, RevisionAuthor, Partial;
             // Relationship IDs are local to one part. The same rId in a different
             // header cannot account for a missing or damaged link.
             private readonly HashSet<string> referenced = new HashSet<string>(StringComparer.Ordinal);
@@ -59,6 +59,8 @@ namespace Manuscript_guide.Services
                 if (target.IndexOf("mailto:", StringComparison.OrdinalIgnoreCase) >= 0) Email = true;
                 if (target.IndexOf("orcid.org/", StringComparison.OrdinalIgnoreCase) >= 0)
                     InspectText(target, token);
+                if (target.IndexOf("file:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    target.StartsWith(@"\\", StringComparison.Ordinal)) LocalPath = true;
             }
 
             internal void InspectField(string value, CancellationToken token)
@@ -76,6 +78,8 @@ namespace Manuscript_guide.Services
                 if (Orcid) items.Add("ORCID");
                 if (Author) items.Add("署名或单位");
                 if (Field) items.Add("可能显示身份或文件名的域");
+                if (LocalPath) items.Add("本地或网络路径链接");
+                if (RevisionAuthor) items.Add("修订作者记录");
                 if (items.Count > 0)
                     rows.Add(new PackageFinding("Review", location + "身份线索",
                         "发现" + string.Join("、", items) + "。请核对各节的首页、奇偶页、链接及域结果。域指令不代表已显示姓名。"));
@@ -268,7 +272,16 @@ namespace Manuscript_guide.Services
                 }
                 switch (xml.LocalName)
                 {
-                    case "p": case "tab": case "br": case "cr": case "fldChar": case "del": case "moveFrom":
+                    case "ins": case "moveTo": case "rPrChange": case "pPrChange": case "sectPrChange":
+                        if (!string.IsNullOrWhiteSpace(xml.GetAttribute("author", ns)))
+                            signals.RevisionAuthor = true;
+                        break;
+                    case "del": case "moveFrom":
+                        if (!string.IsNullOrWhiteSpace(xml.GetAttribute("author", ns)))
+                            signals.RevisionAuthor = true;
+                        Separate();
+                        break;
+                    case "p": case "tab": case "br": case "cr": case "fldChar":
                         Separate();
                         break;
                     case "hyperlink":

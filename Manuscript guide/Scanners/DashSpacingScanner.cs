@@ -15,7 +15,7 @@ namespace Manuscript_guide.Scanners
             @"\b(?:exciton-polariton|spin-orbit|metal-semiconductor|gate-doping|electron-phonon|metal-insulator|structure-property|donor-acceptor|hole-electron|vapor-liquid-solid)\b",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
         private static readonly Regex MixedSpacingExclusionRegex = new Regex(
-            @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|[A-Z][a-z]?\d+[A-Za-z]*|[A-Za-z]*\d+[A-Z][a-z]?|sample\s*[A-Z]?\d+|Fig\.?\s*\d+|Table\s*\d+)",
+            @"(?:https?://\S+|www\.\S+|doi\s*:\s*\S+|10\.\d{4,9}/\S+|sample\s*[A-Z]?\d+|(?:Fig|Table)\.?\s*[A-Z]?\d+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         public List<IssueItem> Scan(Document doc)
@@ -98,10 +98,20 @@ namespace Manuscript_guide.Scanners
 
         private static bool ShouldSkipMixedSpacing(string text, int index, int length)
         {
-            int start = Math.Max(0, index - 20);
-            int end = Math.Min(text.Length, index + length + 20);
+            int start = Math.Max(0, index - 32);
+            int end = Math.Min(text.Length, index + length + 32);
             string window = text.Substring(start, end - start);
-            return MixedSpacingExclusionRegex.IsMatch(window);
+            int relStart = index - start;
+            int relEnd = relStart + length;
+            foreach (Match m in MixedSpacingExclusionRegex.Matches(window))
+            {
+                // Skip only when the excluded URL/DOI/label overlaps or directly touches this transition.
+                if (m.Index <= relEnd && m.Index + m.Length >= relStart)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

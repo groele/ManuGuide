@@ -72,14 +72,11 @@ namespace Manuscript_guide.UI
             btnSubmissionExport.IsEnabled = submissionPending.IsEnabled = false;
         }
 
-        private async void OpenSubmission_Click(object sender, RoutedEventArgs e)
-        {
-            await RunSubmissionAsync();
-        }
+        private void OpenSubmission_Click(object sender, RoutedEventArgs e) => RunUiAsync(RunSubmissionAsync);
 
-        private async void BlindReview_Click(object sender, RoutedEventArgs e)
+        private void BlindReview_Click(object sender, RoutedEventArgs e)
         {
-            if (IsIdle) await RunSubmissionAsync();
+            if (IsIdle) RunUiAsync(RunSubmissionAsync);
         }
 
         internal Task<bool> RunSubmissionAsync() => RefreshSubmissionAsync(null);
@@ -463,7 +460,7 @@ namespace Manuscript_guide.UI
             catch (Exception) { return false; }
         }
 
-        private async void SubmissionReview_Click(object sender, RoutedEventArgs e)
+        private void SubmissionReview_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
             if (selectionSession != null)
@@ -475,7 +472,7 @@ namespace Manuscript_guide.UI
             if (module != "all" && module != "consistency") return;
             ShowPanel("active");
             txtTitleText.Text = module == "all" ? "全文校对" : DiagnosticModuleRegistry.GetDisplayName(module);
-            await RunScanCoreAsync(module, false, null, refreshMarkers: false);
+            RunUiAsync(() => RunScanCoreAsync(module, false, null, refreshMarkers: false));
         }
 
         internal async Task<bool> ExportCurrentSubmissionAsync(string path)

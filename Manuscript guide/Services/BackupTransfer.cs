@@ -237,8 +237,10 @@ namespace Manuscript_guide.Services
                     }
                     catch
                     {
-                        if (addedLocation && XNode.DeepEquals(record, Read(location))) File.Delete(location);
-                        if (addedPhysical && XNode.DeepEquals(record, Read(physical))) File.Delete(physical);
+                        try { if (addedLocation && XNode.DeepEquals(record, Read(location))) File.Delete(location); }
+                        catch { }
+                        try { if (addedPhysical && XNode.DeepEquals(record, Read(physical))) File.Delete(physical); }
+                        catch { }
                         throw;
                     }
                 }

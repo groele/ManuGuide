@@ -12,12 +12,25 @@ namespace Manuscript_guide.Scanners
         public string ModuleType => "ital";
 
         private static readonly Regex LatinPhraseRegex = new Regex(
-            @"\b(et\s+al\.|in\s+situ|in\s+vivo|in\s+vitro|vs\.|e\.g\.|i\.e\.|ca\.)\b",
+            @"\b(?:in\s+(?:situ|vivo|vitro)\b|(?:et\s+al|vs|e\.g|i\.e|ca)\.(?![A-Za-z0-9_]))",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly Regex MathFunctionRegex = new Regex(
             @"\b(sin|cos|tan|exp|log|ln|lim|max|min|det)\b(?=\s*[\(\[])",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex VariableMathOperatorRegex = new Regex(
+            @"(=|≈|~|∝|<|>|≤|≥|\+|-|×|/|\(|\)|\[|\]|\{|\})",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex VariableKeywordRegex = new Regex(
+            @"\b(where|variable|parameter|constant|field|temperature|voltage|current|energy|time|axis|coordinate|denoted|defined|plotted|fitted|measured|calculated|value|values)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex AxisKeywordRegex = new Regex(
+            @"\b(axis|coordinate|direction|component|plot|versus|vs\.?)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+        private static readonly Regex NumberBeforeUnitRegex = new Regex(
+            @"\d(?:\.\d+)?\s*$",
+            RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
 
         private static readonly char[] FunctionDelimiters = { '(', '[' };
 
@@ -86,7 +99,7 @@ namespace Manuscript_guide.Scanners
                 {
                     continue;
                 }
-                if (snapshot.ProtectedRanges.Intersects(index, index + length))
+                if (snapshot.ProtectedRanges.Intersects(snapshot.ContentStart + index, snapshot.ContentStart + index + length))
                 {
                     continue;
                 }
@@ -111,7 +124,7 @@ namespace Manuscript_guide.Scanners
                 while (end > start && char.IsWhiteSpace(documentText[end - 1])) end--;
                 if (start == end) continue;
                 string text = documentText.Substring(start, end - start);
-                if (!snapshot.ProtectedRanges.Intersects(start, end))
+                if (!snapshot.ProtectedRanges.Intersects(snapshot.ContentStart + start, snapshot.ContentStart + end))
                 {
                     AddIssue(doc, documentText, "ExistingItalicReview", start, end - start, text, text,
                         $"检测到已存在的斜体文本“{text}”。此项仅用于复核正文中所有斜体位置，确认其是否确实应作为变量、物种名或期刊要求的斜体保留。",
@@ -178,7 +191,7 @@ namespace Manuscript_guide.Scanners
                 {
                     continue;
                 }
-                if (snapshot.ProtectedRanges.Intersects(tokenIndex, tokenIndex + text.Length))
+                if (snapshot.ProtectedRanges.Intersects(snapshot.ContentStart + tokenIndex, snapshot.ContentStart + tokenIndex + text.Length))
                 {
                     continue;
                 }
@@ -195,18 +208,18 @@ namespace Manuscript_guide.Scanners
             int end = Math.Min(text.Length, index + 37);
             string window = text.Substring(start, end - start);
 
-            if (Regex.IsMatch(window, @"(=|≈|~|∝|<|>|≤|≥|\+|-|×|/|\(|\)|\[|\]|\{|\})"))
+            if (VariableMathOperatorRegex.IsMatch(window))
             {
                 return true;
             }
 
-            if (Regex.IsMatch(window, @"\b(where|variable|parameter|constant|field|temperature|voltage|current|energy|time|axis|coordinate|denoted|defined|plotted|fitted|measured|calculated|value|values)\b", RegexOptions.IgnoreCase))
+            if (VariableKeywordRegex.IsMatch(window))
             {
                 return true;
             }
 
             if ((letter == 'x' || letter == 'y' || letter == 'z') &&
-                Regex.IsMatch(window, @"\b(axis|coordinate|direction|component|plot|versus|vs\.?)\b", RegexOptions.IgnoreCase))
+                AxisKeywordRegex.IsMatch(window))
             {
                 return true;
             }
@@ -223,7 +236,7 @@ namespace Manuscript_guide.Scanners
 
             int beforeStart = Math.Max(0, index - 24);
             string before = text.Substring(beforeStart, index - beforeStart);
-            if (Regex.IsMatch(before, @"\d(?:\.\d+)?\s*$"))
+            if (NumberBeforeUnitRegex.IsMatch(before))
             {
                 return true;
             }
