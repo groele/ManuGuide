@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.4.0 - 2026-12-31
+
+- Upgrade the Figures & References (`panelFigures`) sidebar into an interactive **Figure & Subfigure Numbering Board** covering all 6 series (`主图`, `主表`, `支撑图`, `支撑表`, `Extended Data 图`, `Extended Data 表`).
+- Add `ReadSubfigureOverviews` in `ManuscriptConsistencyScanner` and structured `FigureBoards` / `FigureSlot` / KPI totals in `ManuscriptInsights`, automatically inserting missing gap slots (e.g., `2 缺`, `S2 缺`), flagging duplicates, uncited captions, missing captions, reversed first citations, and subfigure omissions/mismatches.
+- Streamline `panelFigures` vertical layout with a single-row citation-format + scan bar, KPI status strip (`编号完整` / `待核/子图` / `缺号/重号`), collapsible series chip cards (`WrapPanel`), auto-selected issue detail card with clickable subfigure panel chips, and direct jump buttons for citation and caption locations.
+- Include board summaries in the copied figures report and add offline + WPF STA rendering regression coverage in `AuditRemediationTests`.
+- Align `ManuGuide.Core` and `ManuGuide.Cli` at `4.4.0`.
+
 ## v4.3.0 - 2026-12-31
 
 - Expand figure/table series recognition from 4 to 6 series across `ManuscriptConsistencyScanner` and `ManuscriptInsights`, supporting English (`Supplementary`, `Supplemental`, `Supp.`, `Supporting`, `Supporting Information`, `SI`/`S.I.`, `Extended Data`, `Appendix`, `Fig. S1`/`Fig. S-1`) and Chinese (`补充`/`补充材料`/`支撑`/`支撑材料`/`支持信息`/`附录`/`附`) prefixes.

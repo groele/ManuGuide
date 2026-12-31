@@ -17,11 +17,18 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.3.0/ManuscriptGuide_Setup_v4.3.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.3.0/SHA256SUMS.txt) · [4.3.0 发行说明](RELEASE_NOTES_v4.3.0.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.4.0/ManuscriptGuide_Setup_v4.4.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.4.0/SHA256SUMS.txt) · [4.4.0 发行说明](RELEASE_NOTES_v4.4.0.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.4.0 · 交互式「图表与子图看板」侧边栏
+
+安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.4.0.md)。
+
+- **6 系列编号胶囊矩阵**　在「图表与引用」侧边栏直观展示 `主图 / 主表 / 支撑图 / 支撑表 / Extended Data 图 / 表`，自动补齐断号占位格（`2 缺`、`S2 缺`），绿/橙/红区分完整、待核/子图与缺/重号。
+- **子图详情与一键定位**　顶部集成单行格式选择与核对栏及 KPI 概览卡；点击任意编号展开详情卡与可点击定位的子图胶囊（`(a)` / `(b)` / `(c) 未引` 等），并直达正文引用或题注。
 
 ## 4.3.0 · 主图、子图与支撑材料编号遗漏校验
 
-安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.3.0.md)。
+见 [4.3.0 发行说明](RELEASE_NOTES_v4.3.0.md) 与[验收记录](docs/QA-v4.3.0.md)。
 
 - **支撑材料与扩展数据识别**　扩展至 6 组独立图表系列，支持 `Supporting`/`SI`/`Supplementary`/`Extended Data`/`Appendix`/`Fig. S-1` 及中文 `支撑材料`/`补充材料`/`支持信息`/`附录` 等写法。
 - **正文漏号与子图防遗漏**　新增 `citation_sequence_gap`（正文引用漏号）与 `subfigure_sequence`（子图编号跳号、图注漏标及正文与图注子图不一致），覆盖 `Fig. 1a, c`、`Fig. S1(a), (b), (d)`、`图 1(a)` 及图注 `(a)(b)(c)`；整体引用 `Fig. 1` 不误报。

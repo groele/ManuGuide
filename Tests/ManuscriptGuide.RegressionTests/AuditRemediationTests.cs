@@ -428,6 +428,84 @@ namespace ManuscriptGuide.RegressionTests
                         "disabled omission rules still fired");
                 }
             });
+
+            Run("ManuscriptInsights builds 6-series figure/subfigure numbering board and renders interactive chips", () =>
+            {
+                const string sample =
+                    "See Fig. 1(a), (b) and Fig. 3. Also check Supporting Fig. 1 and SI Fig. 3. See Extended Data Fig. 1.\r" +
+                    "Figure 1. (a) SEM; (b) TEM; (c) XPS.\r" +
+                    "Figure 3. Summary.\r" +
+                    "Extended Data Figure 1. Overview.\r";
+                var data = ManuscriptInsights.Read(sample, true, false, CancellationToken.None);
+                AssertEqual(3, data.FigureBoards.Count, "expected 3 active series boards (main, supporting, extended data)");
+
+                var mainBoard = data.FigureBoards.Single(b => b.SeriesName == "主图");
+                AssertEqual(3, mainBoard.Slots.Count, "expected main slots 1, 2(gap), 3");
+                AssertTrue(mainBoard.Slots[0].Number == 1 && mainBoard.Slots[0].Status == ManuscriptInsights.FigureSlotStatus.Warning &&
+                    mainBoard.Slots[0].BadgeText == "子图!" && mainBoard.Slots[0].Subfigures.UncitedCaptionPanels.Contains('c'),
+                    "expected Fig. 1 subfigure uncited warning for (c)");
+                AssertTrue(mainBoard.Slots[1].Number == 2 && mainBoard.Slots[1].IsGap &&
+                    mainBoard.Slots[1].Status == ManuscriptInsights.FigureSlotStatus.Missing && mainBoard.Slots[1].BadgeText == "缺",
+                    "expected Fig. 2 gap slot");
+                AssertTrue(mainBoard.Slots[2].Number == 3 && mainBoard.Slots[2].Status == ManuscriptInsights.FigureSlotStatus.Complete,
+                    "expected Fig. 3 complete slot");
+
+                var suppBoard = data.FigureBoards.Single(b => b.SeriesName == "支撑图");
+                AssertEqual(3, suppBoard.Slots.Count, "expected supporting slots S1, S2(gap), S3");
+                AssertTrue(suppBoard.Slots[1].DisplayLabel == "S2" && suppBoard.Slots[1].IsGap,
+                    "expected S2 gap slot in supporting board");
+
+                var extBoard = data.FigureBoards.Single(b => b.SeriesName == "Extended Data 图");
+                AssertTrue(extBoard.Slots.Count == 1 && extBoard.Slots[0].DisplayLabel == "ED 1" &&
+                    extBoard.Slots[0].Status == ManuscriptInsights.FigureSlotStatus.Complete,
+                    "expected ED 1 complete slot");
+
+                AssertEqual(2, data.BoardMissingCount, "expected 2 missing gap slots (Fig. 2 + S2)");
+                AssertEqual(1, data.SubfigureIssueCount, "expected 1 subfigure issue (Fig. 1 uncited c)");
+                AssertTrue(data.Problems.Any(p => p.Title.Contains("子图") && p.Title.Contains("(c)")),
+                    "expected uncited subfigure problem entry");
+                AssertTrue(data.Problems.Any(p => p.Title.Contains("S2")),
+                    "expected supporting gap S2 problem entry");
+
+                // Exercise WPF XAML layout, board chip generation, and subfigure detail panel on an STA thread.
+                Exception wpfError = null;
+                var sta = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        var pane = new Manuscript_guide.UI.TaskPaneWPFControl();
+                        try
+                        {
+                            pane.DisplayFiguresForTest(data);
+                            var boardRows = (System.Windows.Controls.StackPanel)pane.FindName("figuresBoardRows");
+                            var detail = (System.Windows.Controls.Border)pane.FindName("figuresSlotDetail");
+                            var kpiMissing = (System.Windows.Controls.TextBlock)pane.FindName("figuresKpiMissing");
+                            var kpiWarn = (System.Windows.Controls.TextBlock)pane.FindName("figuresKpiWarning");
+                            var panelsHost = (System.Windows.Controls.StackPanel)pane.FindName("figuresSlotPanelsHost");
+                            AssertEqual(3, boardRows.Children.Count, "expected 3 rendered series board cards");
+                            AssertEqual("2", kpiMissing.Text, "KPI missing count mismatch");
+                            AssertEqual("1", kpiWarn.Text, "KPI warning count mismatch");
+                            AssertTrue(detail.Visibility == System.Windows.Visibility.Visible, "auto-selected issue slot detail should be visible");
+
+                            // Click Fig. 1 chip to verify subfigure panel chips render.
+                            var firstCard = (System.Windows.Controls.Border)boardRows.Children[0];
+                            var cardStack = (System.Windows.Controls.StackPanel)firstCard.Child;
+                            var wrap = (System.Windows.Controls.WrapPanel)cardStack.Children[1];
+                            var fig1Chip = (System.Windows.Controls.Button)wrap.Children[0];
+                            fig1Chip.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                            var panelsWrap = (System.Windows.Controls.WrapPanel)pane.FindName("figuresSlotPanels");
+                            AssertTrue(panelsHost.Visibility == System.Windows.Visibility.Visible && panelsWrap.Children.Count == 3,
+                                "expected 3 clickable subfigure panel chips (a)(b)(c) for Fig. 1");
+                        }
+                        finally { pane.Shutdown(); }
+                    }
+                    catch (Exception ex) { wpfError = ex; }
+                });
+                sta.SetApartmentState(System.Threading.ApartmentState.STA);
+                sta.Start();
+                sta.Join();
+                if (wpfError != null) throw new InvalidOperationException("WPF figure board test failed: " + wpfError.Message, wpfError);
+            });
         }
     }
 }

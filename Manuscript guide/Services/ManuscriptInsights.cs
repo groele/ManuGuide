@@ -81,16 +81,69 @@ namespace Manuscript_guide.Services
             return text.Substring(from, end - from).Trim();
         }
 
+        internal enum FigureSlotStatus { Complete, Warning, Missing }
+
+        internal sealed class FigureSlot
+        {
+            public int SeriesIndex { get; set; }
+            public int Number { get; set; }
+            public string DisplayLabel { get; set; }
+            public string FullLabel { get; set; }
+            public FigureSlotStatus Status { get; set; }
+            public string BadgeText { get; set; }
+            public string SummaryLine { get; set; }
+            public bool HasCaption { get; set; }
+            public bool HasCitation { get; set; }
+            public bool IsDuplicate { get; set; }
+            public bool IsGap { get; set; }
+            public bool IsFirstOrderReversed { get; set; }
+            public string CaptionTarget { get; set; }
+            public string CitationTarget { get; set; }
+            public ManuscriptConsistencyScanner.SubfigureOverview Subfigures { get; set; }
+            public Dictionary<char, string> SubfigureTargets { get; } = new Dictionary<char, string>();
+        }
+
+        internal sealed class FigureSeriesBoard
+        {
+            public int SeriesIndex { get; set; }
+            public string SeriesName { get; set; }
+            public string ShortTag { get; set; }
+            public int CaptionCount { get; set; }
+            public int CitedCount { get; set; }
+            public int GapCount { get; set; }
+            public int WarningCount { get; set; }
+            public int SubfigureIssueCount { get; set; }
+            public List<FigureSlot> Slots { get; } = new List<FigureSlot>();
+        }
+
+        internal readonly List<FigureSeriesBoard> FigureBoards = new List<FigureSeriesBoard>();
+        internal int BoardCompleteCount, BoardWarningCount, BoardMissingCount, SubfigureIssueCount;
+
+        private static string FormatPanelList(IEnumerable<char> panels) =>
+            string.Join(", ", panels.Select(c => "(" + c + ")"));
+
+        private static string FormatShortNumber(int seriesIndex, int number)
+        {
+            if (seriesIndex == 2 || seriesIndex == 3) return "S" + number;
+            if (seriesIndex == 4 || seriesIndex == 5) return "ED " + number;
+            return number.ToString();
+        }
+
         private void ReadFigures(string text, bool inspect, CancellationToken token, ISet<int> captions)
         {
             var groups = ManuscriptConsistencyScanner.ReadCaptionSeries(text, token, captions);
             var labels = new[] { "图 ", "表 ", "图 S", "表 S", "Extended Data 图 ", "Extended Data 表 " };
+            var seriesNames = new[] { "主图", "主表", "支撑图", "支撑表", "Extended Data 图", "Extended Data 表" };
+            var shortTags = new[] { "图", "表", "图 S", "表 S", "ED 图", "ED 表" };
+            var subfigures = inspect ? ManuscriptConsistencyScanner.ReadSubfigureOverviews(text, token) : null;
+
             for (int i = 0; i < groups.Length; i++)
             {
                 var group = groups[i];
                 if (i % 2 == 0) { Figures += group.Captions.Count; CitedFigures += group.References.Count; }
                 else { Tables += group.Captions.Count; CitedTables += group.References.Count; }
                 if (!inspect) continue;
+
                 string label = labels[i];
                 void Flag(ManuscriptConsistencyScanner.Marker marker, string reason)
                 {
@@ -98,10 +151,51 @@ namespace Manuscript_guide.Services
                     Add(Problems, new SubmissionCheck(SubmissionLevel.Review, label + marker.Number + " · " + reason,
                         context, context));
                 }
+
                 foreach (var marker in group.Duplicates) Flag(marker, "题注编号重复");
                 if (group.AmbiguousRange)
                     Add(Problems, new SubmissionCheck(SubmissionLevel.Unknown, label.TrimEnd() + " · 引用范围不明确",
                         "请手动核对倒序或跨度过大的编号范围，未据此推断题注缺引。"));
+
+                var firstOrderReversed = new HashSet<int>();
+                if (!group.AmbiguousRange && group.OrderedReferences.Count > 1)
+                {
+                    int maxSeen = 0;
+                    foreach (var refMarker in group.OrderedReferences)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (refMarker.Number < maxSeen && !group.VisibleReferences.Contains(refMarker.Number))
+                        {
+                            firstOrderReversed.Add(refMarker.Number);
+                            Flag(refMarker, $"首次引用倒序，前文已先提及 {maxSeen}");
+                        }
+                        if (refMarker.Number > maxSeen) maxSeen = refMarker.Number;
+                    }
+                }
+
+                if (group.Captions.Count == 0 && !group.AmbiguousRange && group.References.Count >= 2 &&
+                    (group.References.ContainsKey(1) || group.VisibleReferences.Contains(1)))
+                {
+                    var citedNumbers = group.References.Keys.ToList();
+                    if (!group.References.ContainsKey(1) && group.VisibleReferences.Contains(1))
+                        citedNumbers.Add(1);
+                    citedNumbers.Sort();
+                    for (int k = 1; k < citedNumbers.Count; k++)
+                    {
+                        int prev = citedNumbers[k - 1];
+                        int curr = citedNumbers[k];
+                        if (curr <= prev + 1) continue;
+                        var missingNums = new List<string>();
+                        for (int m = prev + 1; m < curr && missingNums.Count < 10; m++)
+                        {
+                            if (!group.VisibleReferences.Contains(m))
+                                missingNums.Add(FormatShortNumber(i, m));
+                        }
+                        if (missingNums.Count > 0)
+                            Flag(group.References[curr], $"正文引用跳跃，疑似遗漏 {string.Join("、", missingNums)}");
+                    }
+                }
+
                 int last = 0;
                 foreach (var marker in group.OrderedCaptions)
                 {
@@ -117,6 +211,7 @@ namespace Manuscript_guide.Services
                     last = n;
                     if (!cited && !group.AmbiguousRange) Flag(marker, "未识别到正文引用");
                 }
+
                 var duplicates = new HashSet<int>(group.Duplicates.Select(d => d.Number));
                 foreach (var pair in group.References.OrderBy(p => p.Value.Start))
                 {
@@ -132,6 +227,193 @@ namespace Manuscript_guide.Services
                         LinkedCaption.Add(link, Context(text, caption));
                     Add(Links, link);
                 }
+
+                // Collect subfigure problems for this figure series
+                var seriesSubfigures = new Dictionary<int, ManuscriptConsistencyScanner.SubfigureOverview>();
+                if (i % 2 == 0 && subfigures != null)
+                {
+                    foreach (var kv in subfigures)
+                    {
+                        if (kv.Key.Series != i) continue;
+                        var sf = kv.Value;
+                        seriesSubfigures[sf.Number] = sf;
+                        if (!sf.HasIssue) continue;
+                        if (sf.MissingCaptionPanels.Count > 0 && sf.CaptionMarker != null)
+                        {
+                            string ctx = Context(text, sf.CaptionMarker);
+                            Add(Problems, new SubmissionCheck(SubmissionLevel.Review,
+                                $"{label}{sf.Number} · 图注子图疑似遗漏 {FormatPanelList(sf.MissingCaptionPanels)}", ctx, ctx));
+                        }
+                        if (sf.MissingBodyPanels.Count > 0 && sf.FirstCiteMarker != null)
+                        {
+                            string ctx = Context(text, sf.FirstCiteMarker);
+                            Add(Problems, new SubmissionCheck(SubmissionLevel.Review,
+                                $"{label}{sf.Number} · 正文子图引用疑似遗漏 {FormatPanelList(sf.MissingBodyPanels)}", ctx, ctx));
+                        }
+                        if (sf.UncitedCaptionPanels.Count > 0 && sf.CaptionMarker != null)
+                        {
+                            string ctx = Context(text, sf.CaptionMarker);
+                            Add(Problems, new SubmissionCheck(SubmissionLevel.Review,
+                                $"{label}{sf.Number} · 子图 {FormatPanelList(sf.UncitedCaptionPanels)} 未在正文分图引用中出现", ctx, ctx));
+                        }
+                        if (sf.UndefinedCitedPanels.Count > 0 && sf.PanelCiteMarkers.TryGetValue(sf.UndefinedCitedPanels[0], out var undefMarker))
+                        {
+                            string ctx = Context(text, undefMarker);
+                            Add(Problems, new SubmissionCheck(SubmissionLevel.Review,
+                                $"{label}{sf.Number} · 正文引用了图注未定义的子图 {FormatPanelList(sf.UndefinedCitedPanels)}", ctx, ctx));
+                        }
+                    }
+                }
+
+                // Build interactive numbering board for this series
+                var present = new SortedSet<int>();
+                foreach (int k in group.Captions.Keys) present.Add(k);
+                foreach (int k in group.References.Keys) present.Add(k);
+                foreach (int k in seriesSubfigures.Keys) present.Add(k);
+                if (present.Count == 0) continue;
+
+                var board = new FigureSeriesBoard
+                {
+                    SeriesIndex = i,
+                    SeriesName = seriesNames[i],
+                    ShortTag = shortTags[i],
+                    CaptionCount = group.Captions.Count,
+                    CitedCount = group.References.Count
+                };
+
+                var slotsToBuild = new SortedSet<int>(present);
+                int prevNum = present.Min == 2 ? 0 : -1;
+                if (prevNum == 0 && !group.VisibleCaptions.Contains(1) && !group.VisibleReferences.Contains(1))
+                    slotsToBuild.Add(1);
+                prevNum = -1;
+                foreach (int n in present)
+                {
+                    if (prevNum > 0 && n > prevNum + 1 && n - prevNum <= 10)
+                    {
+                        for (int g = prevNum + 1; g < n; g++)
+                        {
+                            if (!group.VisibleCaptions.Contains(g) && !group.VisibleReferences.Contains(g))
+                                slotsToBuild.Add(g);
+                        }
+                    }
+                    prevNum = n;
+                }
+
+                foreach (int n in slotsToBuild)
+                {
+                    string display = FormatShortNumber(i, n);
+                    string full = label + n;
+                    bool isPresent = present.Contains(n);
+                    if (!isPresent)
+                    {
+                        board.Slots.Add(new FigureSlot
+                        {
+                            SeriesIndex = i,
+                            Number = n,
+                            DisplayLabel = display,
+                            FullLabel = full,
+                            Status = FigureSlotStatus.Missing,
+                            BadgeText = "缺",
+                            IsGap = true,
+                            SummaryLine = $"疑似漏号：未识别到 {full} 的题注与正文引用。"
+                        });
+                        board.GapCount++;
+                        BoardMissingCount++;
+                        continue;
+                    }
+
+                    bool hasCap = group.Captions.TryGetValue(n, out var capMarker);
+                    bool hasCite = group.References.TryGetValue(n, out var citeMarker);
+                    bool isDup = duplicates.Contains(n);
+                    bool isRev = firstOrderReversed.Contains(n);
+                    seriesSubfigures.TryGetValue(n, out var sf);
+
+                    var slot = new FigureSlot
+                    {
+                        SeriesIndex = i,
+                        Number = n,
+                        DisplayLabel = display,
+                        FullLabel = full,
+                        HasCaption = hasCap,
+                        HasCitation = hasCite,
+                        IsDuplicate = isDup,
+                        IsFirstOrderReversed = isRev,
+                        CaptionTarget = hasCap ? Context(text, capMarker) : null,
+                        CitationTarget = hasCite ? Context(text, citeMarker) : null,
+                        Subfigures = sf
+                    };
+                    if (sf != null)
+                    {
+                        foreach (var pm in sf.PanelCiteMarkers)
+                            slot.SubfigureTargets[pm.Key] = Context(text, pm.Value);
+                    }
+
+                    if (isDup)
+                    {
+                        slot.Status = FigureSlotStatus.Missing;
+                        slot.BadgeText = "重";
+                        slot.SummaryLine = $"{full} 题注编号重复，请核对编号及正文引用。";
+                        board.GapCount++;
+                        BoardMissingCount++;
+                    }
+                    else if (!hasCap && hasCite && group.Captions.Count > 0)
+                    {
+                        slot.Status = FigureSlotStatus.Warning;
+                        slot.BadgeText = "无注";
+                        slot.SummaryLine = "正文已引用，但未找到对应题注。";
+                        board.WarningCount++;
+                        BoardWarningCount++;
+                    }
+                    else if (hasCap && !hasCite && !group.AmbiguousRange)
+                    {
+                        slot.Status = FigureSlotStatus.Warning;
+                        slot.BadgeText = "未引";
+                        slot.SummaryLine = "有题注，但未识别到正文引用。";
+                        board.WarningCount++;
+                        BoardWarningCount++;
+                    }
+                    else if (sf != null && sf.HasIssue)
+                    {
+                        var reasons = new List<string>();
+                        if (sf.MissingCaptionPanels.Count > 0) reasons.Add("图注漏标 " + FormatPanelList(sf.MissingCaptionPanels));
+                        if (sf.MissingBodyPanels.Count > 0) reasons.Add("正文漏引 " + FormatPanelList(sf.MissingBodyPanels));
+                        if (sf.UncitedCaptionPanels.Count > 0) reasons.Add("未引子图 " + FormatPanelList(sf.UncitedCaptionPanels));
+                        if (sf.UndefinedCitedPanels.Count > 0) reasons.Add("图注无 " + FormatPanelList(sf.UndefinedCitedPanels));
+                        slot.Status = FigureSlotStatus.Warning;
+                        slot.BadgeText = "子图!";
+                        slot.SummaryLine = "子图异常：" + string.Join("；", reasons) + "。";
+                        board.WarningCount++;
+                        board.SubfigureIssueCount++;
+                        BoardWarningCount++;
+                        SubfigureIssueCount++;
+                    }
+                    else if (isRev)
+                    {
+                        slot.Status = FigureSlotStatus.Warning;
+                        slot.BadgeText = "倒序";
+                        slot.SummaryLine = "正文首次引用顺序倒序。";
+                        board.WarningCount++;
+                        BoardWarningCount++;
+                    }
+                    else
+                    {
+                        slot.Status = FigureSlotStatus.Complete;
+                        slot.BadgeText = "";
+                        if (sf != null && sf.Entries.Count > 0)
+                            slot.SummaryLine = $"编号正常 · 子图 ({sf.Entries.First().Label})–({sf.Entries.Last().Label}) 完整。";
+                        else if (hasCap && hasCite)
+                            slot.SummaryLine = "题注与正文引用已匹配。";
+                        else if (hasCite)
+                            slot.SummaryLine = "正文已连续引用（独立文件/外部题注）。";
+                        else
+                            slot.SummaryLine = "已识别到题注。";
+                        BoardCompleteCount++;
+                    }
+
+                    board.Slots.Add(slot);
+                }
+
+                FigureBoards.Add(board);
             }
         }
     }
