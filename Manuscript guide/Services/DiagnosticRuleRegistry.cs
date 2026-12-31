@@ -100,7 +100,11 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("consistency", "uncited_caption", "题注未在正文引用", "同类正文引用存在时，检查已识别的题注是否被引用。请核对自动域和另附的正文。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("consistency", "draft_placeholder", "交稿占位符", "提醒检查 TODO、TBD、[REF]、【待补充】等可能残留的草稿标记。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("consistency", "broken_cross_reference", "交叉引用错误", "定位可见正文中的中英文 Word 引用源缺失及书签未定义提示。跳过受保护域。", true, AutoFixPolicy.ManualOnly),
-            new DiagnosticRuleDefinition("consistency", "unpaired_marks", "括号与引号配对", "检查正文中疑似缺失、错序或不匹配的括号与引号。跳过含受保护片段的段落和不确定的数学表达。", true, AutoFixPolicy.ManualOnly)
+            new DiagnosticRuleDefinition("consistency", "unpaired_marks", "括号与引号配对", "检查正文中疑似缺失、错序或不匹配的括号与引号。跳过含受保护片段的段落和不确定的数学表达。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "citation_first_order", "图表首次引用顺序", "核对正文中同类图表首次提及的编号是否按升序出现（如先提 Fig. 3 再提 Fig. 2）。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "figure_label_consistency", "图表引用写法一致", "核对正文句中同类英文图引用是否混用缩写与全称（如句中混用 Fig. 与 Figure，或 Fig. 与 Fig）。句首 Figure 保留不报。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "unit_variant_consistency", "单位写法全文一致", "核对同一稿件中是否混用同一物理单位的不同写法（如 mL/ml、μL/uL、h/hr/hours、min/minutes、s/sec、wt%/wt.%、rpm/r/min）。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "spelling_variant_consistency", "英美拼写全文一致", "核对同一稿件中是否混用常见学术词汇的美式与英式拼写（如 analyze/analyse、behavior/behaviour、center/centre、modeling/modelling 等）。", true, AutoFixPolicy.ManualOnly)
         };
 
         public static IEnumerable<DiagnosticRuleDefinition> AllRules

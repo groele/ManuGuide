@@ -1,4 +1,4 @@
-# ManuGuide Offline 4.1.0
+# ManuGuide Offline 4.2.0
 
 Windows 本地文字核验工具，面向编辑、实验室模板维护和批处理。需要 .NET Framework 4.7.2 或兼容的更高版本，不需要 Word、VSTO、Python 或联网。解压到本机，保持 ManuGuide.Cli.exe 与 ManuGuide.Core.dll 在同一目录。本地构建只读取 v4 期刊规范文件。
 

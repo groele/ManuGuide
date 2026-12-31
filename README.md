@@ -17,11 +17,18 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.1.0/ManuscriptGuide_Setup_v4.1.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.1.0/SHA256SUMS.txt) · [4.1.0 发行说明](RELEASE_NOTES_v4.1.0.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.2.0/ManuscriptGuide_Setup_v4.2.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.2.0/SHA256SUMS.txt) · [4.2.0 发行说明](RELEASE_NOTES_v4.2.0.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.2.0 · 全文内部一致性扫描
+
+安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.2.0.md)。
+
+- **图表首次引用顺序与写法一致**　核对正文首次提及图表编号是否严格倒序（不误报跳号）；检测句中混用 `Fig.`/`Fig`/`Figure` 与 `Figs.`/`Figs`/`Figures`，自动跳过题注行及句首 `Figure`/`Figures`。
+- **单位与英美拼写全文一致**　检查 `mL`/`ml`、`μL`/`uL`、`h`/`hr`/`hour`、`min`/`minute`、`s`/`sec`、`wt%`/`wt.%`、`rpm`/`r/min` 等单位混用（排除 XPS 轨道 `C 1s` 与年代 `1990s`），以及 50+ 组学术词汇美英拼写混用（如 `analyze`/`analyse`、`behavior`/`behaviour`、`characterization`/`characterisation`）。
 
 ## 4.1.0 · 新式文献插件保护与本稿专属忽略清单
 
-安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.1.0.md)。
+见 [4.1.0 发行说明](RELEASE_NOTES_v4.1.0.md) 与[验收记录](docs/QA-v4.1.0.md)。
 
 - **新式文献管理器保护**　在 Word 域与公式保护外，新增保护 Mendeley Cite / Zotero / 引文 / 参考文献 / 锁定及公式类 Content Controls 与 `ZOTERO_BKM_`、`MENDELEY_`、`EN_CITE`、`CSL_CITATION` 等文献书签，避免自动修改破坏新式引用。
 - **本稿专属持久忽略清单**　建议卡新增「本稿忽略」，按 `(RuleId, OriginalText)` 存入该稿专属恢复元数据目录（`ignore-v4.xml`），同盘重命名仍保留，不改动原 `.docx` 或全局设置；后续扫描自动隐藏并在顶部提供「清空本稿忽略 (N)」。

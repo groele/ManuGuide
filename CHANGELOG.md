@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.2.0 - 2026-12-31
+
+- Add 4 full-document internal consistency rules (default-enabled, `ManualOnly`) to `ManuscriptConsistencyScanner` and `DiagnosticRuleRegistry`:
+  - `consistency.citation_first_order`: detect out-of-order first citations across main/supplementary figure and table series without flagging draft numbering gaps.
+  - `consistency.figure_label_consistency`: detect mixed mid-sentence English figure reference styles (`Fig.`/`Fig`/`Figure`, `Figs.`/`Figs`/`Figures`) while skipping caption lines and sentence-initial `Figure`/`Figures`.
+  - `consistency.unit_variant_consistency`: detect mixed unit variants across the manuscript (`mL`/`ml`, `μL`/`uL`/`ul`, `nL`/`nl`, `dL`/`dl`, `h`/`hr`/`hour`, `min`/`mins`/`minute`, `s`/`sec`, `wt%`/`wt.%`/`wt %`, `vol%`/`vol.%`/`vol %`, `rpm`/`RPM`/`r/min`), requiring whitespace before single-letter `h`/`s` and excluding XPS orbitals (`C 1s`/`O 1s`) and decades (`1990s`).
+  - `consistency.spelling_variant_consistency`: detect mixed US/UK academic spelling across 50+ curated word pairs and suggest the majority style.
+- Run unit and spelling consistency checks even on pure-text manuscripts with no figure/table labels, and add offline regression coverage in `AuditRemediationTests`.
+- Align `ManuGuide.Core` and `ManuGuide.Cli` at `4.2.0`.
+
 ## v4.1.0 - 2026-12-31
 
 - Protect modern reference-manager Content Controls (Mendeley Cite, Zotero, Bibliography/Citation, locked controls, and Equation controls) and reference bookmarks (`ZOTERO_BKM_`, `MENDELEY_`, `EN_CITE`, `CSL_CITATION`, `CSL_BIBLIOGRAPHY`, etc.) in both synchronous and cooperative async `ProtectedRangeService` scans.

@@ -450,7 +450,7 @@ namespace Manuscript_guide.UI
             AddHomeTile(toolList, "science", "科学排版", "btnScience", "数值、单位、上下标和变量斜体");
             AddHomeTile(toolList, "keyword", "检索与定位", "btnKeyword", "统计术语，按词查找和标记");
             AddHomeTile(formatTools, "cleanup", "空格清理", "btnCleanup", "全文核对空格、标点与防断行");
-            AddHomeTile(formatTools, "consistency", "图表与交稿", "btnConsistency", "题注、引用错误与占位符");
+            AddHomeTile(formatTools, "consistency", "图表与交稿", "btnConsistency", "题注顺序、单位/拼写一致与占位符");
             AddHomeTile(scienceList, "data", "数值与单位", "btnData", "单位空格、数字范围、科学计数法");
             AddHomeTile(scienceList, "sub", "上下标", "btnSub", "化学式、变量下标、单位幂次");
             AddHomeTile(scienceList, "ital", "变量斜体", "btnItal", "区分变量、函数和正体短语");

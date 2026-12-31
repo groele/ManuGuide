@@ -283,6 +283,73 @@ namespace ManuscriptGuide.RegressionTests
                     if (Directory.Exists(root)) Directory.Delete(root, true);
                 }
             });
+
+            Run("ManuscriptConsistencyScanner detects first-citation order, figure label style, unit variants and US/UK spelling mixes", () =>
+            {
+                // 1. First-citation order
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var outOfOrder = ScanText("consistency", "See Fig. 3 and then Fig. 1. Later Fig. 2 is shown.\rFigure 1. A\rFigure 2. B\rFigure 3. C\r");
+                    var firstOrderHits = outOfOrder.Where(i => i.Subtype == "citation_first_order").Select(i => i.OriginalText).ToArray();
+                    AssertTrue(firstOrderHits.SequenceEqual(new[] { "Fig. 1", "Fig. 2" }),
+                        "expected Fig. 1 and Fig. 2 out-of-order, got: " + string.Join(", ", firstOrderHits));
+                    AssertEqual(0, ScanText("consistency", "See Fig. 1, Fig. 2, and Fig. 3.\rFigure 1. A\rFigure 2. B\rFigure 3. C\r")
+                        .Count(i => i.Subtype == "citation_first_order"), "ascending citations should not flag");
+                }
+
+                // 2. Mid-sentence figure label consistency
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var styleHits = ScanText("consistency", "Figure 1 shows the setup. As seen in Fig. 1 and Fig. 2, the trend in Figure 3 is clear.")
+                        .Where(i => i.Subtype == "figure_label_consistency").ToArray();
+                    AssertEqual(1, styleHits.Length, "only mid-sentence minority Figure 3 should flag");
+                    AssertEqual("Figure", styleHits[0].OriginalText, "expected minority label Figure");
+                    AssertTrue(styleHits[0].Desc.Contains("Fig."), "expected majority suggestion Fig.");
+                }
+
+                // 3. Unit variant consistency (plus XPS C 1s and decade 1990s guards)
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var unitHits = ScanText("consistency", "We added 5 mL, 10 mL, and 2 ml of solvent for 2 h, 4 h, and 3 hr.")
+                        .Where(i => i.Subtype == "unit_variant_consistency").Select(i => i.OriginalText).ToArray();
+                    AssertTrue(unitHits.Contains("ml") && unitHits.Contains("hr") && unitHits.Length == 2,
+                        "expected ml and hr unit mismatches, got: " + string.Join(", ", unitHits));
+                    AssertEqual(0, ScanText("consistency", "In the 1990s, C 1s peaks were measured after 2 sec and 4 sec in 5 mL and 10 mL for 2 h and 4 h.")
+                        .Count(i => i.Subtype == "unit_variant_consistency"), "consistent units, decades and XPS orbitals should not flag");
+                }
+
+                // 4. US/UK spelling consistency
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var spellingHits = ScanText("consistency", "We analyze the behavior and characterize the color, whereas another group studied characterisation.")
+                        .Where(i => i.Subtype == "spelling_variant_consistency").ToArray();
+                    AssertEqual(1, spellingHits.Length, "only minority UK spelling should flag");
+                    AssertEqual("characterisation", spellingHits[0].OriginalText, "expected characterisation hit");
+                    AssertTrue(spellingHits[0].Desc.Contains("characterization"), "expected US counterpart suggestion");
+                    AssertEqual(0, ScanText("consistency", "We analyze the behavior and characterize the color.")
+                        .Count(i => i.Subtype == "spelling_variant_consistency"), "pure US spelling should not flag");
+                    AssertEqual(0, ScanText("consistency", "We analyse the behaviour and characterise the colour.")
+                        .Count(i => i.Subtype == "spelling_variant_consistency"), "pure UK spelling should not flag");
+                }
+
+                // 5. Individual rule switches
+                var disabled = new PluginSettings();
+                disabled.EnabledRules["consistency.citation_first_order"] = false;
+                disabled.EnabledRules["consistency.figure_label_consistency"] = false;
+                disabled.EnabledRules["consistency.unit_variant_consistency"] = false;
+                disabled.EnabledRules["consistency.spelling_variant_consistency"] = false;
+                using (SettingsManager.UseReadSnapshot(disabled))
+                {
+                    var combined = ScanText("consistency",
+                        "Figure 1 shows it. See Fig. 3, Fig. 1, and Figure 2. Added 5 mL and 2 ml for 2 h and 3 hr. We analyze and characterise.");
+                    AssertTrue(!combined.Any(i =>
+                        i.Subtype == "citation_first_order" ||
+                        i.Subtype == "figure_label_consistency" ||
+                        i.Subtype == "unit_variant_consistency" ||
+                        i.Subtype == "spelling_variant_consistency"),
+                        "disabled internal consistency rule still fired");
+                }
+            });
         }
     }
 }
