@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.1.0 - 2026-12-31
+
+- Protect modern reference-manager Content Controls (Mendeley Cite, Zotero, Bibliography/Citation, locked controls, and Equation controls) and reference bookmarks (`ZOTERO_BKM_`, `MENDELEY_`, `EN_CITE`, `CSL_CITATION`, `CSL_BIBLIOGRAPHY`, etc.) in both synchronous and cooperative async `ProtectedRangeService` scans.
+- Add `ManuscriptIgnoreStore` for persistent per-manuscript ignored `(RuleId, OriginalText)` pairs stored in the manuscript's dedicated recovery metadata directory (`ignore-v4.xml`), surviving same-volume renames without modifying the `.docx` or polluting global `settings-v4.json`.
+- Add "本稿忽略" button to review cards and "清空本稿忽略" button to the review summary bar; automatically filter matching issues on subsequent scans and report the hidden count in the footer status.
+- Add offline regression coverage for modern citation protection and per-manuscript ignore persistence across same-volume renames.
+- Align `ManuGuide.Core` and `ManuGuide.Cli` at `4.1.0`.
+
 ## v4.0.5 - 2026-12-31
 
 - Fix high-impact scanner false positives and missed rules across scientific notation (`2 x 100`), unit spacing (XPS orbitals, decades, CAS numbers, compound figure references), bilingual full-width punctuation, chemical/ratio/database colon tokens, `snake_case`/URL/biomedical acronym subscripts, abbreviated Latin phrases (`et al.`, `vs.`, `e.g.`, `i.e.`, `ca.`), sentence-initial wording case, mixed CJK/ASCII spacing bounds, acronym definition trimming, and `ContentStart` alignment for protected ranges.

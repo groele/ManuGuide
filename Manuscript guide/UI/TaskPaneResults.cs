@@ -159,7 +159,7 @@ namespace Manuscript_guide.UI
                 txtReviewSummary.Text = $"{plan.Confirmable.Count} 处需确认，标题默认保留。可在批量修复中查看。";
             else if (!scanComplete || scanTruncated || currentSnapshot == null)
                 txtReviewSummary.Text = scanTruncated ? "结果已截断，请缩小范围。" : "继续批量处理前请重新扫描。";
-            panelReviewNotes.Visibility = string.IsNullOrEmpty(txtReviewSummary.Text) && ScopedIgnoredCount == 0
+            panelReviewNotes.Visibility = string.IsNullOrEmpty(txtReviewSummary.Text) && ScopedIgnoredCount == 0 && manuscriptIgnoreEntryCount == 0
                 ? Visibility.Collapsed : Visibility.Visible;
             emptyScanState.Visibility = plan.Visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             emptyReviewTitle.Text = scanTruncated ? "结果不完整" : plan.Filtered ? "没有符合条件的建议" :
@@ -207,6 +207,9 @@ namespace Manuscript_guide.UI
             btnRestoreIgnored.Visibility = restorable > 0 ? Visibility.Visible : Visibility.Collapsed;
             btnRestoreIgnored.IsEnabled = idle && restorable > 0;
             btnRestoreIgnored.Content = "恢复忽略 (" + restorable + ")";
+            btnClearManuscriptIgnored.Visibility = manuscriptIgnoreEntryCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            btnClearManuscriptIgnored.IsEnabled = idle && manuscriptIgnoreEntryCount > 0;
+            btnClearManuscriptIgnored.Content = "清空本稿忽略 (" + manuscriptIgnoreEntryCount + ")";
             btnRescan.IsEnabled = idle && !string.IsNullOrEmpty(currentModuleType);
             btnExportReview.IsEnabled = idle && displayedReview != null && displayedReview.Visible.Count > 0;
             btnRefreshBatch.Visibility = OfferBatchRefresh ? Visibility.Visible : Visibility.Collapsed;

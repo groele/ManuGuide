@@ -356,6 +356,7 @@
     <Compile Include="Services\DocumentBackupService.cs" />
     <Compile Include="Services\TimedBackupPlan.cs" />
     <Compile Include="Services\BackupIdentity.cs" />
+    <Compile Include="Services\ManuscriptIgnoreStore.cs" />
     <Compile Include="Services\BackupInspection.cs" />
     <Compile Include="Services\BackupTransfer.cs" />
     <Compile Include="Services\BackupFolders.cs" />
@@ -409,7 +410,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>4.0.5.0</ApplicationVersion>
+    <ApplicationVersion>4.1.0.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>

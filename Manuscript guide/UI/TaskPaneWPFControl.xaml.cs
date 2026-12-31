@@ -429,6 +429,8 @@ namespace Manuscript_guide.UI
             currentIssues.Clear();
             reviewIndex = null;
             ignoredSuggestions.Clear();
+            persistentIgnoredCount = 0;
+            manuscriptIgnoreEntryCount = 0;
             ResetIssueProgress();
             displayedReview = null;
             batchPicker.Display(null, "");

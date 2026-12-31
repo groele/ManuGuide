@@ -273,6 +273,8 @@ namespace Manuscript_guide.UI
         }
 
         private readonly Stack<IssueItem> ignoredSuggestions = new Stack<IssueItem>();
+        private int persistentIgnoredCount;
+        private int manuscriptIgnoreEntryCount;
 
         private void GoHome_Click(object sender, RoutedEventArgs e)
         {
@@ -312,6 +314,25 @@ namespace Manuscript_guide.UI
             RefreshReview();
             if (displayedReview.Visible.Contains(item)) itemsIssueList.ScrollIntoView(item);
             ShowToast("已恢复上一条忽略的建议。");
+        }
+
+        private void ClearManuscriptIgnored_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            try
+            {
+                Word.Document doc = GetActiveDocument();
+                if (doc == null || !ManuscriptIgnoreStore.CanPersistForPath(doc.FullName)) return;
+                int cleared = ManuscriptIgnoreStore.Clear(doc.FullName);
+                manuscriptIgnoreEntryCount = 0;
+                persistentIgnoredCount = 0;
+                RefreshReview();
+                ShowToast($"已清空 {cleared} 条本稿忽略项，重新扫描后将再次检查。");
+            }
+            catch (Exception ex)
+            {
+                ShowToast("清空本稿忽略清单失败：" + ex.Message);
+            }
         }
 
         private sealed class RuleOption

@@ -212,6 +212,77 @@ namespace ManuscriptGuide.RegressionTests
                 AssertTrue(insights.HasBody && insights.Total(ManuscriptInsights.Part.Main).Words >= 20,
                     "Results/Discussion swallowed into second abstract after bilingual abstract");
             });
+
+            Run("ProtectedRangeService recognizes modern reference-manager ContentControls and bookmarks", () =>
+            {
+                foreach (string name in new[] { "ZOTERO_BKM_abc123", "MENDELEY_CITATION_1", "EN_CITE_2", "CSL_BIBLIOGRAPHY" })
+                    AssertTrue(ProtectedRangeService.IsReferenceBookmarkName(name), "expected reference bookmark: " + name);
+                foreach (string name in new[] { "Section1", "Fig1", "_Ref12345", "" })
+                    AssertTrue(!ProtectedRangeService.IsReferenceBookmarkName(name), "unexpected reference bookmark: " + name);
+
+                AssertTrue(ProtectedRangeService.IsProtectedContentControlMetadata("", "", true, "wdContentControlText", false, false, out string lockedSource)
+                    && lockedSource == "locked-content-control", "locked content control not protected");
+                AssertTrue(ProtectedRangeService.IsProtectedContentControlMetadata("MENDELEY_CITATION_v3", "", false, "wdContentControlRichText", true, false, out string mendeleySource)
+                    && mendeleySource == "citation-content-control", "Mendeley content control not protected");
+                AssertTrue(ProtectedRangeService.IsProtectedContentControlMetadata("ZOTERO_ITEM", "", false, "wdContentControlRichText", true, false, out string zoteroSource)
+                    && zoteroSource == "citation-content-control", "Zotero content control not protected");
+                AssertTrue(ProtectedRangeService.IsProtectedContentControlMetadata("", "", false, "wdContentControlBibliography", true, false, out string bibSource)
+                    && bibSource == "citation-content-control", "Bibliography content control not protected");
+                AssertTrue(ProtectedRangeService.IsProtectedContentControlMetadata("", "", false, "wdContentControlCitation", true, false, out string citeSource)
+                    && citeSource == "citation-content-control", "Citation content control not protected");
+                AssertTrue(ProtectedRangeService.IsProtectedContentControlMetadata("", "Equation 1", false, "wdContentControlRichText", false, true, out string eqSource)
+                    && eqSource == "formula-content-control", "Equation content control not protected");
+                AssertTrue(!ProtectedRangeService.IsProtectedContentControlMetadata("body_note", "Introduction", false, "wdContentControlRichText", true, true, out _),
+                    "ordinary editable content control unexpectedly protected");
+            });
+
+            Run("ManuscriptIgnoreStore persists per-manuscript ignores across same-volume renames and filters matching issues", () =>
+            {
+                string root = Path.Combine(Path.GetTempPath(), "mg-ignore-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(root);
+                try
+                {
+                    AssertTrue(!ManuscriptIgnoreStore.CanPersistForPath("Document1"), "unsaved document should not persist ignores");
+                    string docPath = Path.Combine(root, "paper.docx");
+                    string recovery = Path.Combine(root, "Recovery");
+                    File.WriteAllBytes(docPath, new byte[] { 1, 2, 3, 4 });
+                    AssertTrue(ManuscriptIgnoreStore.CanPersistForPath(docPath), "saved local docx should persist ignores");
+
+                    // Register file identity so same-volume rename preserves the ignore store key.
+                    var identity = BackupIdentity.Resolve(docPath, recovery);
+                    identity.Remember();
+
+                    var itemUpper = new IssueItem { RuleId = "data.unit_spacing", Subtype = "UnitSpace", OriginalText = "mL" };
+                    var itemLower = new IssueItem { RuleId = "data.unit_spacing", Subtype = "UnitSpace", OriginalText = "ml" };
+                    var itemDifferentRule = new IssueItem { RuleId = "cap.casing_consistency", Subtype = "Casing", OriginalText = "mL" };
+                    AssertTrue(ManuscriptIgnoreStore.Add(docPath, itemUpper, recovery), "initial add should succeed");
+                    AssertTrue(!ManuscriptIgnoreStore.Add(docPath, itemUpper, recovery), "duplicate add should return false");
+                    AssertEqual(1, ManuscriptIgnoreStore.Load(docPath, recovery).Count, "expected one persisted entry");
+
+                    var batch = new List<IssueItem>
+                    {
+                        new IssueItem { RuleId = "DATA.UNIT_SPACING", OriginalText = "mL" },
+                        itemLower,
+                        itemDifferentRule
+                    };
+                    AssertEqual(1, ManuscriptIgnoreStore.FilterIgnored(docPath, batch, recovery), "only exact text + case-insensitive rule should match");
+                    AssertEqual(2, batch.Count, "non-matching issues should remain");
+
+                    string renamed = Path.Combine(root, "paper-renamed.docx");
+                    File.Move(docPath, renamed);
+                    AssertEqual(1, ManuscriptIgnoreStore.Load(renamed, recovery).Count, "same-volume rename should retain ignore list");
+                    AssertTrue(ManuscriptIgnoreStore.Remove(renamed, "data.unit_spacing", "mL", recovery), "remove should delete existing entry");
+                    AssertEqual(0, ManuscriptIgnoreStore.Load(renamed, recovery).Count, "ignore list should be empty after remove");
+
+                    AssertTrue(ManuscriptIgnoreStore.Add(renamed, itemLower, recovery), "re-add after remove should succeed");
+                    AssertEqual(1, ManuscriptIgnoreStore.Clear(renamed, recovery), "clear should return removed entry count");
+                    AssertEqual(0, ManuscriptIgnoreStore.Load(renamed, recovery).Count, "ignore list should be empty after clear");
+                }
+                finally
+                {
+                    if (Directory.Exists(root)) Directory.Delete(root, true);
+                }
+            });
         }
     }
 }

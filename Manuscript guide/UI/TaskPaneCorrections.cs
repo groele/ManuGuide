@@ -152,6 +152,57 @@ namespace Manuscript_guide.UI
             IgnoreIssue(currentIssues.Find(x => x.IssueId == issueId), advanceOption.IsChecked);
         }
 
+        private void IgnoreForManuscript_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            Button btn = sender as Button;
+            if (btn == null) return;
+            string issueId = btn.Tag as string;
+            if (string.IsNullOrEmpty(issueId)) return;
+
+            IssueItem issue = currentIssues.Find(x => x.IssueId == issueId);
+            if (issue == null || issue.IsFixed || issue.IsIgnored) return;
+
+            Word.Document doc;
+            try { doc = GetActiveDocument(); }
+            catch { doc = null; }
+            if (doc == null) { ShowToast("未找到活动文档，请重新打开文档并扫描。"); return; }
+            if (!IsResultForDocument(doc))
+            {
+                ShowNotice("该问题属于另一份文档，请重新扫描当前文档。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            string docPath;
+            try { docPath = doc.FullName; }
+            catch { docPath = null; }
+            if (!ManuscriptIgnoreStore.CanPersistForPath(docPath))
+            {
+                ShowToast("请先保存稿件，再使用本稿忽略。");
+                return;
+            }
+
+            try
+            {
+                bool added = ManuscriptIgnoreStore.Add(docPath, issue);
+                foreach (var candidate in currentIssues)
+                {
+                    if (candidate != null && !candidate.IsFixed && !candidate.IsIgnored &&
+                        string.Equals(candidate.RuleId ?? string.Empty, issue.RuleId ?? string.Empty, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(candidate.OriginalText ?? string.Empty, issue.OriginalText ?? string.Empty, StringComparison.Ordinal))
+                    {
+                        candidate.IsIgnored = true;
+                    }
+                }
+                manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath).Count;
+                UpdatePendingCount();
+                ShowToast(added ? "已加入本稿忽略清单，后续扫描不再提示。" : "该词条已在本稿忽略清单中。");
+            }
+            catch (Exception ex)
+            {
+                ShowToast("保存本稿忽略清单失败：" + ex.Message);
+            }
+        }
+
         private void IgnoreIssue(IssueItem issue, bool advance)
         {
             var before = displayedReview;

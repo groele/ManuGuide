@@ -78,6 +78,8 @@ namespace Manuscript_guide.UI
                 currentIssues.Clear();
                 reviewIndex = null;
                 ignoredSuggestions.Clear();
+                persistentIgnoredCount = 0;
+                manuscriptIgnoreEntryCount = 0;
                 long progressGeneration = ResetIssueProgress();
                 currentSnapshot = null;
                 currentSnapshotDocument = null;
@@ -136,6 +138,21 @@ namespace Manuscript_guide.UI
                 EnsureOperationDocumentIsActive(doc, cancellationToken);
 
                 Interlocked.Increment(ref issueProgressGeneration);
+                try
+                {
+                    string docPath = doc.FullName;
+                    if (ManuscriptIgnoreStore.CanPersistForPath(docPath))
+                    {
+                        manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath).Count;
+                        if (manuscriptIgnoreEntryCount > 0 && result.Issues != null)
+                        {
+                            persistentIgnoredCount = ManuscriptIgnoreStore.FilterIgnored(docPath, result.Issues);
+                        }
+                    }
+                }
+                catch
+                {
+                }
                 if (result.IsComplete && !result.WasTruncated && result.Snapshot != null)
                 {
                     await WordTitleProtection.MarkAsync(doc, result.Snapshot, result.Issues, cancellationToken);
@@ -168,6 +185,10 @@ namespace Manuscript_guide.UI
                 else if (result.UsedSnapshotCache)
                 {
                     txtFooterStatus.Text += " 已复用文档结构。";
+                }
+                if (persistentIgnoredCount > 0)
+                {
+                    txtFooterStatus.Text += $" 已按本稿忽略清单隐藏 {persistentIgnoredCount} 处。";
                 }
                 txtFooterStatus.Text += markerStatus;
                 PopulateModuleConfigPanel(moduleType);

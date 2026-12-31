@@ -17,11 +17,18 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.0.5/ManuscriptGuide_Setup_v4.0.5.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.0.5/SHA256SUMS.txt) · [4.0.5 发行说明](RELEASE_NOTES_v4.0.5.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.1.0/ManuscriptGuide_Setup_v4.1.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.1.0/SHA256SUMS.txt) · [4.1.0 发行说明](RELEASE_NOTES_v4.1.0.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.1.0 · 新式文献插件保护与本稿专属忽略清单
+
+安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.1.0.md)。
+
+- **新式文献管理器保护**　在 Word 域与公式保护外，新增保护 Mendeley Cite / Zotero / 引文 / 参考文献 / 锁定及公式类 Content Controls 与 `ZOTERO_BKM_`、`MENDELEY_`、`EN_CITE`、`CSL_CITATION` 等文献书签，避免自动修改破坏新式引用。
+- **本稿专属持久忽略清单**　建议卡新增「本稿忽略」，按 `(RuleId, OriginalText)` 存入该稿专属恢复元数据目录（`ignore-v4.xml`），同盘重命名仍保留，不改动原 `.docx` 或全局设置；后续扫描自动隐藏并在顶部提供「清空本稿忽略 (N)」。
 
 ## 4.0.5 · 扫描降误报、写入保护与隐私/安装器加固
 
-安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.0.5.md)。
+见 [4.0.5 发行说明](RELEASE_NOTES_v4.0.5.md) 与[验收记录](docs/QA-v4.0.5.md)。
 
 - **扫描准确度**　修复科学计数法、XPS 轨道/年代/CAS 号、中文混排标点、化学定位与比值（`N,N`、`C:N`、`MoS2:WSe2`、`arXiv:`）、`snake_case`/URL/生医缩写上下标、缩略拉丁语（`et al.`、`vs.`、`e.g.`、`i.e.`、`ca.`）与保护区偏移对齐问题。
 - **写入与撤销安全**　开启修订跟踪、最终态或目标区含未决修订时拒绝自动改写；撤销恢复自动底纹，单条修改纳入 Word `UndoRecord`；兼容无结果域/嵌套域，避免表格列头 `Reference` 误屏蔽全文。

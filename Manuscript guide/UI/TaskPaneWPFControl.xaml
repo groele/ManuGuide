@@ -549,6 +549,7 @@
                             </Grid>
                         </DockPanel>
                         <DockPanel x:Name="panelReviewNotes" Margin="0,7,0,0">
+                            <Button DockPanel.Dock="Right" x:Name="btnClearManuscriptIgnored" Style="{StaticResource GhostButton}" Click="ClearManuscriptIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="清空本稿忽略" ToolTip="清空本稿持久忽略清单，下次扫描将重新检查这些词条。"/>
                             <Button DockPanel.Dock="Right" x:Name="btnRestoreIgnored" Style="{StaticResource GhostButton}" Click="RestoreIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="恢复忽略"/>
                             <Button DockPanel.Dock="Right" x:Name="btnResetFilters" Style="{StaticResource GhostButton}" Click="ResetFilters_Click" Visibility="Collapsed" Foreground="{DynamicResource PaneAccent}" FontSize="11" Padding="5,2" Content="清空筛选"/>
                             <TextBlock x:Name="txtReviewSummary" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"/>
@@ -619,6 +620,7 @@
                                         </ToggleButton.Template>
                                     </ToggleButton>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding NormalStateVisibility}">
+                                        <Button Style="{StaticResource GhostButton}" Padding="6,5" Content="本稿忽略" Margin="0,0,5,0" FontSize="11" ToolTip="本稿后续扫描不再提示此规则对同一原文的建议，不修改原稿。" Click="IgnoreForManuscript_Click" Tag="{Binding IssueId}"/>
                                         <Button Style="{StaticResource GhostButton}" Padding="8,5" Content="忽略" Margin="0,0,5,0" FontSize="11.5" Click="IgnoreIssue_Click" Tag="{Binding IssueId}"/>
                                         <Button x:Name="accept" Style="{StaticResource SoftButton}" Padding="10,4" Content="接受修改" FontSize="12" Click="AcceptIssue_Click" Tag="{Binding IssueId}"/>
                                     </StackPanel>
