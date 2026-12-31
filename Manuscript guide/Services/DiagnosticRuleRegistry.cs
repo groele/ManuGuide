@@ -104,7 +104,9 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("consistency", "citation_first_order", "图表首次引用顺序", "核对正文中同类图表首次提及的编号是否按升序出现（如先提 Fig. 3 再提 Fig. 2）。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("consistency", "figure_label_consistency", "图表引用写法一致", "核对正文句中同类英文图引用是否混用缩写与全称（如句中混用 Fig. 与 Figure，或 Fig. 与 Fig）。句首 Figure 保留不报。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("consistency", "unit_variant_consistency", "单位写法全文一致", "核对同一稿件中是否混用同一物理单位的不同写法（如 mL/ml、μL/uL、h/hr/hours、min/minutes、s/sec、wt%/wt.%、rpm/r/min）。", true, AutoFixPolicy.ManualOnly),
-            new DiagnosticRuleDefinition("consistency", "spelling_variant_consistency", "英美拼写全文一致", "核对同一稿件中是否混用常见学术词汇的美式与英式拼写（如 analyze/analyse、behavior/behaviour、center/centre、modeling/modelling 等）。", true, AutoFixPolicy.ManualOnly)
+            new DiagnosticRuleDefinition("consistency", "spelling_variant_consistency", "英美拼写全文一致", "核对同一稿件中是否混用常见学术词汇的美式与英式拼写（如 analyze/analyse、behavior/behaviour、center/centre、modeling/modelling 等）。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "citation_sequence_gap", "正文图表引用漏号", "当同类图表从编号 1 开始引用时，检查正文中是否存在跳号遗漏（如引用了 Fig. 1 和 Fig. 3 却遗漏 Fig. 2，或 Fig. S1 和 Fig. S3 遗漏 Fig. S2）。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "subfigure_sequence", "子图编号遗漏与漏引", "识别主图及支撑/补充材料图中的子图编号（如 Fig. 1a、Fig. 1(a, c)、Fig. S1a–c、图 1(a) 及图注中的 (a)(b)(c)），检查子图跳号、图注漏标及正文与图注子图不一致。", true, AutoFixPolicy.ManualOnly)
         };
 
         public static IEnumerable<DiagnosticRuleDefinition> AllRules

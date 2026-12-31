@@ -14,16 +14,20 @@ namespace Manuscript_guide.Scanners
     {
         public string ModuleType => "consistency";
 
-        // Bound both the size of the index (four series, numbers 1..999) and list expansion.
+        // Bound both the size of the index (six series, numbers 1..999) and list expansion.
         // Never treat a chapter number such as 3.2 as a reference to figure 3.
         private const string Space = @"[ \t\u00A0\u202F\u3000]";
         private const string Panel = @"(?:[a-z]|\([a-z]\))";
-        private const string Number = @"(?<id>S?[1-9][0-9]{0,2})(?<panel>" + Panel + "(?:[–—-]" + Panel +
+        private const string Number = @"(?<id>(?:S-?)?[1-9][0-9]{0,2})(?<panel>" + Panel + "(?:[–—-]" + Panel +
             @")?)?(?![a-z0-9_]|[.．][0-9])";
         private const string Separator = @"(?<sep>[–—\-至到]|[,，、](?:" + Space + @"{1,4}and)?|and|to|和|与|及|&)";
+        private const string EnglishSuppPrefix =
+            @"(?<supp>Supplementary|Supplemental|Supp\.?|Supporting(?:" + Space + @"{1,4}(?:Information|Info\.?))?|S\.?I\.?|(?<ext>Extended" + Space + @"{1,4}Data)|Appendix)";
+        private const string ChineseSuppPrefix =
+            @"(?<supp>补充(?:材料|信息|资料)?|支撑(?:材料|信息)?|支持信息|附录|附)";
         private static readonly Regex Labels = new Regex(
-            @"(?:(?<![a-z0-9_])(?:(?<supp>Supplementary|Supplemental|Supp\.?)" + Space + @"{1,8})?" +
-            @"(?:Fig(?:ure)?(?<plural>s)?\.?|(?<table>Table)(?<plural>s)?)|(?<cn>(?<supp>补充|附)?(?:图|(?<table>表))))" +
+            @"(?:(?<![a-z0-9_])(?:" + EnglishSuppPrefix + Space + @"{1,8})?" +
+            @"(?:Fig(?:ure)?(?<plural>s)?\.?|(?<table>Table)(?<plural>s)?)|(?<cn>" + ChineseSuppPrefix + @"?(?:图|(?<table>表))))" +
             Space + @"{0,8}" + Number + @"(?:" + Space + @"{0,8}" + Separator + Space + @"{0,8}" + Number + @"){0,32}",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
         private static readonly Regex Placeholder = new Regex(
@@ -126,10 +130,12 @@ namespace Manuscript_guide.Scanners
                 bool uncited = SettingsManager.IsRuleEnabled(ModuleType, "uncited_caption");
                 bool firstOrder = SettingsManager.IsRuleEnabled(ModuleType, "citation_first_order");
                 bool figLabelStyle = SettingsManager.IsRuleEnabled(ModuleType, "figure_label_consistency");
+                bool citationGap = SettingsManager.IsRuleEnabled(ModuleType, "citation_sequence_gap");
+                bool subfigureSeq = SettingsManager.IsRuleEnabled(ModuleType, "subfigure_sequence");
 
-                if (duplicate || order || missing || uncited || firstOrder)
+                if (duplicate || order || missing || uncited || firstOrder || citationGap)
                 {
-                    var groups = new[] { new Series(), new Series(), new Series(), new Series() };
+                    var groups = CreateSeriesArray();
                     Index(text, DocumentScanContext.EnumerateMatches(Labels, text), groups, false, marker =>
                     {
                         if (duplicate) Report("duplicate_caption", marker, "同类图表已有相同编号的题注。请核对编号及对应的正文引用。");
@@ -141,11 +147,12 @@ namespace Manuscript_guide.Scanners
                     var snapshot = DocumentScanContext.Current?.Snapshot;
                     if (snapshot != null && !string.IsNullOrEmpty(snapshot.SourceText) &&
                         text.IndexOf('\u0001') >= 0 && snapshot.SourceText != text &&
-                        Array.Exists(groups, g => NeedsEvidence(g, missing, uncited, order) || (firstOrder && g.OrderedReferences.Count > 1)))
+                        Array.Exists(groups, g => NeedsEvidence(g, missing, uncited, order, citationGap) || (firstOrder && g.OrderedReferences.Count > 1)))
                         Index(snapshot.SourceText, VisibleMatches(snapshot), groups, true, null);
 
-                    foreach (var group in groups)
+                    for (int seriesIndex = 0; seriesIndex < groups.Length; seriesIndex++)
                     {
+                        var group = groups[seriesIndex];
                         DocumentScanContext.CheckCancellation();
                         if (firstOrder && !group.AmbiguousRange && group.OrderedReferences.Count > 1)
                         {
@@ -155,8 +162,34 @@ namespace Manuscript_guide.Scanners
                                 DocumentScanContext.CheckCancellation();
                                 if (refMarker.Number < maxSeen && !group.VisibleReferences.Contains(refMarker.Number))
                                     Report("citation_first_order", refMarker,
-                                        $"正文首次引用顺序异常：此处首次提及编号 {refMarker.Number}，但前文已先引用了编号 {maxSeen}。请核对图表编号或正文提及顺序。");
+                                        $"正文首次引用顺序异常：此处首次提及编号 {FormatSeriesNumber(seriesIndex, refMarker.Number)}，但前文已先引用了编号 {FormatSeriesNumber(seriesIndex, maxSeen)}。请核对图表编号或正文提及顺序。");
                                 if (refMarker.Number > maxSeen) maxSeen = refMarker.Number;
+                            }
+                        }
+
+                        if (citationGap && !group.AmbiguousRange && group.References.Count >= 2 &&
+                            (group.References.ContainsKey(1) || group.VisibleReferences.Contains(1)))
+                        {
+                            var citedNumbers = group.References.Keys.ToList();
+                            if (!group.References.ContainsKey(1) && group.VisibleReferences.Contains(1))
+                                citedNumbers.Add(1);
+                            citedNumbers.Sort();
+                            for (int k = 1; k < citedNumbers.Count; k++)
+                            {
+                                int prev = citedNumbers[k - 1];
+                                int curr = citedNumbers[k];
+                                if (curr <= prev + 1) continue;
+                                var missingNums = new List<string>();
+                                for (int m = prev + 1; m < curr && missingNums.Count < 10; m++)
+                                {
+                                    if (!group.VisibleReferences.Contains(m))
+                                        missingNums.Add(FormatSeriesNumber(seriesIndex, m));
+                                }
+                                if (missingNums.Count > 0)
+                                {
+                                    Report("citation_sequence_gap", group.References[curr],
+                                        $"正文引用从 {FormatSeriesNumber(seriesIndex, prev)} 跳至 {FormatSeriesNumber(seriesIndex, curr)}，疑似遗漏编号 {string.Join("、", missingNums)}。请核对正文引用或图号连续性。");
+                                }
                             }
                         }
 
@@ -190,6 +223,9 @@ namespace Manuscript_guide.Scanners
 
                 if (figLabelStyle)
                     CheckFigureLabelConsistency(text, Report);
+
+                if (subfigureSeq)
+                    CheckSubfigureConsistency(text, Report);
             }
 
             if (unitConsistency)
@@ -310,8 +346,36 @@ namespace Manuscript_guide.Scanners
             return comma;
         }
 
-        private static bool NeedsEvidence(Series group, bool missing, bool uncited, bool order)
+        private static Series[] CreateSeriesArray() =>
+            new[] { new Series(), new Series(), new Series(), new Series(), new Series(), new Series() };
+
+        private static string FormatSeriesNumber(int seriesIndex, int number)
         {
+            if (seriesIndex == 2 || seriesIndex == 3) return "S" + number;
+            if (seriesIndex == 4 || seriesIndex == 5) return "Extended Data " + number;
+            return number.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatFigureLabel(int seriesIndex, int number)
+        {
+            if (seriesIndex == 2) return "Fig. S" + number;
+            if (seriesIndex == 4) return "Extended Data Fig. " + number;
+            return "Fig. " + number;
+        }
+
+        private static int ResolveSeriesIndex(bool isTable, bool supplement, bool isExtended) =>
+            (isTable ? 1 : 0) + (isExtended ? 4 : (supplement ? 2 : 0));
+
+        private static int ParseSeriesNumber(string token, out bool explicitS)
+        {
+            explicitS = token[0] == 'S' || token[0] == 's';
+            string digits = explicitS ? token.Substring(1).TrimStart('-') : token;
+            return int.Parse(digits, CultureInfo.InvariantCulture);
+        }
+
+        private static bool NeedsEvidence(Series group, bool missing, bool uncited, bool order, bool citationGap = false)
+        {
+            if (citationGap && group.References.Count >= 2) return true;
             if (group.Captions.Count == 0) return false;
             if (missing)
                 foreach (int n in group.References.Keys)
@@ -382,7 +446,7 @@ namespace Manuscript_guide.Scanners
                     line = stop + 1;
                 }
             }
-            var groups = new[] { new Series(), new Series(), new Series(), new Series() };
+            var groups = CreateSeriesArray();
             Index(text, Matches(), groups, false, null, captionStarts);
             return groups;
         }
@@ -408,15 +472,14 @@ namespace Manuscript_guide.Scanners
                 }
 
                 bool supplement = match.Groups["supp"].Success;
+                bool isExtended = match.Groups["ext"].Success;
                 int previous = 0;
                 for (int i = 0; i < ids.Count; i++)
                 {
                     var id = ids[i];
-                    string token = id.Value;
-                    bool explicitS = token[0] == 'S' || token[0] == 's';
+                    int number = ParseSeriesNumber(id.Value, out bool explicitS);
                     if (explicitS && !supplement) { supplement = true; previous = 0; }
-                    int number = int.Parse(explicitS ? token.Substring(1) : token, CultureInfo.InvariantCulture);
-                    var group = groups[(match.Groups["table"].Success ? 1 : 0) + (supplement ? 2 : 0)];
+                    var group = groups[ResolveSeriesIndex(match.Groups["table"].Success, supplement, isExtended)];
                     if (caption)
                     {
                         if (evidenceOnly) { group.VisibleCaptions.Add(number); continue; }
@@ -825,6 +888,242 @@ namespace Manuscript_guide.Scanners
                 report("spelling_variant_consistency", hit.Marker,
                     $"全文以{majorLabel}拼写为主（{majorCount} 处），此处为{minorLabel}拼写 “{hit.Word}”（共 {minorCount} 处），建议统一为 “{hit.Counterpart}”。");
                 reported++;
+            }
+        }
+
+        private const string PanelItem = @"(?:\([A-Za-z]\)|[A-Za-z](?![A-Za-z0-9_]))";
+        private static readonly Regex SubfigureCitationRegex = new Regex(
+            @"(?:(?<![a-z0-9_])(?:" + EnglishSuppPrefix + Space + @"{1,8})?Fig(?:ure)?s?\.?|(?<cn>" + ChineseSuppPrefix + @"?图))" +
+            Space + @"{0,8}(?<id>(?:S-?)?[1-9][0-9]{0,2})" +
+            @"(?<panels>(?:" + Space + @"{0,2}\([A-Za-z]\)(?:" + Space + @"*(?:[–—\-,，、]|and|和|与|及)" + Space + @"*\([A-Za-z]\))*|" +
+            Space + @"{0,2}\([A-Za-z](?:" + Space + @"*[–—\-,，、]" + Space + @"*[A-Za-z])*\)|" +
+            @"[A-Za-z](?![A-Za-z0-9_])(?:" + Space + @"*(?:[–—\-,，、]|(?<=" + Space + @")and|和|与|及)" + Space + @"*" + PanelItem + @")*))",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex PanelRangeRegex = new Regex(
+            @"\(?(?<from>[A-Za-z])\)?" + Space + @"*[–—\-]" + Space + @"*\(?(?<to>[A-Za-z])\)?",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex SinglePanelTokenRegex = new Regex(
+            @"(?<![A-Za-z])(?:\((?<p>[A-Za-z])\)|(?<p>[A-Za-z]))(?![A-Za-z])",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex CaptionPanelRegex = new Regex(
+            @"(?<![A-Za-z0-9])(?:\((?<p>[A-Za-z])\)|(?<p>[A-Za-z])\))(?=\s|[\u4e00-\u9fffA-Za-z])",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
+
+        private sealed class FigurePanelState
+        {
+            public readonly HashSet<char> CitedPanels = new HashSet<char>();
+            public readonly Dictionary<char, Marker> FirstCiteMarker = new Dictionary<char, Marker>();
+            public readonly HashSet<char> CaptionPanels = new HashSet<char>();
+            public readonly List<char> OrderedCaptionPanels = new List<char>();
+            public Marker CaptionMarker;
+        }
+
+        private static List<char> ExpandPanelTokens(string rawPanels)
+        {
+            var result = new List<char>();
+            if (string.IsNullOrEmpty(rawPanels)) return result;
+
+            var consumed = new bool[rawPanels.Length];
+            foreach (Match range in PanelRangeRegex.Matches(rawPanels))
+            {
+                char from = char.ToLowerInvariant(range.Groups["from"].Value[0]);
+                char to = char.ToLowerInvariant(range.Groups["to"].Value[0]);
+                if (from >= 'a' && to <= 'z' && to > from && to - from <= 15)
+                {
+                    for (char c = from; c <= to; c++) result.Add(c);
+                    for (int k = range.Index; k < range.Index + range.Length; k++) consumed[k] = true;
+                }
+            }
+
+            foreach (Match tok in SinglePanelTokenRegex.Matches(rawPanels))
+            {
+                if (consumed[tok.Index]) continue;
+                char p = char.ToLowerInvariant(tok.Groups["p"].Value[0]);
+                if (p >= 'a' && p <= 'z') result.Add(p);
+            }
+            return result;
+        }
+
+        private static string FormatPanelList(IEnumerable<char> panels) =>
+            string.Join(", ", panels.Select(c => "(" + c + ")"));
+
+        private static void CheckSubfigureConsistency(string text, Action<string, Marker, string> report)
+        {
+            var states = new Dictionary<(int Series, int Number), FigurePanelState>();
+
+            FigurePanelState GetState(int series, int number)
+            {
+                var key = (series, number);
+                if (!states.TryGetValue(key, out var state))
+                {
+                    state = new FigurePanelState();
+                    states[key] = state;
+                }
+                return state;
+            }
+
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                DocumentScanContext.CheckCancellation();
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                if (end - start < 5) continue;
+
+                // 1. Collect body subfigure citations
+                for (var match = SubfigureCitationRegex.Match(text, start, end - start); match.Success; match = match.NextMatch())
+                {
+                    DocumentScanContext.CheckCancellation();
+                    bool chinese = match.Groups["cn"].Success;
+                    if (IsCaption(text, match, chinese)) continue;
+
+                    int figNum = ParseSeriesNumber(match.Groups["id"].Value, out bool explicitS);
+                    bool supplement = match.Groups["supp"].Success || explicitS;
+                    bool isExtended = match.Groups["ext"].Success;
+                    int seriesIndex = ResolveSeriesIndex(false, supplement, isExtended);
+
+                    var panels = ExpandPanelTokens(match.Groups["panels"].Value);
+                    if (panels.Count == 0) continue;
+
+                    var state = GetState(seriesIndex, figNum);
+                    var marker = new Marker { Start = match.Index, Length = match.Length, Number = figNum };
+                    foreach (char p in panels)
+                    {
+                        if (state.CitedPanels.Add(p))
+                            state.FirstCiteMarker[p] = marker;
+                    }
+                }
+
+                // 2. Collect caption subfigure definitions
+                for (var match = Labels.Match(text, start, end - start); match.Success; match = match.NextMatch())
+                {
+                    DocumentScanContext.CheckCancellation();
+                    if (match.Groups["table"].Success) continue;
+                    var ids = match.Groups["id"].Captures;
+                    if (ids.Count != 1 || match.Groups["panel"].Success || match.Groups["plural"].Success) continue;
+                    bool chinese = match.Groups["cn"].Success;
+                    if (!IsCaption(text, match, chinese)) continue;
+
+                    int lineStart = match.Index + match.Length;
+                    int lineEnd = text.IndexOfAny(LineEnds, lineStart);
+                    if (lineEnd < 0) lineEnd = text.Length;
+                    if (lineEnd > end) lineEnd = end;
+                    if (lineEnd <= lineStart) continue;
+
+                    int figNum = ParseSeriesNumber(ids[0].Value, out bool explicitS);
+                    bool supplement = match.Groups["supp"].Success || explicitS;
+                    bool isExtended = match.Groups["ext"].Success;
+                    int seriesIndex = ResolveSeriesIndex(false, supplement, isExtended);
+
+                    var detected = new List<char>();
+                    var seen = new HashSet<char>();
+                    for (var pm = CaptionPanelRegex.Match(text, lineStart, lineEnd - lineStart); pm.Success; pm = pm.NextMatch())
+                    {
+                        char p = char.ToLowerInvariant(pm.Groups["p"].Value[0]);
+                        if (p < 'a' || p > 'z') continue;
+                        if (p > 'p' && (detected.Count == 0 || p > detected.Max() + 1)) continue;
+                        if (seen.Add(p)) detected.Add(p);
+                    }
+                    if (detected.Count < 2) continue;
+
+                    var state = GetState(seriesIndex, figNum);
+                    if (state.CaptionMarker == null)
+                    {
+                        state.CaptionMarker = new Marker { Start = match.Index, Length = match.Length, Number = figNum };
+                        foreach (char p in detected)
+                        {
+                            if (state.CaptionPanels.Add(p))
+                                state.OrderedCaptionPanels.Add(p);
+                        }
+                    }
+                }
+            }
+
+            // 3. Report omissions and mismatches
+            foreach (var kv in states)
+            {
+                DocumentScanContext.CheckCancellation();
+                var (seriesIndex, figNum) = kv.Key;
+                var state = kv.Value;
+                string figLabel = FormatFigureLabel(seriesIndex, figNum);
+                bool hasCaption = state.CaptionPanels.Count >= 2 && state.CaptionMarker != null;
+
+                // 3a. Internal gap in caption panels
+                if (hasCaption)
+                {
+                    char minCap = state.CaptionPanels.Min();
+                    char maxCap = state.CaptionPanels.Max();
+                    char startChar = minCap == 'b' ? 'a' : minCap;
+                    var missingInCaption = new List<char>();
+                    for (char c = startChar; c <= maxCap; c++)
+                    {
+                        if (!state.CaptionPanels.Contains(c)) missingInCaption.Add(c);
+                    }
+                    if (missingInCaption.Count > 0)
+                    {
+                        report("subfigure_sequence", state.CaptionMarker,
+                            $"图注 {figLabel} 的子图编号疑似遗漏 {FormatPanelList(missingInCaption)}，请核对子图标号连续性。");
+                    }
+                }
+
+                // 3b. Gap in body subfigure citations
+                var reportedBodyGap = new HashSet<char>();
+                if (state.CitedPanels.Count >= 2)
+                {
+                    char minCite = state.CitedPanels.Min();
+                    char maxCite = state.CitedPanels.Max();
+                    char startChar = minCite == 'b' ? 'a' : minCite;
+                    var missingInBody = new List<char>();
+                    char firstAfterGap = '\0';
+                    for (char c = startChar; c <= maxCite; c++)
+                    {
+                        if (state.CitedPanels.Contains(c))
+                        {
+                            if (missingInBody.Count > 0 && firstAfterGap == '\0')
+                                firstAfterGap = c;
+                            continue;
+                        }
+                        if (!hasCaption)
+                        {
+                            missingInBody.Add(c);
+                            reportedBodyGap.Add(c);
+                        }
+                    }
+                    if (missingInBody.Count > 0)
+                    {
+                        Marker anchor = (firstAfterGap != '\0' && state.FirstCiteMarker.TryGetValue(firstAfterGap, out var m))
+                            ? m : state.FirstCiteMarker.Values.First();
+                        report("subfigure_sequence", anchor,
+                            $"正文中 {figLabel} 的子图引用疑似遗漏 {FormatPanelList(missingInBody)}，请核对是否漏引子图。");
+                    }
+                }
+
+                if (!hasCaption) continue;
+
+                // 3c. Caption-defined panels uncited in body (only when body cites specific panels)
+                if (state.CitedPanels.Count > 0)
+                {
+                    var uncited = state.OrderedCaptionPanels
+                        .Where(p => !state.CitedPanels.Contains(p) && !reportedBodyGap.Contains(p))
+                        .ToList();
+                    if (uncited.Count > 0)
+                    {
+                        report("subfigure_sequence", state.CaptionMarker,
+                            $"图注 {figLabel} 定义了子图 {FormatPanelList(uncited)}，但正文分图引用中未出现，请核对是否漏引。");
+                    }
+                }
+
+                // 3d. Body cites a panel absent from the caption
+                foreach (char p in state.CitedPanels.OrderBy(c => c))
+                {
+                    if (!state.CaptionPanels.Contains(p) && state.FirstCiteMarker.TryGetValue(p, out var citeMarker))
+                    {
+                        report("subfigure_sequence", citeMarker,
+                            $"正文引用了 {figLabel}({p})，但对应图注中未识别到子图 ({p})，请核对子图编号。");
+                    }
+                }
             }
         }
     }

@@ -350,6 +350,84 @@ namespace ManuscriptGuide.RegressionTests
                         "disabled internal consistency rule still fired");
                 }
             });
+
+            Run("ManuscriptConsistencyScanner detects main, supplementary and subfigure numbering omissions", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    // 1. Main, Supporting/SI, Chinese 支撑材料, and Extended Data citation sequence gaps
+                    var mainGap = ScanText("consistency", "See Fig. 1 and Fig. 3.")
+                        .Where(i => i.Subtype == "citation_sequence_gap").ToArray();
+                    AssertTrue(mainGap.Length == 1 && mainGap[0].Desc.Contains("2"),
+                        "expected main figure gap 2");
+
+                    var siGap = ScanText("consistency", "See Supporting Fig. 1 and SI Fig. 3.")
+                        .Where(i => i.Subtype == "citation_sequence_gap").ToArray();
+                    AssertTrue(siGap.Length == 1 && siGap[0].Desc.Contains("S2"),
+                        "expected Supporting/SI figure gap S2");
+
+                    var cnSuppGap = ScanText("consistency", "见支撑材料图 1 与 支撑图 3。")
+                        .Where(i => i.Subtype == "citation_sequence_gap").ToArray();
+                    AssertTrue(cnSuppGap.Length == 1 && cnSuppGap[0].Desc.Contains("S2"),
+                        "expected Chinese supporting figure gap S2");
+
+                    var extGap = ScanText("consistency", "See Extended Data Fig. 1 and Extended Data Fig. 3.")
+                        .Where(i => i.Subtype == "citation_sequence_gap").ToArray();
+                    AssertTrue(extGap.Length == 1 && extGap[0].Desc.Contains("Extended Data 2"),
+                        "expected Extended Data figure gap 2");
+
+                    AssertEqual(0, ScanText("consistency", "See Supporting Fig. 1, SI Fig. 2, and Fig. S3.")
+                        .Count(i => i.Subtype == "citation_sequence_gap"),
+                        "consistent Supporting/SI/Fig. S series should not flag");
+
+                    // 2. Subfigure / panel omissions in body and captions
+                    var bodySubGap = ScanText("consistency", "As shown in Fig. 1a, c and Fig. S1(a), (b), (d), the results agree.")
+                        .Where(i => i.Subtype == "subfigure_sequence").ToArray();
+                    AssertTrue(bodySubGap.Any(i => i.Desc.Contains("Fig. 1") && i.Desc.Contains("(b)")) &&
+                        bodySubGap.Any(i => i.Desc.Contains("Fig. S1") && i.Desc.Contains("(c)")),
+                        "expected body subfigure gaps (b) for Fig. 1 and (c) for Fig. S1");
+
+                    var cnSubGap = ScanText("consistency", "如图 1(a) 和图 1(c) 所示。")
+                        .Where(i => i.Subtype == "subfigure_sequence").ToArray();
+                    AssertTrue(cnSubGap.Length == 1 && cnSubGap[0].Desc.Contains("(b)"),
+                        "expected Chinese subfigure gap (b)");
+
+                    var capSubGap = ScanText("consistency", "Figure 1. (a) SEM; (c) XRD.")
+                        .Where(i => i.Subtype == "subfigure_sequence").ToArray();
+                    AssertTrue(capSubGap.Length == 1 && capSubGap[0].Desc.Contains("(b)"),
+                        "expected caption internal subfigure gap (b)");
+
+                    var uncitedPanel = ScanText("consistency", "See Fig. 1a and Fig. 1b.\rFigure 1. (a) SEM; (b) TEM; (c) XPS.")
+                        .Where(i => i.Subtype == "subfigure_sequence").ToArray();
+                    AssertTrue(uncitedPanel.Length == 1 && uncitedPanel[0].Desc.Contains("(c)"),
+                        "expected uncited caption panel (c)");
+
+                    var missingPanelInCap = ScanText("consistency", "See Fig. 1a, b, d.\rFigure 1. (a) SEM; (b) TEM; (c) XPS.")
+                        .Where(i => i.Subtype == "subfigure_sequence").ToArray();
+                    AssertTrue(missingPanelInCap.Any(i => i.Desc.Contains("(d)")) &&
+                        missingPanelInCap.Any(i => i.Desc.Contains("(c)")),
+                        "expected caption-missing panel (d) and uncited panel (c)");
+
+                    AssertEqual(0, ScanText("consistency", "See Fig. 1.\rFigure 1. (a) SEM; (b) TEM.")
+                        .Count(i => i.Subtype == "subfigure_sequence"),
+                        "whole-figure citation should not trigger uncited panel warnings");
+
+                    AssertEqual(0, ScanText("consistency", "See Fig. 1(a–c) and Fig. S1a–d.\rFigure 1. (a) A; (b) B; (c) C.")
+                        .Count(i => i.Subtype == "subfigure_sequence"),
+                        "continuous panels should not flag");
+                }
+
+                // 3. Independent rule switches
+                var disabled = new PluginSettings();
+                disabled.EnabledRules["consistency.citation_sequence_gap"] = false;
+                disabled.EnabledRules["consistency.subfigure_sequence"] = false;
+                using (SettingsManager.UseReadSnapshot(disabled))
+                {
+                    var hits = ScanText("consistency", "See Fig. 1 and Fig. 3. Also Fig. 1a, c.\rFigure 1. (a) SEM; (c) XRD.");
+                    AssertTrue(!hits.Any(i => i.Subtype == "citation_sequence_gap" || i.Subtype == "subfigure_sequence"),
+                        "disabled omission rules still fired");
+                }
+            });
         }
     }
 }

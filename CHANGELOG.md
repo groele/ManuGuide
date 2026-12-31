@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.0 - 2026-12-31
+
+- Expand figure/table series recognition from 4 to 6 series across `ManuscriptConsistencyScanner` and `ManuscriptInsights`, supporting English (`Supplementary`, `Supplemental`, `Supp.`, `Supporting`, `Supporting Information`, `SI`/`S.I.`, `Extended Data`, `Appendix`, `Fig. S1`/`Fig. S-1`) and Chinese (`补充`/`补充材料`/`支撑`/`支撑材料`/`支持信息`/`附录`/`附`) prefixes.
+- Add `consistency.citation_sequence_gap` (default-enabled, `ManualOnly`) to detect missing figure/table citation numbers inside continuous series starting at 1 (main, supporting/supplementary, and Extended Data), respecting protected-field evidence.
+- Add `consistency.subfigure_sequence` (default-enabled, `ManualOnly`) to detect subfigure/panel omissions and mismatches across body citations (`Fig. 1a, c`, `Fig. 1(a–c)`, `Fig. S1(a), (b), (d)`, `图 1(a)`) and caption definitions (`(a)`, `(b)`, `(c)` / `a)`, `b)`): internal caption gaps, body-only citation gaps, caption-defined panels uncited in panel-level references, and cited panels absent from captions.
+- Fix `TryReserveIssue` anchor collision by keeping uncited caption panel warnings on caption lines while keeping missing-in-caption warnings on citation lines; add offline regression tests in `AuditRemediationTests`.
+- Align `ManuGuide.Core` and `ManuGuide.Cli` at `4.3.0`.
+
 ## v4.2.0 - 2026-12-31
 
 - Add 4 full-document internal consistency rules (default-enabled, `ManualOnly`) to `ManuscriptConsistencyScanner` and `DiagnosticRuleRegistry`:

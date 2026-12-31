@@ -602,7 +602,7 @@ namespace ManuscriptGuide.RegressionTests
                         EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var checks = (List<CheckBox>)pane.GetType().GetField("ruleCheckBoxes", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pane);
                         var rules = checks.Where(c => ((string)c.Tag).StartsWith("cleanup.") || ((string)c.Tag).StartsWith("consistency.")).ToList();
-                        AssertTrue(rules.Count == 15 && rules.Count(c => c.IsChecked == true) == 13 &&
+                        AssertTrue(rules.Count == 17 && rules.Count(c => c.IsChecked == true) == 15 &&
                             rules.All(c => (c.IsChecked == false) == ((string)c.Tag).EndsWith("_nbsp")), "wrong optional rule defaults");
                         foreach (var key in new[] { "btnFormatting", "btnConsistency", "btnCleanup" })
                         using (var icon = RibbonIcons.Create(key, 16))

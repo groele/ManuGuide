@@ -84,7 +84,7 @@ namespace Manuscript_guide.Services
         private void ReadFigures(string text, bool inspect, CancellationToken token, ISet<int> captions)
         {
             var groups = ManuscriptConsistencyScanner.ReadCaptionSeries(text, token, captions);
-            var labels = new[] { "图 ", "表 ", "图 S", "表 S" };
+            var labels = new[] { "图 ", "表 ", "图 S", "表 S", "Extended Data 图 ", "Extended Data 表 " };
             for (int i = 0; i < groups.Length; i++)
             {
                 var group = groups[i];

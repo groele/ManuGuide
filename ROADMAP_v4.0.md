@@ -41,7 +41,7 @@
 ~~~powershell
 .\Tests\Run-Regression.ps1 -Group Full -Render
 .\Tests\Run-Regression.ps1 -Group RecoveryWord -Render
-.\Tests\Test-SetupUpgrade.ps1 -TargetInstaller ".\Manuscript guide\dist\ManuscriptGuide_Setup_v4.2.0.exe" -TargetSha256 "<SHA256>"
+.\Tests\Test-SetupUpgrade.ps1 -TargetInstaller ".\Manuscript guide\dist\ManuscriptGuide_Setup_v4.3.0.exe" -TargetSha256 "<SHA256>"
 ~~~
 
 [安装隔离测试](Tests/Test-SetupUpgrade.ps1)使用必填参数 `-TargetInstaller` 与独立核对的 `-TargetSha256`，校验哈希、原始签名证书指纹和部署文件，使用随机测试目录及注册表子键，可选 `-VerifyOnly` 仅做静态校验。检测到 Word 在运行时，保留安装保护并拒绝写入。请分别查看日志中的 PASS、FAIL 和 INFO，脚本结束不代表所有条件都已具备。
