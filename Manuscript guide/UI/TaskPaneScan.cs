@@ -80,6 +80,9 @@ namespace Manuscript_guide.UI
                 ignoredSuggestions.Clear();
                 persistentIgnoredCount = 0;
                 manuscriptIgnoreEntryCount = 0;
+                activeIgnoreDocPath = null;
+                manuscriptIgnoredRows.Children.Clear();
+                panelManuscriptIgnoredDrawer.Visibility = Visibility.Collapsed;
                 long progressGeneration = ResetIssueProgress();
                 currentSnapshot = null;
                 currentSnapshotDocument = null;
@@ -143,10 +146,11 @@ namespace Manuscript_guide.UI
                     string docPath = doc.FullName;
                     if (ManuscriptIgnoreStore.CanPersistForPath(docPath))
                     {
-                        manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath).Count;
+                        activeIgnoreDocPath = docPath;
+                        manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath, activeIgnoreRecoveryDir).Count;
                         if (manuscriptIgnoreEntryCount > 0 && result.Issues != null)
                         {
-                            persistentIgnoredCount = ManuscriptIgnoreStore.FilterIgnored(docPath, result.Issues);
+                            persistentIgnoredCount = ManuscriptIgnoreStore.FilterIgnored(docPath, result.Issues, activeIgnoreRecoveryDir);
                         }
                     }
                 }

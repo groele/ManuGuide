@@ -56,7 +56,7 @@ namespace ManuscriptGuide.RegressionTests
                         T Find<T>(string name) where T : FrameworkElement => (T)pane.FindName(name);
                         pane.OnReviewRequested(ReviewCommand.OpenScience);
                         CheckBackup(Find<Button>("btnScienceFull").IsEnabled && Find<Button>("btnScienceSelection").IsEnabled &&
-                            Find<TextBlock>("scienceSummary").Text.Contains("13 / 14"), "rule count");
+                            Find<TextBlock>("scienceSummary").Text.Contains("17 / 18"), "rule count");
                         Find<Button>("btnScienceRules").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         var groups = Find<StackPanel>("panelRuleToggles").Children.OfType<Expander>()
                             .Where(g => g.Visibility == Visibility.Visible && g.IsExpanded).Select(g => (string)g.Tag);
@@ -602,7 +602,7 @@ namespace ManuscriptGuide.RegressionTests
                         EventBus.TriggerReview(ReviewCommand.OpenTools);
                         var checks = (List<CheckBox>)pane.GetType().GetField("ruleCheckBoxes", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pane);
                         var rules = checks.Where(c => ((string)c.Tag).StartsWith("cleanup.") || ((string)c.Tag).StartsWith("consistency.")).ToList();
-                        AssertTrue(rules.Count == 17 && rules.Count(c => c.IsChecked == true) == 15 &&
+                        AssertTrue(rules.Count == 21 && rules.Count(c => c.IsChecked == true) == 19 &&
                             rules.All(c => (c.IsChecked == false) == ((string)c.Tag).EndsWith("_nbsp")), "wrong optional rule defaults");
                         foreach (var key in new[] { "btnFormatting", "btnConsistency", "btnCleanup" })
                         using (var icon = RibbonIcons.Create(key, 16))

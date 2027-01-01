@@ -126,6 +126,58 @@ namespace Manuscript_guide.Scanners
                 }
             }
 
+            // 3b. Degree and temperature homoglyphs (º U+00BA, ˚ U+02DA, ∘ U+2218, and ℃/℉ in English context)
+            if (SettingsManager.IsRuleEnabled(ModuleType, "degree_prime_homoglyph"))
+            {
+                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
+                {
+                    int start = Math.Max(0, span.Start);
+                    int end = Math.Min(text.Length, span.End);
+                    for (int i = start; i < end; i++)
+                    {
+                        if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
+                        char c = text[i];
+                        if (c == '\u00BA' || c == '\u02DA' || c == '\u2218')
+                        {
+                            bool precededByDigit = i > 0 && char.IsDigit(text[i - 1]);
+                            bool precededByDigitSpace = i > 1 && text[i - 1] == ' ' && char.IsDigit(text[i - 2]);
+                            bool followedByTemp = i + 1 < text.Length && (text[i + 1] == 'C' || text[i + 1] == 'F' || text[i + 1] == 'K');
+                            if (precededByDigit || (precededByDigitSpace && followedByTemp))
+                            {
+                                string orig = c.ToString();
+                                IssueItem issue = IssueMatchFactory.Create(
+                                    doc,
+                                    text,
+                                    ModuleType,
+                                    "DegreeHomoglyph",
+                                    i,
+                                    1,
+                                    orig,
+                                    "\u00B0",
+                                    $"检测到形近度符号 “{orig}” (U+{(int)c:X4})，建议替换为标准度符号 “°” (U+00B0) 以避免排版乱码。");
+                                if (issue != null) issues.Add(issue);
+                            }
+                        }
+                        else if ((c == '\u2103' || c == '\u2109') && IsLikelyEnglishContext(text, i))
+                        {
+                            string orig = c.ToString();
+                            string fix = c == '\u2103' ? "°C" : "°F";
+                            IssueItem issue = IssueMatchFactory.Create(
+                                doc,
+                                text,
+                                ModuleType,
+                                "DegreeHomoglyph",
+                                i,
+                                1,
+                                orig,
+                                fix,
+                                $"英文语境下建议将全角温度符 “{orig}” 拆分为标准 ASCII 组合 “{fix}”。");
+                            if (issue != null) issues.Add(issue);
+                        }
+                    }
+                }
+            }
+
             // 4. Word Inline Equation punctuation and spacing audit
             bool checkEquationSpacing = SettingsManager.IsRuleEnabled(ModuleType, "equation_spacing");
             bool checkEquationTerminalPunctuation = SettingsManager.IsRuleEnabled(ModuleType, "equation_terminal_punctuation");

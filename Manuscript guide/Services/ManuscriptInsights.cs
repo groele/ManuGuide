@@ -48,6 +48,16 @@ namespace Manuscript_guide.Services
                     }
                 result.Citations.AddRange(authorYear ? SubmissionAuthorYear.Inspect(text, token) :
                     SubmissionReferences.InspectCancellable(text, token));
+                if (!authorYear)
+                {
+                    foreach (var dup in ManuscriptConsistencyScanner.FindDuplicateBibliographyEntries(text, token))
+                    {
+                        if (dup.SameDoi) continue; // DOI duplicates are already reported by SubmissionReferences.
+                        result.Add(result.Citations, new SubmissionCheck(SubmissionLevel.Review,
+                            $"参考文献 [{dup.FirstNum}] 与 [{dup.DupNum}] · 疑似重复收录同一文献",
+                            dup.DupSnippet, dup.DupSnippet));
+                    }
+                }
             }
             token.ThrowIfCancellationRequested();
             return result;
@@ -414,6 +424,110 @@ namespace Manuscript_guide.Services
                 }
 
                 FigureBoards.Add(board);
+            }
+
+            if (inspect)
+            {
+                var eqGroups = ManuscriptConsistencyScanner.ReadEquationSeries(text, token);
+                var eqNames = new[] { "公式", "补充公式" };
+                var eqTags = new[] { "式", "式 S" };
+                for (int e = 0; e < eqGroups.Length; e++)
+                {
+                    var eqGroup = eqGroups[e];
+                    var present = new SortedSet<int>();
+                    foreach (int k in eqGroup.Captions.Keys) present.Add(k);
+                    foreach (int k in eqGroup.References.Keys) present.Add(k);
+                    if (present.Count == 0) continue;
+
+                    string prefix = e == 1 ? "S" : "";
+                    var eqBoard = new FigureSeriesBoard
+                    {
+                        SeriesIndex = 6 + e,
+                        SeriesName = eqNames[e],
+                        ShortTag = eqTags[e],
+                        CaptionCount = eqGroup.Captions.Count,
+                        CitedCount = eqGroup.References.Count
+                    };
+                    var eqDupSet = new HashSet<int>(eqGroup.Duplicates.Select(d => d.Number));
+                    var slotsToBuild = new SortedSet<int>(present);
+                    if (present.Min == 2 && !eqGroup.VisibleCaptions.Contains(1) && !eqGroup.VisibleReferences.Contains(1))
+                        slotsToBuild.Add(1);
+                    int prev = -1;
+                    foreach (int n in present)
+                    {
+                        if (prev > 0 && n > prev + 1 && n - prev <= 10)
+                        {
+                            for (int g = prev + 1; g < n; g++)
+                                if (!eqGroup.VisibleCaptions.Contains(g) && !eqGroup.VisibleReferences.Contains(g))
+                                    slotsToBuild.Add(g);
+                        }
+                        prev = n;
+                    }
+
+                    foreach (int n in slotsToBuild)
+                    {
+                        string display = $"({prefix}{n})";
+                        string full = $"{eqNames[e]} ({prefix}{n})";
+                        if (!present.Contains(n))
+                        {
+                            eqBoard.Slots.Add(new FigureSlot
+                            {
+                                SeriesIndex = 6 + e,
+                                Number = n,
+                                DisplayLabel = display,
+                                FullLabel = full,
+                                Status = FigureSlotStatus.Missing,
+                                BadgeText = "缺",
+                                IsGap = true,
+                                SummaryLine = $"疑似漏号：未识别到 {full}。"
+                            });
+                            eqBoard.GapCount++;
+                            BoardMissingCount++;
+                            continue;
+                        }
+
+                        bool hasEq = eqGroup.Captions.TryGetValue(n, out var eqMarker);
+                        bool hasCite = eqGroup.References.TryGetValue(n, out var eqCiteMarker);
+                        bool isDup = eqDupSet.Contains(n);
+                        var slot = new FigureSlot
+                        {
+                            SeriesIndex = 6 + e,
+                            Number = n,
+                            DisplayLabel = display,
+                            FullLabel = full,
+                            HasCaption = hasEq,
+                            HasCitation = hasCite,
+                            IsDuplicate = isDup,
+                            CaptionTarget = hasEq ? Context(text, eqMarker) : null,
+                            CitationTarget = hasCite ? Context(text, eqCiteMarker) : null
+                        };
+                        if (isDup)
+                        {
+                            slot.Status = FigureSlotStatus.Missing;
+                            slot.BadgeText = "重";
+                            slot.SummaryLine = $"{full} 编号重复。";
+                            eqBoard.GapCount++;
+                            BoardMissingCount++;
+                        }
+                        else if (!hasEq && hasCite && eqGroup.Captions.Count > 0)
+                        {
+                            slot.Status = FigureSlotStatus.Warning;
+                            slot.BadgeText = "无式";
+                            slot.SummaryLine = $"正文引用了 {full}，但未找到对应公式行末编号。";
+                            eqBoard.WarningCount++;
+                            BoardWarningCount++;
+                        }
+                        else
+                        {
+                            slot.Status = FigureSlotStatus.Complete;
+                            slot.BadgeText = "";
+                            slot.SummaryLine = hasEq && hasCite ? "公式与正文引用已匹配。" : hasEq ? "已识别到公式编号。" : "正文已引用该公式。";
+                            BoardCompleteCount++;
+                        }
+                        eqBoard.Slots.Add(slot);
+                    }
+                    FigureBoards.Add(eqBoard);
+                }
             }
         }
     }

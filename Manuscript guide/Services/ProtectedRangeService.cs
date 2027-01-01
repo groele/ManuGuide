@@ -1052,6 +1052,88 @@ namespace Manuscript_guide.Services
             return null;
         }
 
+        private static readonly Regex AbstractHeadingRegex = new Regex(
+            @"\A(?:[0-9一二三四五六七八九十]+[.．、)\s]+)?(?:abstract|摘[ \t\u3000]*要)(?:\s*[:：]\s*(?<inline>.+))?\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex KeywordsLineRegex = new Regex(
+            @"\A(?:key\s*words?|关键词|关键字)(?:\s*[:：]|$)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex SectionBoundaryHeadingRegex = new Regex(
+            @"\A(?:[0-9IVXivx]+[.．、)\s]+|[一二三四五六七八九十]+[、.．\s]+)?(?:introduction|background|results?(?:\s+and\s+discussion)?|materials?\s+and\s+methods?|methods?|experimental(?:\s+section)?|discussion|conclusions?|references?|摘[ \t\u3000]*要|abstract|引[ \t\u3000]*言|前[ \t\u3000]*言|绪[ \t\u3000]*论|材料与方法|实验部分|实验方法|结果与讨论|结[ \t\u3000]*果|讨[ \t\u3000]*论|结[ \t\u3000]*论|参考文献)\s*[:：]?\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        internal static List<(int Start, int End)> FindAbstractSpans(string text)
+        {
+            var spans = new List<(int Start, int End)>();
+            if (string.IsNullOrEmpty(text)) return spans;
+
+            int pos = 0;
+            while (pos < text.Length)
+            {
+                int lineEnd = text.IndexOfAny(ReferenceBreaks, pos);
+                int stop = lineEnd < 0 ? text.Length : lineEnd;
+                int trimStart = pos;
+                while (trimStart < stop && char.IsWhiteSpace(text[trimStart])) trimStart++;
+                int trimEnd = stop;
+                while (trimEnd > trimStart && char.IsWhiteSpace(text[trimEnd - 1])) trimEnd--;
+
+                if (trimEnd > trimStart && trimEnd - trimStart <= 1200)
+                {
+                    var heading = AbstractHeadingRegex.Match(text, trimStart, trimEnd - trimStart);
+                    if (heading.Success)
+                    {
+                        var inline = heading.Groups["inline"];
+                        int spanStart = inline.Success ? inline.Index : (lineEnd < 0 ? text.Length : lineEnd + 1);
+                        int scanPos = lineEnd < 0 ? text.Length : lineEnd + 1;
+                        int spanEnd = -1;
+                        bool foundBoundary = false;
+
+                        while (scanPos < text.Length && scanPos - spanStart <= 6000)
+                        {
+                            int nextEnd = text.IndexOfAny(ReferenceBreaks, scanPos);
+                            int nextStop = nextEnd < 0 ? text.Length : nextEnd;
+                            int s = scanPos;
+                            while (s < nextStop && char.IsWhiteSpace(text[s])) s++;
+                            int e = nextStop;
+                            while (e > s && char.IsWhiteSpace(text[e - 1])) e--;
+
+                            if (e > s)
+                            {
+                                int len = e - s;
+                                if (len <= 160 && KeywordsLineRegex.IsMatch(text.Substring(s, len)))
+                                {
+                                    spanEnd = scanPos;
+                                    foundBoundary = true;
+                                    break;
+                                }
+                                if (len <= 80 && SectionBoundaryHeadingRegex.IsMatch(text.Substring(s, len)))
+                                {
+                                    spanEnd = scanPos;
+                                    foundBoundary = true;
+                                    break;
+                                }
+                            }
+                            if (nextEnd < 0) break;
+                            scanPos = nextEnd + 1;
+                        }
+
+                        if (foundBoundary && spanEnd > spanStart)
+                        {
+                            spans.Add((spanStart, spanEnd));
+                            pos = spanEnd;
+                            continue;
+                        }
+                    }
+                }
+
+                if (lineEnd < 0) break;
+                pos = lineEnd + 1;
+            }
+            return spans;
+        }
+
         private static async Task YieldToWordAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -17,11 +17,19 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.4.0/ManuscriptGuide_Setup_v4.4.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.4.0/SHA256SUMS.txt) · [4.4.0 发行说明](RELEASE_NOTES_v4.4.0.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.5.0/ManuscriptGuide_Setup_v4.5.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.5.0/SHA256SUMS.txt) · [4.5.0 发行说明](RELEASE_NOTES_v4.5.0.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.5.0 · 公式看板、统计/摘要/文献深度核查、忽略抽屉与离线 CI
+
+安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.5.0.md)。
+
+- **公式编号闭环与看板**　核对独立公式 `(1)` / `(S1)` 跳号、重号、倒序与缺失引用，统一 `Eq. (n)` / `Eq. n` 写法，并在侧边栏看板新增「公式 / 补充公式」编号胶囊。
+- **统计精度与形近字符**　新增 `p = 0.000`/越界/空格/`p`/`P` 混用、`±` 小数位对齐、`10–20%`/`10%–20%` 混用、千分位逗号一致性，以及度符号形近符 `º`/`˚`/`∘`/`℃`/`℉` 规范化。
+- **摘要独立、文献深度与忽略抽屉**　支持摘要与正文独立定义缩写、拦截摘要内 `[1]`/`Fig. 1`、检测乱序/未压缩角标 `[1, 2, 3]→[1–3]` 与文末重复文献；侧栏「本稿忽略 (N)」支持展开单条移除；仓库补充 `.gitattributes` 与 GitHub Actions 离线 CI。
 
 ## 4.4.0 · 交互式「图表与子图看板」侧边栏
 
-安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.4.0.md)。
+见 [4.4.0 发行说明](RELEASE_NOTES_v4.4.0.md) 与[验收记录](docs/QA-v4.4.0.md)。
 
 - **6 系列编号胶囊矩阵**　在「图表与引用」侧边栏直观展示 `主图 / 主表 / 支撑图 / 支撑表 / Extended Data 图 / 表`，自动补齐断号占位格（`2 缺`、`S2 缺`），绿/橙/红区分完整、待核/子图与缺/重号。
 - **子图详情与一键定位**　顶部集成单行格式选择与核对栏及 KPI 概览卡；点击任意编号展开详情卡与可点击定位的子图胶囊（`(a)` / `(b)` / `(c) 未引` 等），并直达正文引用或题注。

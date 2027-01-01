@@ -597,11 +597,22 @@
                             </Grid>
                         </DockPanel>
                         <DockPanel x:Name="panelReviewNotes" Margin="0,7,0,0">
-                            <Button DockPanel.Dock="Right" x:Name="btnClearManuscriptIgnored" Style="{StaticResource GhostButton}" Click="ClearManuscriptIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="清空本稿忽略" ToolTip="清空本稿持久忽略清单，下次扫描将重新检查这些词条。"/>
+                            <Button DockPanel.Dock="Right" x:Name="btnClearManuscriptIgnored" Style="{StaticResource GhostButton}" Click="ToggleManuscriptIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="本稿忽略" ToolTip="展开查看、单条移除或清空本稿持久忽略词条。"/>
                             <Button DockPanel.Dock="Right" x:Name="btnRestoreIgnored" Style="{StaticResource GhostButton}" Click="RestoreIgnored_Click" Visibility="Collapsed" FontSize="11" Padding="5,2" Content="恢复忽略"/>
                             <Button DockPanel.Dock="Right" x:Name="btnResetFilters" Style="{StaticResource GhostButton}" Click="ResetFilters_Click" Visibility="Collapsed" Foreground="{DynamicResource PaneAccent}" FontSize="11" Padding="5,2" Content="清空筛选"/>
                             <TextBlock x:Name="txtReviewSummary" Foreground="{DynamicResource PaneSecondary}" TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"/>
                         </DockPanel>
+                        <Border x:Name="panelManuscriptIgnoredDrawer" Visibility="Collapsed" Background="{DynamicResource PaneSubtle}" BorderBrush="{DynamicResource PaneLine}" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,7,0,2">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" x:Name="btnClearAllManuscriptIgnored" Style="{StaticResource GhostButton}" Foreground="{DynamicResource PanePriority}" FontSize="11" Padding="5,1" Content="全部清空" Click="ClearManuscriptIgnored_Click"/>
+                                    <TextBlock Text="本稿忽略清单" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+                                    <StackPanel x:Name="manuscriptIgnoredRows"/>
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
                         <TextBlock x:Name="txtModuleHint" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource PaneSecondary}" FontSize="11" Margin="1,7,0,0"/>
                     </StackPanel>
                 </Border>

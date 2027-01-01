@@ -431,6 +431,9 @@ namespace Manuscript_guide.UI
             ignoredSuggestions.Clear();
             persistentIgnoredCount = 0;
             manuscriptIgnoreEntryCount = 0;
+            activeIgnoreDocPath = null;
+            manuscriptIgnoredRows.Children.Clear();
+            panelManuscriptIgnoredDrawer.Visibility = Visibility.Collapsed;
             ResetIssueProgress();
             displayedReview = null;
             batchPicker.Display(null, "");

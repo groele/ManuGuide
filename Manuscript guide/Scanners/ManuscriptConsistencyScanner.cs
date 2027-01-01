@@ -45,15 +45,17 @@ namespace Manuscript_guide.Scanners
         // linear pass can rule out the expensive, independent regex searches.
         // Only necessary characters are tested here. The original patterns
         // still decide all matches inside their normal scannable ranges.
-        private static (bool Draft, bool Error, bool Label, bool Pair) FindSignals(string text)
+        private static (bool Draft, bool Error, bool Label, bool Pair, bool Bracket, bool Paren) FindSignals(string text)
         {
-            bool draft = false, error = false, label = false, pair = false;
+            bool draft = false, error = false, label = false, pair = false, bracket = false, paren = false;
             var token = DocumentScanContext.CurrentToken;
             for (int i = 0; i < text.Length; i++)
             {
                 if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
                 char c = text[i];
                 if (c == '[' || c == '【' || c == 'T' || c == 'F') draft = true;
+                if (c == '[') bracket = true;
+                if (c == '(' || c == '式' || c == 'E' || c == 'e') paren = true;
                 if (c == '!' || c == '！') error = true;
                 if (!label && (c == '图' || c == '表' || (i + 1 < text.Length &&
                     (((c == 'f' || c == 'F') && char.ToLowerInvariant(text[i + 1]) == 'i') ||
@@ -61,9 +63,9 @@ namespace Manuscript_guide.Scanners
                     label = true;
                 if (!pair && (c == '(' || c == ')' || c == '[' || c == ']' || c == '"' ||
                     (c >= '\u2018' && (Opens.IndexOf(c) >= 0 || Closes.IndexOf(c) >= 0)))) pair = true;
-                if (draft && error && label && pair) break;
+                if (draft && error && label && pair && bracket && paren) break;
             }
-            return (draft, error, label, pair);
+            return (draft, error, label, pair, bracket, paren);
         }
 
         internal sealed class Marker
@@ -233,6 +235,18 @@ namespace Manuscript_guide.Scanners
 
             if (spellingConsistency)
                 CheckSpellingVariantConsistency(text, Report);
+
+            if (signals.Paren && SettingsManager.IsRuleEnabled(ModuleType, "equation_numbering"))
+                CheckEquationNumbering(text, DocumentScanContext.Current?.Snapshot, Report);
+
+            if ((signals.Label || signals.Bracket) && SettingsManager.IsRuleEnabled(ModuleType, "abstract_citation_ban"))
+                CheckAbstractCitations(text, Report);
+
+            if (signals.Bracket && SettingsManager.IsRuleEnabled(ModuleType, "citation_bracket_format"))
+                CheckCitationBracketFormat(text, Report);
+
+            if (SettingsManager.IsRuleEnabled(ModuleType, "duplicate_bibliography_entry"))
+                CheckDuplicateBibliography(text, DocumentScanContext.Current?.Snapshot, Report);
 
             return issues;
         }
@@ -1399,6 +1413,533 @@ namespace Manuscript_guide.Scanners
                     {
                         report("subfigure_sequence", citeMarker,
                             $"正文引用了 {figLabel}({p})，但对应图注中未识别到子图 ({p})，请核对子图编号。");
+                    }
+                }
+            }
+        }
+
+        // ===== Equation Numbering, Abstract Citations, Citation Brackets & Duplicate Bibliography =====
+
+        private static readonly Regex DisplayEquationTagRegex = new Regex(
+            @"\([ \t\u00A0]*(?<id>(?:S-?)?[1-9][0-9]{0,2})[ \t\u00A0]*\)[ \t\u00A0\u3000]*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex EquationCiteRegex = new Regex(
+            @"(?:(?<![A-Za-z0-9_])(?<label>Equations?|Eqs?\.?)|(?<cn>公式|式))" + Space + @"{0,4}" +
+            @"(?<paren>\()?" + Space + @"{0,2}(?<id>(?:S-?)?[1-9][0-9]{0,2})(?(paren)" + Space + @"{0,2}\)|(?![A-Za-z0-9_]|[.．][0-9]))" +
+            @"(?:" + Space + @"{0,4}" + Separator + Space + @"{0,4}(?<op>\()?(?<id>(?:S-?)?[1-9][0-9]{0,2})(?(op)\)|(?![A-Za-z0-9_]|[.．][0-9]))){0,16}",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex AbstractBracketCiteRegex = new Regex(
+            @"\[[1-9][0-9]?(?:[ \t]*[,，–—\-][ \t]*[1-9][0-9]?)*\]",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex CitationBracketGroupRegex = new Regex(
+            @"\[(?<body>[1-9][0-9]{0,2}(?:[ \t]*[,，–—\-][ \t]*[1-9][0-9]{0,2})+)\]",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex NonCitationPrefixRegex = new Regex(
+            @"(?:\b(?:eqs?\.?|equations?|figs?\.?|figures?|tables?|intervals?|ranges?|from|between|direction|axis|plane)|区间|晶向|晶面|[=∈])\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex BibEntryStartRegex = new Regex(
+            @"^\s*(?:\[(?<n>[1-9][0-9]{0,3})\]|(?<n>[1-9][0-9]{0,3})[.．、\)）])\s+(?<body>.+)$",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex BibEndHeadingRegex = new Regex(
+            @"\A(?:supplementary|supplemental|supporting\s+information|appendix|acknowledg(?:e)?ments?|figure\s+(?:legends|captions)|tables?|figures?|补充材料|附录|致谢|图注)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex BibDoiRegex = new Regex(
+            @"10\.\d{4,9}/[^\s,;>\]）)。]+",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly Regex BibYearRegex = new Regex(
+            @"(?<!\d)(?:19|20)\d{2}(?!\d)",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
+        private static readonly char[] EquationMathHints = { '\t', '\u0001', '=', '≈', '≠', '≤', '≥', '∝', '→', '⇌', '±', '+', '−' };
+
+        private static bool LooksLikeDisplayEquationLine(string text, int lineStart, int tagStart)
+        {
+            if (tagStart <= lineStart) return false;
+            int mathIdx = text.LastIndexOfAny(EquationMathHints, tagStart - 1, tagStart - lineStart);
+            if (mathIdx < 0) return false;
+            // Require trailing segment after last math marker to stay short (avoid prose sentences ending in "(1)").
+            int asciiWords = 0;
+            bool inWord = false;
+            for (int i = mathIdx + 1; i < tagStart; i++)
+            {
+                char c = text[i];
+                if (IsLatin(c))
+                {
+                    if (!inWord) { asciiWords++; inWord = true; }
+                }
+                else inWord = false;
+            }
+            return asciiWords <= 8;
+        }
+
+        internal static Series[] ReadEquationSeries(string text, System.Threading.CancellationToken token)
+        {
+            var groups = new[] { new Series(), new Series() };
+            if (string.IsNullOrEmpty(text)) return groups;
+            int end = ProtectedRangeService.FindReferencesSectionInText(text, 0, token)?.Start ?? text.Length;
+            IndexEquations(text, 0, end, groups, false, null, token);
+            return groups;
+        }
+
+        private static void IndexEquations(
+            string text,
+            int rangeStart,
+            int rangeEnd,
+            Series[] groups,
+            bool evidenceOnly,
+            Action<int, Marker> onDuplicate,
+            System.Threading.CancellationToken token)
+        {
+            // 1. Display equation tags at end of lines
+            int pos = rangeStart;
+            while (pos < rangeEnd)
+            {
+                token.ThrowIfCancellationRequested();
+                int lineEnd = text.IndexOfAny(LineEnds, pos, rangeEnd - pos);
+                int stop = lineEnd < 0 ? rangeEnd : lineEnd;
+                if (stop > pos)
+                {
+                    int tailStart = Math.Max(pos, stop - 24);
+                    var tagMatch = DisplayEquationTagRegex.Match(text, tailStart, stop - tailStart);
+                    if (tagMatch.Success && LooksLikeDisplayEquationLine(text, pos, tagMatch.Index))
+                    {
+                        var idGroup = tagMatch.Groups["id"];
+                        int num = ParseSeriesNumber(idGroup.Value, out bool isSupp);
+                        var group = groups[isSupp ? 1 : 0];
+                        if (evidenceOnly)
+                        {
+                            group.VisibleCaptions.Add(num);
+                        }
+                        else
+                        {
+                            var marker = new Marker { Start = tagMatch.Index, Length = tagMatch.Length, Number = num };
+                            if (group.Captions.ContainsKey(num))
+                            {
+                                group.Duplicates.Add(marker);
+                                onDuplicate?.Invoke(isSupp ? 1 : 0, marker);
+                            }
+                            else
+                            {
+                                group.Captions.Add(num, marker);
+                                group.OrderedCaptions.Add(marker);
+                            }
+                        }
+                    }
+                }
+                if (lineEnd < 0) break;
+                pos = lineEnd + 1;
+            }
+
+            // 2. Body equation references
+            for (var match = EquationCiteRegex.Match(text, rangeStart, rangeEnd - rangeStart); match.Success; match = match.NextMatch())
+            {
+                token.ThrowIfCancellationRequested();
+                var ids = match.Groups["id"].Captures;
+                var seps = match.Groups["sep"].Captures;
+                int previous = 0;
+                bool supplement = false;
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    var id = ids[i];
+                    int num = ParseSeriesNumber(id.Value, out bool explicitS);
+                    if (explicitS) { supplement = true; previous = 0; }
+                    var group = groups[supplement ? 1 : 0];
+                    int from = num;
+                    if (previous != 0 && i - 1 < seps.Count && "–—-至到tT".IndexOf(seps[i - 1].Value[0]) >= 0)
+                    {
+                        if (num > previous && num - previous <= 30) from = previous + 1;
+                        else group.AmbiguousRange = true;
+                    }
+                    for (int n = from; n <= num; n++)
+                    {
+                        if (evidenceOnly) group.VisibleReferences.Add(n);
+                        else if (!group.References.ContainsKey(n))
+                        {
+                            int start = i == 0 || n != num ? match.Index : id.Index;
+                            var refMarker = new Marker { Start = start, Length = id.Index + id.Length - start, Number = n };
+                            group.References.Add(n, refMarker);
+                            group.OrderedReferences.Add(refMarker);
+                        }
+                    }
+                    previous = num;
+                }
+            }
+        }
+
+        private static void CheckEquationNumbering(string text, DocumentSnapshot snapshot, Action<string, Marker, string> report)
+        {
+            var token = DocumentScanContext.CurrentToken;
+            var groups = new[] { new Series(), new Series() };
+            var dupReports = new List<(int Series, Marker Marker)>();
+            var styleBuckets = new Dictionary<string, List<Marker>>(StringComparer.Ordinal);
+            var styleOrder = new List<string>();
+
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                token.ThrowIfCancellationRequested();
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                if (end <= start) continue;
+
+                IndexEquations(text, start, end, groups, false, (s, m) => dupReports.Add((s, m)), token);
+
+                // Track mid-sentence English equation reference style: "Eq. (1)" vs "Eq. 1" vs "Equation (1)"
+                for (var m = EquationCiteRegex.Match(text, start, end - start); m.Success; m = m.NextMatch())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!m.Groups["label"].Success) continue;
+                    string label = m.Groups["label"].Value;
+                    bool isPlural = label.StartsWith("Eqs", StringComparison.Ordinal) || label.StartsWith("Equations", StringComparison.Ordinal);
+                    if (isPlural) continue;
+                    if (IsSentenceInitial(text, m.Groups["label"].Index) && label == "Equation") continue;
+                    string styleKey = label + (m.Groups["paren"].Success ? " (n)" : " n");
+                    if (!styleBuckets.TryGetValue(styleKey, out var list))
+                    {
+                        list = new List<Marker>();
+                        styleBuckets[styleKey] = list;
+                        styleOrder.Add(styleKey);
+                    }
+                    list.Add(new Marker { Start = m.Index, Length = m.Length });
+                }
+            }
+
+            if (snapshot != null && !string.IsNullOrEmpty(snapshot.SourceText) &&
+                text.IndexOf('\u0001') >= 0 && snapshot.SourceText != text)
+            {
+                int refEnd = ProtectedRangeService.FindReferencesSectionInText(snapshot.SourceText, 0, token)?.Start ?? snapshot.SourceText.Length;
+                IndexEquations(snapshot.SourceText, 0, refEnd, groups, true, null, token);
+            }
+
+            foreach (var dup in dupReports)
+            {
+                string prefix = dup.Series == 1 ? "S" : "";
+                report("equation_numbering", dup.Marker, $"独立公式编号 ({prefix}{dup.Marker.Number}) 重复出现，请核对公式序号。");
+            }
+
+            for (int s = 0; s < groups.Length; s++)
+            {
+                var group = groups[s];
+                string prefix = s == 1 ? "S" : "";
+                int last = 0;
+                foreach (var eq in group.OrderedCaptions)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (last > 0)
+                    {
+                        if (eq.Number < last)
+                            report("equation_numbering", eq, $"公式编号倒序：上一个为 ({prefix}{last})，当前为 ({prefix}{eq.Number})。");
+                        else if (eq.Number > last + 1 && !group.Captions.ContainsKey(eq.Number - 1) && !group.VisibleCaptions.Contains(eq.Number - 1))
+                            report("equation_numbering", eq, $"公式编号从 ({prefix}{last}) 跳至 ({prefix}{eq.Number})，疑似漏编公式序号。");
+                    }
+                    last = eq.Number;
+                }
+
+                if (group.Captions.Count > 0)
+                {
+                    foreach (var pair in group.References)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!group.Captions.ContainsKey(pair.Key) && !group.VisibleCaptions.Contains(pair.Key))
+                            report("equation_numbering", pair.Value, $"正文引用了公式 ({prefix}{pair.Key})，但未在文中识别到对应公式编号。");
+                    }
+                }
+            }
+
+            ReportMajorityMismatch("equation_numbering", styleBuckets, styleOrder, report,
+                (pref, prefCount, varName, varCount) =>
+                    $"全文句中公式引用写法混用：主要为 “{pref}”（{prefCount} 处），此处为 “{varName}”（{varCount} 处），建议统一。");
+        }
+
+        private static void CheckAbstractCitations(string text, Action<string, Marker, string> report)
+        {
+            var abstractSpans = ProtectedRangeService.FindAbstractSpans(text);
+            if (abstractSpans.Count == 0) return;
+
+            var token = DocumentScanContext.CurrentToken;
+            foreach (var absSpan in abstractSpans)
+            {
+                foreach (var scanSpan in DocumentScanContext.GetScannableSpans(text))
+                {
+                    int start = Math.Max(absSpan.Start, scanSpan.Start);
+                    int end = Math.Min(absSpan.End, scanSpan.End);
+                    if (end <= start) continue;
+
+                    for (var m = AbstractBracketCiteRegex.Match(text, start, end - start); m.Success; m = m.NextMatch())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int preStart = Math.Max(start, m.Index - 20);
+                        if (NonCitationPrefixRegex.IsMatch(text.Substring(preStart, m.Index - preStart))) continue;
+                        report("abstract_citation_ban", new Marker { Start = m.Index, Length = m.Length },
+                            $"摘要中出现文献引用角标 “{m.Value}”。多数期刊要求摘要独立成篇，不引用文献。");
+                    }
+
+                    for (var m = Labels.Match(text, start, end - start); m.Success; m = m.NextMatch())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        report("abstract_citation_ban", new Marker { Start = m.Index, Length = m.Length },
+                            $"摘要中出现图表引用 “{m.Value}”。多数期刊要求摘要独立成篇，不引用正文图表。");
+                    }
+                }
+            }
+        }
+
+        private static string FormatCompressedCitations(List<int> sortedDistinct)
+        {
+            var parts = new List<string>();
+            int i = 0;
+            while (i < sortedDistinct.Count)
+            {
+                int start = sortedDistinct[i];
+                int end = start;
+                while (i + 1 < sortedDistinct.Count && sortedDistinct[i + 1] == end + 1)
+                {
+                    i++;
+                    end = sortedDistinct[i];
+                }
+                if (end - start >= 2) parts.Add($"{start}–{end}");
+                else if (end == start + 1) { parts.Add(start.ToString(CultureInfo.InvariantCulture)); parts.Add(end.ToString(CultureInfo.InvariantCulture)); }
+                else parts.Add(start.ToString(CultureInfo.InvariantCulture));
+                i++;
+            }
+            return "[" + string.Join(", ", parts) + "]";
+        }
+
+        private static void CheckCitationBracketFormat(string text, Action<string, Marker, string> report)
+        {
+            var token = DocumentScanContext.CurrentToken;
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                if (end - start < 5) continue;
+
+                for (var m = CitationBracketGroupRegex.Match(text, start, end - start); m.Success; m = m.NextMatch())
+                {
+                    token.ThrowIfCancellationRequested();
+                    int preStart = Math.Max(start, m.Index - 20);
+                    if (NonCitationPrefixRegex.IsMatch(text.Substring(preStart, m.Index - preStart))) continue;
+
+                    string body = m.Groups["body"].Value;
+                    string[] rawTokens = body.Split(',', '，');
+                    var expanded = new List<int>();
+                    bool valid = true;
+                    bool outOfOrder = false;
+                    bool uncompressedRun = false;
+                    int prev = 0;
+                    int singletonRun = 0;
+                    int prevSingleton = -1;
+
+                    foreach (string rawTok in rawTokens)
+                    {
+                        string tok = rawTok.Trim();
+                        int dashIdx = tok.IndexOfAny(new[] { '–', '—', '-' });
+                        if (dashIdx > 0)
+                        {
+                            singletonRun = 0;
+                            prevSingleton = -1;
+                            if (!int.TryParse(tok.Substring(0, dashIdx).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int a) ||
+                                !int.TryParse(tok.Substring(dashIdx + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int b) ||
+                                b < a || b - a > 50)
+                            {
+                                valid = false;
+                                break;
+                            }
+                            if (a <= prev) outOfOrder = true;
+                            for (int n = a; n <= b; n++) expanded.Add(n);
+                            prev = b;
+                        }
+                        else
+                        {
+                            if (!int.TryParse(tok, NumberStyles.None, CultureInfo.InvariantCulture, out int n))
+                            {
+                                valid = false;
+                                break;
+                            }
+                            if (n <= prev) outOfOrder = true;
+                            if (prevSingleton >= 0 && n == prevSingleton + 1)
+                            {
+                                singletonRun++;
+                                if (singletonRun >= 3) uncompressedRun = true;
+                            }
+                            else
+                            {
+                                singletonRun = 1;
+                            }
+                            prevSingleton = n;
+                            expanded.Add(n);
+                            prev = n;
+                        }
+                    }
+
+                    if (!valid || (!outOfOrder && !uncompressedRun)) continue;
+                    var sortedDistinct = expanded.Distinct().OrderBy(x => x).ToList();
+                    string suggestion = FormatCompressedCitations(sortedDistinct);
+                    string reason = outOfOrder
+                        ? $"文献角标 “{m.Value}” 存在乱序或重复编号，建议整理为 “{suggestion}”。"
+                        : $"连续文献角标 “{m.Value}” 未压缩为范围，建议合并为 “{suggestion}”。";
+                    report("citation_bracket_format", new Marker { Start = m.Index, Length = m.Length }, reason);
+                }
+            }
+        }
+
+        internal sealed class DuplicateBibInfo
+        {
+            public int FirstNum;
+            public int DupNum;
+            public int DupLineStart;
+            public int DupLineLen;
+            public string DupSnippet;
+            public bool SameDoi;
+        }
+
+        internal static List<DuplicateBibInfo> FindDuplicateBibliographyEntries(string fullText, System.Threading.CancellationToken token)
+        {
+            var results = new List<DuplicateBibInfo>();
+            if (string.IsNullOrEmpty(fullText)) return results;
+            var refSection = ProtectedRangeService.FindReferencesSectionInText(fullText, 0, token);
+            if (refSection == null) return results;
+
+            var byDoi = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var byTitle = new Dictionary<string, (int Num, string Year)>(StringComparer.Ordinal);
+
+            int pos = refSection.Start;
+            bool skippedHeading = false;
+            while (pos < fullText.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int lineEnd = fullText.IndexOfAny(LineEnds, pos);
+                int stop = lineEnd < 0 ? fullText.Length : lineEnd;
+                string line = fullText.Substring(pos, stop - pos);
+                string trimmed = line.Trim();
+
+                if (trimmed.Length > 0)
+                {
+                    if (!skippedHeading)
+                    {
+                        skippedHeading = true;
+                    }
+                    else if (trimmed.Length <= 80 && BibEndHeadingRegex.IsMatch(trimmed))
+                    {
+                        break;
+                    }
+                    else
+                    {
+                        var m = BibEntryStartRegex.Match(line);
+                        if (m.Success && int.TryParse(m.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int entryNum))
+                        {
+                            string body = m.Groups["body"].Value.Trim();
+                            var doiMatch = BibDoiRegex.Match(body);
+                            string doi = doiMatch.Success ? doiMatch.Value.TrimEnd('.', ',', ';', ')', '）').ToLowerInvariant() : null;
+                            if (doi != null)
+                            {
+                                if (byDoi.TryGetValue(doi, out int firstDoiNum) && firstDoiNum != entryNum)
+                                {
+                                    results.Add(new DuplicateBibInfo
+                                    {
+                                        FirstNum = firstDoiNum,
+                                        DupNum = entryNum,
+                                        DupLineStart = pos,
+                                        DupLineLen = Math.Min(trimmed.Length, 80),
+                                        DupSnippet = trimmed.Length > 80 ? trimmed.Substring(0, 80) + "…" : trimmed,
+                                        SameDoi = true
+                                    });
+                                }
+                                else byDoi[doi] = entryNum;
+                            }
+                            else
+                            {
+                                string cleaned = Regex.Replace(body, @"https?://\S+", " ", RegexOptions.IgnoreCase);
+                                string bestSeg = cleaned;
+                                foreach (string seg in cleaned.Split('.'))
+                                {
+                                    int letters = seg.Count(IsLatin);
+                                    if (letters >= 25 && letters > bestSeg.Count(IsLatin) * 0.4 && seg.Length >= 30)
+                                    {
+                                        if (seg.Length > bestSeg.Length || bestSeg == cleaned) bestSeg = seg;
+                                    }
+                                }
+                                string key = new string(bestSeg.Where(c => char.IsLetter(c)).Select(char.ToLowerInvariant).ToArray());
+                                int minLen = key.Any(c => c >= '\u4e00' && c <= '\u9fff') ? 12 : 30;
+                                if (key.Length >= minLen)
+                                {
+                                    var yearMatch = BibYearRegex.Match(body);
+                                    string year = yearMatch.Success ? yearMatch.Value : "";
+                                    if (byTitle.TryGetValue(key, out var existing) && existing.Num != entryNum &&
+                                        (string.IsNullOrEmpty(year) || string.IsNullOrEmpty(existing.Year) || year == existing.Year))
+                                    {
+                                        results.Add(new DuplicateBibInfo
+                                        {
+                                            FirstNum = existing.Num,
+                                            DupNum = entryNum,
+                                            DupLineStart = pos,
+                                            DupLineLen = Math.Min(trimmed.Length, 80),
+                                            DupSnippet = trimmed.Length > 80 ? trimmed.Substring(0, 80) + "…" : trimmed,
+                                            SameDoi = false
+                                        });
+                                    }
+                                    else if (!byTitle.ContainsKey(key))
+                                    {
+                                        byTitle[key] = (entryNum, year);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (lineEnd < 0) break;
+                pos = lineEnd + 1;
+            }
+            return results;
+        }
+
+        private static void CheckDuplicateBibliography(string text, DocumentSnapshot snapshot, Action<string, Marker, string> report)
+        {
+            var token = DocumentScanContext.CurrentToken;
+            string source = snapshot != null && !string.IsNullOrEmpty(snapshot.SourceText) ? snapshot.SourceText : text;
+            var dups = FindDuplicateBibliographyEntries(source, token);
+            if (dups.Count == 0) return;
+
+            var scannable = DocumentScanContext.GetScannableSpans(text);
+            foreach (var dup in dups)
+            {
+                token.ThrowIfCancellationRequested();
+                string reason = dup.SameDoi
+                    ? $"参考文献 [{dup.FirstNum}] 与 [{dup.DupNum}] 具有相同 DOI，疑似重复收录同一篇文献。"
+                    : $"参考文献 [{dup.FirstNum}] 与 [{dup.DupNum}] 题名/内容高度重合，疑似重复收录同一篇文献。";
+
+                bool anchored = false;
+                if (dup.DupLineStart + dup.DupLineLen <= text.Length)
+                {
+                    foreach (var sp in scannable)
+                    {
+                        if (dup.DupLineStart >= sp.Start && dup.DupLineStart + dup.DupLineLen <= sp.End)
+                        {
+                            report("duplicate_bibliography_entry", new Marker { Start = dup.DupLineStart, Length = dup.DupLineLen }, reason);
+                            anchored = true;
+                            break;
+                        }
+                    }
+                }
+                if (anchored) continue;
+
+                // When References is protected, anchor the warning to the body citation of the duplicate number.
+                var citeRx = new Regex($@"\[(?:[^\]]*,\s*)?{dup.DupNum}(?:\s*,[^\]]*)?\]", RegexOptions.CultureInvariant, DocumentScanContext.MatchTimeout);
+                foreach (var sp in scannable)
+                {
+                    var m = citeRx.Match(text, Math.Max(0, sp.Start), Math.Max(0, Math.Min(text.Length, sp.End) - Math.Max(0, sp.Start)));
+                    if (m.Success)
+                    {
+                        report("duplicate_bibliography_entry", new Marker { Start = m.Index, Length = m.Length }, reason);
+                        break;
                     }
                 }
             }

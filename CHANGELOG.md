@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.5.0 - 2027-01-01
+
+- Add **equation numbering closure & sidebar board** (`consistency.equation_numbering`): detect duplicate, reversed, and skipped display equation tags (`(1)`, `(S1)`), body citations missing definitions (`Eq. (1)`, `Equation 2`, `式(1)`), and mixed mid-sentence `Eq. (n)` vs `Eq. n` style; integrate `公式` / `补充公式` capsule boards into the Figures & Subfigure sidebar.
+- Add **statistical & precision checks** (`DataValueScanner`): `data.statistical_p_value` (`p = 0.000`, out-of-range `[0, 1]`, spacing around operators, `p`/`P` casing mix), `data.plus_minus_precision` (mean ± error decimal alignment), `data.percent_range_consistency` (`10–20%` vs `10%–20%`), and `data.thousand_separator_consistency` (`10,000` vs `50000`).
+- Add **degree & temperature homoglyph normalization** (`punc.degree_prime_homoglyph`): convert `º` (`U+00BA`), `˚` (`U+02DA`), `∘` (`U+2218`), and English-context `℃`/`℉` to standard `°` / `°C` / `°F`.
+- Add **abstract independence checks** (`ProtectedRangeService.FindAbstractSpans`): `cap.abstract_acronym_independence` (allow one definition in abstract + one redefinition in body; flag single-use abstract acronyms and missing body redefinitions including common acronyms like `SEM`/`AFM`) and `consistency.abstract_citation_ban` (flag `[1]` and `Fig. 1` inside abstracts).
+- Add **bibliography & citation bracket checks**: `consistency.citation_bracket_format` (flag unsorted, duplicate, or uncompressed `[1, 2, 3]` -> `[1–3]` bracket citations) and `consistency.duplicate_bibliography_entry` (flag duplicate DOI or normalized title entries in `References`, integrated into `ManuscriptInsights.Citations`).
+- Add collapsible **per-manuscript ignore list drawer** in the task pane allowing users to inspect and remove individual ignored entries without clearing the whole list.
+- Add repository `.gitattributes` (explicit CRLF/LF/binary normalization) and `.github/workflows/ci.yml` offline CI workflow on `windows-latest`.
+- Align `ManuGuide.Core` and `ManuGuide.Cli` at `4.5.0`.
+
 ## v4.4.0 - 2026-12-31
 
 - Upgrade the Figures & References (`panelFigures`) sidebar into an interactive **Figure & Subfigure Numbering Board** covering all 6 series (`主图`, `主表`, `支撑图`, `支撑表`, `Extended Data 图`, `Extended Data 表`).

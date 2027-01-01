@@ -506,6 +506,154 @@ namespace ManuscriptGuide.RegressionTests
                 sta.Join();
                 if (wpfError != null) throw new InvalidOperationException("WPF figure board test failed: " + wpfError.Message, wpfError);
             });
+
+            Run("Statistical p-value, plus-minus precision, percent/thousand consistency and degree homoglyphs", () =>
+            {
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var pHits = ScanText("data", "Results showed p = 0.000, p = 1.4, p<0.05, and P < 0.01 vs p < 0.01, plus power P = 100 W.")
+                        .Where(i => i.Subtype == "StatisticalPValue").ToArray();
+                    AssertTrue(pHits.Any(i => i.OriginalText == "p = 0.000" && i.Desc.Contains("0.001")), "missing p = 0.000 warning");
+                    AssertTrue(pHits.Any(i => i.OriginalText == "p = 1.4" && i.Desc.Contains("[0, 1]")), "missing p > 1 warning");
+                    AssertTrue(pHits.Any(i => i.OriginalText == "p<0.05"), "missing p<0.05 spacing warning");
+                    AssertTrue(!pHits.Any(i => i.OriginalText.Contains("100")), "physics power P = 100 W misflagged as p-value");
+
+                    var pmHits = ScanText("data", "Mean values were 12.5 ± 0.34 and 15 ± 0.2, while 12.5 ± 0.3 is aligned.")
+                        .Where(i => i.Subtype == "PlusMinusPrecision").Select(i => i.OriginalText).ToArray();
+                    AssertTrue(pmHits.Contains("12.5 ± 0.34") && pmHits.Contains("15 ± 0.2") && !pmHits.Contains("12.5 ± 0.3"),
+                        "plus-minus precision mismatch check failed: " + string.Join(", ", pmHits));
+
+                    var pctHits = ScanText("data", "Yield was 10–20%, 30–40%, and once 50%–60%.")
+                        .Where(i => i.Subtype == "PercentRangeConsistency").ToArray();
+                    AssertTrue(pctHits.Length == 1 && pctHits[0].OriginalText == "50%–60%", "expected minority percent range 50%–60%");
+
+                    var thHits = ScanText("data", "Counts reached 10,000, 20,000, and 50000.")
+                        .Where(i => i.Subtype == "ThousandSeparatorConsistency").ToArray();
+                    AssertTrue(thHits.Length == 1 && thHits[0].OriginalText == "50000", "expected minority ungrouped number 50000");
+
+                    var degHits = ScanText("punc", "The angle was 90º and temperature was 25 ºC and 300℃ in air.")
+                        .Where(i => i.Subtype == "DegreeHomoglyph").ToArray();
+                    AssertTrue(degHits.Count(i => i.RecommendFix == "\u00B0") == 2 &&
+                        degHits.Any(i => i.OriginalText == "℃" && i.RecommendFix == "°C"),
+                        "expected degree homoglyph fixes for º and ℃");
+                }
+            });
+
+            Run("Abstract acronym independence and abstract citation ban", () =>
+            {
+                const string text =
+                    "Abstract\r" +
+                    "We used scanning electron microscopy (SEM) and atomic force microscopy (AFM) in this work. SEM images were clear. See Fig. 1 and [1].\r" +
+                    "Keywords: microscopy\r" +
+                    "Introduction\r" +
+                    "Here SEM is applied again without redefinition.\r";
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var capHits = ScanText("cap", text).Where(i => i.Subtype == "AbstractAcronymIndependence").ToArray();
+                    AssertTrue(capHits.Any(i => i.OriginalText.Contains("(AFM)") && i.Desc.Contains("仅出现 1 次")),
+                        "expected single-use abstract acronym AFM warning");
+                    AssertTrue(capHits.Any(i => i.OriginalText == "SEM" && i.Desc.Contains("重新定义")),
+                        "expected missing body redefinition warning for SEM");
+
+                    var banHits = ScanText("consistency", text).Where(i => i.Subtype == "abstract_citation_ban").ToArray();
+                    AssertTrue(banHits.Any(i => i.OriginalText == "[1]") && banHits.Any(i => i.OriginalText == "Fig. 1"),
+                        "expected abstract citation ban warnings for [1] and Fig. 1");
+                }
+            });
+
+            Run("Equation numbering closure/board, bracket citation compression and duplicate bibliography detection", () =>
+            {
+                const string eqText =
+                    "As shown in Eq. (1), Eq. (2), Eq. 4, and Eq. (5):\r" +
+                    "E = m c^2\t(1)\r" +
+                    "F = m a\t(3)\r" +
+                    "V = I R\t(3)\r" +
+                    "G = k T\t(4)\r" +
+                    "See also [1, 2, 3] and [5, 2, 8] and [1, 2].\r" +
+                    "References\r" +
+                    "[1] Smith A. Highly accurate synthesis of layered transition metal dichalcogenides. Nature. 2024.\r" +
+                    "[2] Smith A. Highly accurate synthesis of layered transition metal dichalcogenides. Nature. 2024.\r";
+                using (SettingsManager.UseReadSnapshot(new PluginSettings()))
+                {
+                    var issues = ScanText("consistency", eqText);
+                    var eqHits = issues.Where(i => i.Subtype == "equation_numbering").ToArray();
+                    AssertTrue(eqHits.Any(i => i.Desc.Contains("重复")), "expected duplicate equation (3)");
+                    AssertTrue(eqHits.Any(i => i.Desc.Contains("跳至")), "expected skipped equation (1)->(3)");
+                    AssertTrue(eqHits.Any(i => i.Desc.Contains("(5)")), "expected missing equation (5)");
+                    AssertTrue(eqHits.Any(i => i.Desc.Contains("混用")), "expected mixed Eq. (n) vs Eq. n style");
+
+                    var citeHits = issues.Where(i => i.Subtype == "citation_bracket_format").ToArray();
+                    AssertTrue(citeHits.Any(i => i.OriginalText == "[1, 2, 3]" && i.Desc.Contains("[1–3]")),
+                        "expected [1, 2, 3] -> [1–3] compression warning");
+                    AssertTrue(citeHits.Any(i => i.OriginalText == "[5, 2, 8]" && i.Desc.Contains("[2, 5, 8]")),
+                        "expected [5, 2, 8] -> [2, 5, 8] sort warning");
+                    AssertTrue(!citeHits.Any(i => i.OriginalText == "[1, 2]"), "[1, 2] pair should not be flagged");
+
+                    var dupHits = ManuscriptConsistencyScanner.FindDuplicateBibliographyEntries(eqText, CancellationToken.None);
+                    AssertTrue(dupHits.Count == 1 && dupHits[0].FirstNum == 1 && dupHits[0].DupNum == 2 && !dupHits[0].SameDoi,
+                        "expected title-based duplicate bibliography entry [1] & [2]");
+
+                    var insights = ManuscriptInsights.Read(eqText, true, false, CancellationToken.None);
+                    AssertTrue(insights.FigureBoards.Any(b => b.SeriesName == "公式" &&
+                        b.Slots.Any(s => s.Number == 2 && s.BadgeText == "无式") &&
+                        b.Slots.Any(s => s.Number == 3 && s.BadgeText == "重") &&
+                        b.Slots.Any(s => s.Number == 5 && s.BadgeText == "无式")),
+                        "expected equation board with missing-equation slots (2),(5) and duplicate slot (3)");
+                    AssertTrue(insights.Citations.Any(c => c.Title.Contains("重复收录")),
+                        "expected duplicate bibliography finding in ManuscriptInsights citations");
+                }
+            });
+
+            Run("TaskPane manuscript ignore drawer lists entries and removes individual items without clearing others", () =>
+            {
+                string root = Path.Combine(Path.GetTempPath(), "mg-drawer-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(root);
+                try
+                {
+                    string docPath = Path.Combine(root, "manuscript.docx");
+                    string recovery = Path.Combine(root, "Recovery");
+                    File.WriteAllBytes(docPath, new byte[] { 1, 2, 3, 4 });
+                    ManuscriptIgnoreStore.Add(docPath, new IssueItem { RuleId = "data.value_unit_spacing", OriginalText = "3M" }, recovery);
+                    ManuscriptIgnoreStore.Add(docPath, new IssueItem { RuleId = "cap.acronym_definition", OriginalText = "MOF" }, recovery);
+
+                    Exception wpfError = null;
+                    var sta = new System.Threading.Thread(() =>
+                    {
+                        try
+                        {
+                            var pane = new Manuscript_guide.UI.TaskPaneWPFControl();
+                            try
+                            {
+                                pane.DisplayManuscriptIgnoresForTest(docPath, recovery);
+                                var drawer = (System.Windows.Controls.Border)pane.FindName("panelManuscriptIgnoredDrawer");
+                                var rows = (System.Windows.Controls.StackPanel)pane.FindName("manuscriptIgnoredRows");
+                                var toggleBtn = (System.Windows.Controls.Button)pane.FindName("btnClearManuscriptIgnored");
+                                AssertTrue(drawer.Visibility == System.Windows.Visibility.Visible && rows.Children.Count == 2,
+                                    "expected drawer visible with 2 entries");
+                                AssertTrue(((string)toggleBtn.Content).Contains("(2)"), "expected toggle count (2)");
+
+                                // Click remove on the first row only.
+                                var firstRow = (System.Windows.Controls.DockPanel)rows.Children[0];
+                                var removeBtn = firstRow.Children.OfType<System.Windows.Controls.Button>().Single();
+                                removeBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+
+                                AssertEqual(1, rows.Children.Count, "expected 1 remaining row after single remove");
+                                AssertEqual(1, ManuscriptIgnoreStore.Load(docPath, recovery).Count, "expected 1 remaining persisted entry");
+                            }
+                            finally { pane.Shutdown(); }
+                        }
+                        catch (Exception ex) { wpfError = ex; }
+                    });
+                    sta.SetApartmentState(System.Threading.ApartmentState.STA);
+                    sta.Start();
+                    sta.Join();
+                    if (wpfError != null) throw new InvalidOperationException("WPF ignore drawer test failed: " + wpfError.Message, wpfError);
+                }
+                finally
+                {
+                    if (Directory.Exists(root)) Directory.Delete(root, true);
+                }
+            });
         }
     }
 }

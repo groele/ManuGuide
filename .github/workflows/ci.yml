@@ -1,0 +1,87 @@
+name: Offline CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache private Office build packages
+        uses: actions/cache@v4
+        with:
+          path: obj/OfficeBuild/Packages
+          key: officebuild-packages-${{ hashFiles('Tools/Prepare-OfficeBuild.ps1') }}
+
+      - name: Prepare private Office build toolchain
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Tools\Prepare-OfficeBuild.ps1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build Core, CLI, Add-in, RegressionTests and Setup check
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = $PWD.Path
+          $tools = Join-Path $root 'obj\OfficeBuild'
+          $msBuildExe = Join-Path $tools 'MSBuild\Current\Bin\MSBuild.exe'
+          $refs = Join-Path $tools 'Common7\IDE\ReferenceAssemblies\v4.0'
+          $vsTools = Join-Path $tools 'MSBuild\Microsoft\VisualStudio\v17.0'
+          $roslyn = Join-Path $tools 'Roslyn\tasks\net472'
+          $framework = Join-Path $tools 'Framework\build'
+          $env:ReferencePath = "$refs;$refs\Office15"
+          $env:TargetFrameworkRootPath = $framework + '\'
+          $common = @(
+            '/nologo', '/nr:false', '/v:minimal',
+            '/p:Configuration=Release', '/p:Platform=AnyCPU',
+            '/p:ManuGuidePackageOnly=true',
+            '/p:UseSharedCompilation=false', '/p:SignManifests=false',
+            "/p:VSToolsPath=$vsTools", "/p:RoslynTargetsPath=$roslyn", "/p:CscToolPath=$roslyn",
+            '/p:LangVersion=latest', "/p:FrameworkPathOverride=$framework\.NETFramework\v4.7.2",
+            '/p:VisualStudioVersion=17.0'
+          )
+
+          & $msBuildExe "$root\Tools\ManuGuide.Cli\ManuGuide.Cli.csproj" @common
+          if ($LASTEXITCODE -ne 0) { throw "ManuGuide.Cli build failed" }
+
+          $buildOut = & $msBuildExe "$root\Manuscript guide\Manuscript guide.csproj" /t:CoreBuild @common 2>&1
+          $csErrors = @($buildOut | Where-Object { $_ -match 'error CS|error MSB' })
+          if ($csErrors.Count -gt 0) {
+            $csErrors | ForEach-Object { Write-Host $_ }
+            throw "Manuscript guide build failed"
+          }
+
+          & $msBuildExe "$root\Tests\ManuscriptGuide.RegressionTests\ManuscriptGuide.RegressionTests.csproj" @common /p:BuildProjectReferences=false
+          if ($LASTEXITCODE -ne 0) { throw "RegressionTests build failed" }
+          Copy-Item -LiteralPath "$root\Manuscript guide\bin\Release\Manuscript guide.dll" -Destination "$root\Tests\ManuscriptGuide.RegressionTests\bin\Release\Manuscript guide.dll" -Force
+
+          $cscExe = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $tmpSetup = Join-Path $env:RUNNER_TEMP 'ManuGuideSetup.ci.exe'
+          & $cscExe /nologo /target:winexe /out:$tmpSetup /r:System.Windows.Forms.dll /r:System.dll /r:System.Core.dll /r:System.Xml.dll /r:System.Xml.Linq.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$root\Tools\ManuGuideSetup.cs"
+          if ($LASTEXITCODE -ne 0) { throw "ManuGuideSetup.cs compile check failed" }
+          Remove-Item -LiteralPath $tmpSetup -Force -ErrorAction SilentlyContinue
+
+      - name: Run offline regression suites and CLI tests
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = "$PWD\Tests\ManuscriptGuide.RegressionTests\bin\Release\ManuscriptGuide.RegressionTests.exe"
+          foreach ($suite in @('--remediation', '--backup', '--workspace', '--journal-workflow')) {
+            Write-Host "=== $suite ==="
+            & $exe $suite
+            if ($LASTEXITCODE -ne 0) { throw "Suite $suite failed ($LASTEXITCODE)" }
+          }
+          Write-Host "=== Tests\test_cli.py ==="
+          python Tests\test_cli.py
+          if ($LASTEXITCODE -ne 0) { throw "test_cli.py failed ($LASTEXITCODE)" }

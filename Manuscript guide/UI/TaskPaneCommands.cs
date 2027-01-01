@@ -275,6 +275,8 @@ namespace Manuscript_guide.UI
         private readonly Stack<IssueItem> ignoredSuggestions = new Stack<IssueItem>();
         private int persistentIgnoredCount;
         private int manuscriptIgnoreEntryCount;
+        private string activeIgnoreDocPath;
+        private string activeIgnoreRecoveryDir;
 
         private void GoHome_Click(object sender, RoutedEventArgs e)
         {
@@ -316,16 +318,118 @@ namespace Manuscript_guide.UI
             ShowToast("已恢复上一条忽略的建议。");
         }
 
+        private string ResolveIgnoreDocPath()
+        {
+            if (!string.IsNullOrEmpty(activeIgnoreDocPath)) return activeIgnoreDocPath;
+            try
+            {
+                Word.Document doc = GetActiveDocument();
+                return doc?.FullName;
+            }
+            catch { return null; }
+        }
+
+        private void ToggleManuscriptIgnored_Click(object sender, RoutedEventArgs e)
+        {
+            if (!IsIdle) return;
+            if (panelManuscriptIgnoredDrawer.Visibility == Visibility.Visible)
+            {
+                panelManuscriptIgnoredDrawer.Visibility = Visibility.Collapsed;
+                UpdateReviewControls();
+                return;
+            }
+            string docPath = ResolveIgnoreDocPath();
+            if (!ManuscriptIgnoreStore.CanPersistForPath(docPath)) return;
+            RenderManuscriptIgnoredDrawer(docPath);
+            panelManuscriptIgnoredDrawer.Visibility = Visibility.Visible;
+            UpdateReviewControls();
+        }
+
+        internal void DisplayManuscriptIgnoresForTest(string docPath, string recoveryDir)
+        {
+            activeIgnoreDocPath = docPath;
+            activeIgnoreRecoveryDir = recoveryDir;
+            manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath, recoveryDir).Count;
+            RenderManuscriptIgnoredDrawer(docPath);
+            panelManuscriptIgnoredDrawer.Visibility = manuscriptIgnoreEntryCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateReviewControls();
+        }
+
+        private void RenderManuscriptIgnoredDrawer(string docPath)
+        {
+            manuscriptIgnoredRows.Children.Clear();
+            var entries = ManuscriptIgnoreStore.Load(docPath, activeIgnoreRecoveryDir);
+            manuscriptIgnoreEntryCount = entries.Count;
+            foreach (var entry in entries)
+            {
+                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                var remove = new Button
+                {
+                    Content = "移除",
+                    Style = (Style)FindResource("GhostButton"),
+                    FontSize = 11,
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    ToolTip = "移除此条忽略，保留其他本稿忽略项。"
+                };
+                remove.SetResourceReference(Control.ForegroundProperty, "PaneAccent");
+                string ruleId = entry.RuleId;
+                string original = entry.OriginalText;
+                remove.Click += (s, e) =>
+                {
+                    try
+                    {
+                        ManuscriptIgnoreStore.Remove(docPath, ruleId, original, activeIgnoreRecoveryDir);
+                        foreach (var candidate in currentIssues)
+                        {
+                            if (candidate != null && !candidate.IsFixed && candidate.IsIgnored &&
+                                string.Equals(candidate.RuleId ?? string.Empty, ruleId ?? string.Empty, StringComparison.OrdinalIgnoreCase) &&
+                                string.Equals(candidate.OriginalText ?? string.Empty, original ?? string.Empty, StringComparison.Ordinal))
+                            {
+                                candidate.IsIgnored = false;
+                            }
+                        }
+                        RenderManuscriptIgnoredDrawer(docPath);
+                        if (manuscriptIgnoreEntryCount == 0)
+                            panelManuscriptIgnoredDrawer.Visibility = Visibility.Collapsed;
+                        RefreshReview();
+                        ShowToast($"已移除忽略项 “{original}”。");
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowToast("移除本稿忽略项失败：" + ex.Message);
+                    }
+                };
+                DockPanel.SetDock(remove, Dock.Right);
+                row.Children.Add(remove);
+
+                string ruleTitle = DiagnosticRuleRegistry.FindByKey(entry.RuleId)?.Title ?? entry.RuleId;
+                var label = new TextBlock
+                {
+                    Text = $"{ruleTitle} · “{entry.OriginalText}”",
+                    FontSize = 11.5,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = $"{entry.RuleId} · {entry.OriginalText}"
+                };
+                label.SetResourceReference(TextBlock.ForegroundProperty, "PaneText");
+                row.Children.Add(label);
+                manuscriptIgnoredRows.Children.Add(row);
+            }
+        }
+
         private void ClearManuscriptIgnored_Click(object sender, RoutedEventArgs e)
         {
             if (!IsIdle) return;
             try
             {
-                Word.Document doc = GetActiveDocument();
-                if (doc == null || !ManuscriptIgnoreStore.CanPersistForPath(doc.FullName)) return;
-                int cleared = ManuscriptIgnoreStore.Clear(doc.FullName);
+                string docPath = ResolveIgnoreDocPath();
+                if (!ManuscriptIgnoreStore.CanPersistForPath(docPath)) return;
+                int cleared = ManuscriptIgnoreStore.Clear(docPath, activeIgnoreRecoveryDir);
                 manuscriptIgnoreEntryCount = 0;
                 persistentIgnoredCount = 0;
+                manuscriptIgnoredRows.Children.Clear();
+                panelManuscriptIgnoredDrawer.Visibility = Visibility.Collapsed;
                 RefreshReview();
                 ShowToast($"已清空 {cleared} 条本稿忽略项，重新扫描后将再次检查。");
             }

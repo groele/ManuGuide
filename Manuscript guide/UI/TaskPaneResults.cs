@@ -209,7 +209,9 @@ namespace Manuscript_guide.UI
             btnRestoreIgnored.Content = "恢复忽略 (" + restorable + ")";
             btnClearManuscriptIgnored.Visibility = manuscriptIgnoreEntryCount > 0 ? Visibility.Visible : Visibility.Collapsed;
             btnClearManuscriptIgnored.IsEnabled = idle && manuscriptIgnoreEntryCount > 0;
-            btnClearManuscriptIgnored.Content = "清空本稿忽略 (" + manuscriptIgnoreEntryCount + ")";
+            if (manuscriptIgnoreEntryCount == 0) panelManuscriptIgnoredDrawer.Visibility = Visibility.Collapsed;
+            btnClearManuscriptIgnored.Content = $"本稿忽略 ({manuscriptIgnoreEntryCount}) " +
+                (panelManuscriptIgnoredDrawer.Visibility == Visibility.Visible ? "▴" : "▾");
             btnRescan.IsEnabled = idle && !string.IsNullOrEmpty(currentModuleType);
             btnExportReview.IsEnabled = idle && displayedReview != null && displayedReview.Visible.Count > 0;
             btnRefreshBatch.Visibility = OfferBatchRefresh ? Visibility.Visible : Visibility.Collapsed;

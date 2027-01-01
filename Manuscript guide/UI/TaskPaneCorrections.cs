@@ -183,7 +183,8 @@ namespace Manuscript_guide.UI
 
             try
             {
-                bool added = ManuscriptIgnoreStore.Add(docPath, issue);
+                bool added = ManuscriptIgnoreStore.Add(docPath, issue, activeIgnoreRecoveryDir);
+                activeIgnoreDocPath = docPath;
                 foreach (var candidate in currentIssues)
                 {
                     if (candidate != null && !candidate.IsFixed && !candidate.IsIgnored &&
@@ -193,7 +194,9 @@ namespace Manuscript_guide.UI
                         candidate.IsIgnored = true;
                     }
                 }
-                manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath).Count;
+                manuscriptIgnoreEntryCount = ManuscriptIgnoreStore.Load(docPath, activeIgnoreRecoveryDir).Count;
+                if (panelManuscriptIgnoredDrawer.Visibility == Visibility.Visible)
+                    RenderManuscriptIgnoredDrawer(docPath);
                 UpdatePendingCount();
                 ShowToast(added ? "已加入本稿忽略清单，后续扫描不再提示。" : "该词条已在本稿忽略清单中。");
             }

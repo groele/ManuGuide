@@ -57,11 +57,13 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("punc", "greek_mu_encoding", "微符号编码规范化", "识别 Micro Sign (U+00B5)，建议统一为 Greek Mu (U+03BC)。"),
             new DiagnosticRuleDefinition("punc", "equation_spacing", "公式域前后空格", "检查 Word 公式域与前后英文/数字之间是否缺失半角空格。"),
             new DiagnosticRuleDefinition("punc", "equation_terminal_punctuation", "公式结尾标点", "检查公式作为句子结尾时是否遗漏句号、逗号等标点。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("punc", "degree_prime_homoglyph", "度符号与温度形近符规范", "将误用的阳性序数符 º (U+00BA)、圆圈符 ˚/∘ 及单字符 ℃/℉ 规范为标准度符号 ° (U+00B0) 与 °C/°F。"),
 
             new DiagnosticRuleDefinition("cap", "acronym_definition", "缩写首次定义", "检查缩写是否首次定义、是否重复定义、是否先使用后定义。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("cap", "casing_consistency", "大小写一致性", "根据全文多数派拼写判断术语大小写是否前后一致。", true, AutoFixPolicy.PreviewOnly),
             new DiagnosticRuleDefinition("cap", "crossref_capitalization", "图表/文献引用首字母", "检查 figure、table、fig.、eq.、ref. 等交叉引用是否应首字母大写。"),
             new DiagnosticRuleDefinition("cap", "physical_variable_casing_lock", "物理变量大小写保护", "在大小写一致性判断中保护 F、f、E、e 等物理/数学变量，避免被全局拼写多数派误改。"),
+            new DiagnosticRuleDefinition("cap", "abstract_acronym_independence", "摘要与正文缩写独立定义", "检查摘要中定义但正文首次出现未重定义的缩写，以及摘要内定义后从未复用的单次缩写。", true, AutoFixPolicy.ManualOnly),
 
             new DiagnosticRuleDefinition("dash", "cjk_latin_spacing", "中文后接英文/数字空格", "检查中文字符后紧跟英文或数字时是否缺失半角空格。"),
             new DiagnosticRuleDefinition("dash", "latin_cjk_spacing", "英文/数字后接中文空格", "检查英文或数字后紧跟中文字符时是否缺失半角空格。"),
@@ -73,6 +75,10 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("data", "range_endash", "数值范围 en dash", "检查 10 - 300 或 10-300 是否应统一为紧凑 en dash。"),
             new DiagnosticRuleDefinition("data", "plus_minus_sign", "正负号 ±", "检查 +/- 是否应替换为标准正负号 ±。"),
             new DiagnosticRuleDefinition("data", "negative_minus_sign", "负号 −", "检查负数前的普通连字符是否应替换为排版减号 −。"),
+            new DiagnosticRuleDefinition("data", "statistical_p_value", "统计 p 值规范", "检查 p = 0.000 或超出 [0, 1] 的异常统计 p 值、比较符两侧空格缺失，以及全文 p/P 大小写混用。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("data", "plus_minus_precision", "均值±误差小数位对齐", "检查 12.5 ± 0.34、15 ± 0.2 等主值与不确定度有效小数位数不匹配的问题。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("data", "percent_range_consistency", "百分号范围全文一致", "检查同一稿件中是否混用 10–20% 与 10%–20% 两种百分数范围写法。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("data", "thousand_separator_consistency", "千分位分隔符全文一致", "检查同一稿件大数表达是否混用千分位逗号（如 10,000）与无分隔写法（如 50000）。", true, AutoFixPolicy.ManualOnly),
 
             new DiagnosticRuleDefinition("ital", "latin_phrase_upright", "拉丁短语正体", "检查 in situ、in vitro、et al. 等拉丁短语是否被误设为斜体。"),
             new DiagnosticRuleDefinition("ital", "math_function_upright", "数学函数正体", "检查 sin、cos、exp、log 等函数名是否被误设为斜体。"),
@@ -106,7 +112,11 @@ namespace Manuscript_guide.Services
             new DiagnosticRuleDefinition("consistency", "unit_variant_consistency", "单位写法全文一致", "核对同一稿件中是否混用同一物理单位的不同写法（如 mL/ml、μL/uL、h/hr/hours、min/minutes、s/sec、wt%/wt.%、rpm/r/min）。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("consistency", "spelling_variant_consistency", "英美拼写全文一致", "核对同一稿件中是否混用常见学术词汇的美式与英式拼写（如 analyze/analyse、behavior/behaviour、center/centre、modeling/modelling 等）。", true, AutoFixPolicy.ManualOnly),
             new DiagnosticRuleDefinition("consistency", "citation_sequence_gap", "正文图表引用漏号", "当同类图表从编号 1 开始引用时，检查正文中是否存在跳号遗漏（如引用了 Fig. 1 和 Fig. 3 却遗漏 Fig. 2，或 Fig. S1 和 Fig. S3 遗漏 Fig. S2）。", true, AutoFixPolicy.ManualOnly),
-            new DiagnosticRuleDefinition("consistency", "subfigure_sequence", "子图编号遗漏与漏引", "识别主图及支撑/补充材料图中的子图编号（如 Fig. 1a、Fig. 1(a, c)、Fig. S1a–c、图 1(a) 及图注中的 (a)(b)(c)），检查子图跳号、图注漏标及正文与图注子图不一致。", true, AutoFixPolicy.ManualOnly)
+            new DiagnosticRuleDefinition("consistency", "subfigure_sequence", "子图编号遗漏与漏引", "识别主图及支撑/补充材料图中的子图编号（如 Fig. 1a、Fig. 1(a, c)、Fig. S1a–c、图 1(a) 及图注中的 (a)(b)(c)），检查子图跳号、图注漏标及正文与图注子图不一致。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "equation_numbering", "公式编号与引用闭环", "核对独立公式行末编号（如 (1)、(2)、(S1)）的跳号、重号与倒序，检查正文公式引用（Eq. (1)、Equation 2、式(1)）是否缺失对应公式，以及引用写法是否全文统一。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "abstract_citation_ban", "摘要禁引文献与图表", "检查摘要（Abstract / 摘要）段落中是否违规出现文献引用角标（如 [1]）或图表引用（如 Fig. 1、图 1）。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "citation_bracket_format", "文献引用角标排序与压缩", "检查正文编号制文献角标是否存在乱序、重复或连续 3 个及以上未合并（如 [5, 2, 8] 应为 [2, 5, 8]，[1, 2, 3] 应为 [1–3]）。", true, AutoFixPolicy.ManualOnly),
+            new DiagnosticRuleDefinition("consistency", "duplicate_bibliography_entry", "参考文献重复收录", "检查文末参考文献列表中是否存在 DOI 相同或题名高度重合的重复文献条目。", true, AutoFixPolicy.ManualOnly)
         };
 
         public static IEnumerable<DiagnosticRuleDefinition> AllRules
@@ -170,10 +180,12 @@ namespace Manuscript_guide.Services
                     if (subtype == "MicroSymbolEncoding") return "punc.greek_mu_encoding";
                     if (subtype == "EquationSpacing") return "punc.equation_spacing";
                     if (subtype == "EquationPunctuation") return "punc.equation_terminal_punctuation";
+                    if (subtype == "DegreeHomoglyph") return "punc.degree_prime_homoglyph";
                     return "punc.fullwidth_punctuation";
                 case "cap":
                     if (subtype == "CasingInconsistency") return "cap.casing_consistency";
                     if (subtype == "CrossRefCapitalization") return "cap.crossref_capitalization";
+                    if (subtype == "AbstractAcronymIndependence") return "cap.abstract_acronym_independence";
                     return "cap.acronym_definition";
                 case "dash":
                     if (subtype == "CJKLatinSpacing") return "dash.cjk_latin_spacing";
@@ -185,6 +197,10 @@ namespace Manuscript_guide.Services
                     if (subtype == "RangeExpression") return "data.from_range_expression";
                     if (subtype == "RangeEnDash") return "data.range_endash";
                     if (subtype == "PlusMinusSign") return "data.plus_minus_sign";
+                    if (subtype == "StatisticalPValue") return "data.statistical_p_value";
+                    if (subtype == "PlusMinusPrecision") return "data.plus_minus_precision";
+                    if (subtype == "PercentRangeConsistency") return "data.percent_range_consistency";
+                    if (subtype == "ThousandSeparatorConsistency") return "data.thousand_separator_consistency";
                     return "data.negative_minus_sign";
                 case "ital":
                     if (subtype == "LatinUpright") return "ital.latin_phrase_upright";
