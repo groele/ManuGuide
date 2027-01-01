@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
-using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 using Manuscript_guide.Services;
+using Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Scanners
 {

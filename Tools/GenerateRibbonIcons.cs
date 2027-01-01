@@ -1,4 +1,4 @@
-// Compile this file together with UI/RibbonIcons.cs. Pass the directory
+// Compile this file together with UI/RibbonIcons*.cs. Pass the directory
 // containing Ribbon1.Designer.cs and Ribbon1.resx as the only argument.
 using System;
 using System.Drawing.Imaging;

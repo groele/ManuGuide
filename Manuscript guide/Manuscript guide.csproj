@@ -192,25 +192,14 @@
     can be found.
   -->
   <ItemGroup>
+    <Compile Include="..\Core\ManuGuideVersion.cs"><Link>Properties\ManuGuideVersion.cs</Link></Compile>
     <Compile Include="Properties\AssemblyInfo.cs">
       <SubType>Code</SubType>
     </Compile>
-    <EmbeddedResource Include="Properties\Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
-      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
-      <SubType>Designer</SubType>
-    </EmbeddedResource>
     <Compile Include="Properties\Resources.Designer.cs">
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
-    <EmbeddedResource Include="Ribbon1.resx">
-      <DependentUpon>Ribbon1.cs</DependentUpon>
-    </EmbeddedResource>
-    <None Include="Properties\Settings.settings">
-      <Generator>SettingsSingleFileGenerator</Generator>
-      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
-    </None>
     <Compile Include="Properties\Settings.Designer.cs">
       <AutoGen>True</AutoGen>
       <DependentUpon>Settings.settings</DependentUpon>
@@ -222,174 +211,338 @@
     <Compile Include="ThisAddIn.cs">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Models\IssueItem.cs" />
-    <Compile Include="Models\ScanResult.cs" />
-    <Compile Include="Models\ProtectedRangeIndex.cs" />
+    <Compile Include="ThisAddIn.Designer.cs">
+      <DependentUpon>ThisAddIn.Designer.xml</DependentUpon>
+    </Compile>
+    <Compile Include="ThisAddIn.WindowPanes.cs">
+      <DependentUpon>ThisAddIn.cs</DependentUpon>
+    </Compile>
     <Compile Include="Models\DocumentSnapshot.cs" />
+    <Compile Include="Models\FormattingIndex.cs" />
+    <Compile Include="Models\IssueItem.cs" />
     <Compile Include="Models\MutationPlan.cs" />
+    <Compile Include="Models\ParagraphRange.cs" />
+    <Compile Include="Models\ProtectedRangeIndex.cs" />
+    <Compile Include="Models\ReviewFilter.cs" />
     <Compile Include="Models\ReviewPlan.cs" />
-    <Compile Include="UI\SuggestionPreview.cs" />
-    <Compile Include="UI\TaskPaneCleanup.cs" />
-    <Compile Include="UI\TaskPaneSettings.cs" />
-    <Compile Include="UI\TaskPaneScan.cs" />
-    <Compile Include="UI\TaskPaneCorrections.cs" />
-    <Compile Include="UI\TaskPaneBatch.cs" />
-    <Compile Include="UI\TaskPaneResults.cs" />
-    <Compile Include="UI\TaskPaneKeywords.cs" />
-    <Compile Include="UI\TaskPaneTextCleanup.cs" />
-    <Compile Include="Services\TermStatistics.cs" />
+    <Compile Include="Models\ReviewScope.cs" />
+    <Compile Include="Models\ScanPreview.cs" />
+    <Compile Include="Models\ScanResult.cs" />
+    <Compile Include="Models\SnapshotFeatures.cs" />
+    <Compile Include="Models\SnapshotTextSpan.cs" />
+    <Compile Include="Scanners\CapitalizationScanner.Acronyms.cs" />
+    <Compile Include="Scanners\CapitalizationScanner.cs" />
+    <Compile Include="Scanners\CapitalizationScanner.Tokens.cs" />
+    <Compile Include="Scanners\DashSpacingScanner.cs" />
+    <Compile Include="Scanners\DataValueScanner.cs" />
+    <Compile Include="Scanners\DataValueScanner.Statistics.cs" />
+    <Compile Include="Scanners\ISpecializedScanner.cs" />
+    <Compile Include="Scanners\IssueMatchFactory.cs" />
+    <Compile Include="Scanners\ItalicsScanner.cs" />
+    <Compile Include="Scanners\JournalScanner.cs" />
+    <Compile Include="Scanners\JournalScanner.Policy.cs" />
+    <Compile Include="Scanners\ManuscriptCleanupScanner.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.Captions.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.Citations.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.Equations.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.SubfigureChecks.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.Subfigures.cs" />
+    <Compile Include="Scanners\ManuscriptConsistencyScanner.Variants.cs" />
+    <Compile Include="Scanners\PunctuationScanner.cs" />
+    <Compile Include="Scanners\PunctuationScanner.Equations.cs" />
+    <Compile Include="Scanners\ScannerIssueSpec.cs" />
+    <Compile Include="Scanners\ScannerMatch.cs" />
+    <Compile Include="Scanners\ScannerRuleRunner.cs" />
+    <Compile Include="Scanners\SubscriptScanner.cs" />
+    <Compile Include="Scanners\SubscriptScanner.Heuristics.cs" />
+    <Compile Include="Scanners\WordingGrammarScanner.cs" />
+    <Compile Include="Services\AutoFixPolicy.cs" />
+    <Compile Include="Services\BackupDetails.cs" />
+    <Compile Include="Services\BackupEntry.cs" />
+    <Compile Include="Services\BackupFolders.cs" />
+    <Compile Include="Services\BackupIdentity.cs" />
+    <Compile Include="Services\BackupIdentity.Transfer.cs" />
+    <Compile Include="Services\BackupInspection.cs" />
+    <Compile Include="Services\BackupOperation.cs" />
+    <Compile Include="Services\BackupSpace.cs" />
+    <Compile Include="Services\BackupTimeline.cs" />
+    <Compile Include="Services\BatchPreview.cs" />
+    <Compile Include="Services\BatchRuleProfiles.cs" />
+    <Compile Include="Services\BundleChannel.cs" />
+    <Compile Include="Services\CitationMode.cs" />
+    <Compile Include="Services\CleanupProgress.cs" />
+    <Compile Include="Services\ComparisonHit.cs" />
+    <Compile Include="Services\ComparisonRow.cs" />
+    <Compile Include="Services\ComparisonSearch.cs" />
+    <Compile Include="Services\ConditionalDeclarations.cs" />
+    <Compile Include="Services\CorrectionActionResolver.cs" />
+    <Compile Include="Services\CorrectionTracker.cs" />
+    <Compile Include="Services\CorrectionTracker.Mutations.cs" />
+    <Compile Include="Services\DiagnosticModule.cs" />
+    <Compile Include="Services\DiagnosticModuleRegistry.cs" />
+    <Compile Include="Services\DiagnosticRuleDefinition.cs" />
+    <Compile Include="Services\DiagnosticRuleRegistry.cs" />
+    <Compile Include="Services\DocumentBackupService.cs" />
+    <Compile Include="Services\DocumentBackupService.Packaging.cs" />
+    <Compile Include="Services\DocumentEvidence.cs" />
+    <Compile Include="Services\DocumentFormatComparison.cs" />
+    <Compile Include="Services\DocumentScanContext.cs" />
+    <Compile Include="Services\DocumentScanContext.Statistics.cs" />
+    <Compile Include="Services\DocumentSnapshotBuilder.cs" />
+    <Compile Include="Services\DocumentSnapshotBuilder.Formatting.cs" />
+    <Compile Include="Services\DocumentStateManager.cs" />
+    <Compile Include="Services\DocumentStateManager.Hashing.cs" />
+    <Compile Include="Services\DocxPrivacy.cs" />
+    <Compile Include="Services\DocxPrivacy.Parts.cs" />
+    <Compile Include="Services\EventBus.cs" />
+    <Compile Include="Services\FormattingProfiles.cs" />
+    <Compile Include="Services\FormattingQueryPlan.cs" />
+    <Compile Include="Services\HeaderFooterPrivacy.cs" />
+    <Compile Include="Services\HostCleanup.cs" />
+    <Compile Include="Services\IBackupSource.cs" />
+    <Compile Include="Services\ICorrectionActionProvider.cs" />
+    <Compile Include="Services\IssueBackup.cs" />
+    <Compile Include="Services\IssueMetadataService.cs" />
+    <Compile Include="Services\ItalicsCorrectionActionProvider.cs" />
+    <Compile Include="Services\IVersionChannel.cs" />
+    <Compile Include="Services\JournalFile.cs" />
+    <Compile Include="Services\JournalFile.Export.cs" />
+    <Compile Include="Services\JournalPrecedence.cs" />
+    <Compile Include="Services\JournalPreflight.cs" />
+    <Compile Include="Services\JournalRevision.cs" />
+    <Compile Include="Services\JournalRevisionHistory.cs" />
+    <Compile Include="Services\JournalRule.cs" />
+    <Compile Include="Services\JournalScriptCompiler.cs" />
+    <Compile Include="Services\JournalScriptFile.cs" />
+    <Compile Include="Services\JournalScriptFile.Export.cs" />
+    <Compile Include="Services\JournalStandard.cs" />
+    <Compile Include="Services\JournalStandards.cs" />
+    <Compile Include="Services\JournalStandards.Settings.cs" />
+    <Compile Include="Services\JournalTrial.cs" />
+    <Compile Include="Services\JournalTrialDelta.cs" />
+    <Compile Include="Services\JournalTrialResult.cs" />
+    <Compile Include="Services\KeywordSearch.cs" />
+    <Compile Include="Services\LiveTargetProtection.cs" />
+    <Compile Include="Services\LocalFontFamilies.cs" />
+    <Compile Include="Services\ManuscriptComparison.cs" />
+    <Compile Include="Services\ManuscriptGitProcess.cs" />
+    <Compile Include="Services\ManuscriptIgnoreEntry.cs" />
+    <Compile Include="Services\ManuscriptIgnoreStore.cs" />
+    <Compile Include="Services\ManuscriptInsights.Boards.cs" />
+    <Compile Include="Services\ManuscriptInsights.cs" />
+    <Compile Include="Services\ManuscriptInsights.WordCounts.cs" />
+    <Compile Include="Services\ManuscriptParagraphRestore.cs" />
+    <Compile Include="Services\ManuscriptProfile.cs" />
+    <Compile Include="Services\ManuscriptVersion.cs" />
+    <Compile Include="Services\ManuscriptVersionDiff.cs" />
+    <Compile Include="Services\ManuscriptVersionStore.Blobs.cs" />
+    <Compile Include="Services\ManuscriptVersionStore.Continuation.cs" />
+    <Compile Include="Services\ManuscriptVersionStore.cs" />
+    <Compile Include="Services\ManuscriptVersionStore.Sync.cs" />
+    <Compile Include="Services\MultiPatternTextMatch.cs" />
+    <Compile Include="Services\MultiPatternTextMatcher.cs" />
+    <Compile Include="Services\NativeRun.cs" />
+    <Compile Include="Services\OperationCoordinator.cs" />
+    <Compile Include="Services\OperationKind.cs" />
+    <Compile Include="Services\PackageAcronyms.cs" />
+    <Compile Include="Services\PackageAudit.cs" />
+    <Compile Include="Services\PackageEvidence.cs" />
+    <Compile Include="Services\PackageFinding.cs" />
+    <Compile Include="Services\PackageInput.cs" />
+    <Compile Include="Services\PackageParagraph.cs" />
+    <Compile Include="Services\PackagePrivacyScope.cs" />
+    <Compile Include="Services\PackageReader.cs" />
+    <Compile Include="Services\PackageReader.OpenXml.cs" />
+    <Compile Include="Services\PackageReader.VersionPackage.cs" />
+    <Compile Include="Services\PackageReferences.Comparison.cs" />
+    <Compile Include="Services\PackageReferences.cs" />
+    <Compile Include="Services\PackageRequirements.cs" />
+    <Compile Include="Services\PackageResult.cs" />
+    <Compile Include="Services\PackageRole.cs" />
+    <Compile Include="Services\PackageTerminology.cs" />
+    <Compile Include="Services\PaneWidthPreferences.cs" />
+    <Compile Include="Services\PluginSettings.cs" />
+    <Compile Include="Services\PortableInput.cs" />
+    <Compile Include="Services\PrivateGitChannel.cs" />
+    <Compile Include="Services\ProtectedMarkerRefreshResult.cs" />
+    <Compile Include="Services\ProtectedRangeService.Bookmarks.cs" />
+    <Compile Include="Services\ProtectedRangeService.cs" />
+    <Compile Include="Services\ProtectedRangeService.TextRegions.cs" />
+    <Compile Include="Services\ProtectedRangeService.WordControls.cs" />
+    <Compile Include="Services\ProtectedTextRange.cs" />
+    <Compile Include="Services\ReviewCommand.cs" />
+    <Compile Include="Services\ReviewState.cs" />
+    <Compile Include="Services\ScannerOrchestrator.cs" />
+    <Compile Include="Services\ScannerRuleStats.cs" />
+    <Compile Include="Services\ScannerSkipReason.cs" />
+    <Compile Include="Services\ScannerStatsSnapshot.cs" />
+    <Compile Include="Services\ScannerTestCase.cs" />
+    <Compile Include="Services\ScannerTestCorpus.cs" />
+    <Compile Include="Services\ScanReduction.cs" />
+    <Compile Include="Services\SelectionAlignment.cs" />
+    <Compile Include="Services\SelectionFormatOptions.cs" />
+    <Compile Include="Services\SelectionFormatOptions.Fonts.cs" />
+    <Compile Include="Services\SelectionFormatPreview.cs" />
+    <Compile Include="Services\SelectionFormatSampler.cs" />
+    <Compile Include="Services\SelectionFormatting.cs" />
     <Compile Include="Services\SelectionTextCleanup.cs" />
-    <Compile Include="UI\TaskPaneOperations.cs" />
-    <Compile Include="UI\TaskPaneCommands.cs" />
-    <Compile Include="UI\TaskPaneNavigation.cs" />
-    <Compile Include="UI\WindowPaneSelection.cs" />
+    <Compile Include="Services\SettingsManager.cs" />
+    <Compile Include="Services\SettingsManager.Persistence.cs" />
+    <Compile Include="Services\SettingsStore.cs" />
+    <Compile Include="Services\ShadingManager.Colors.cs" />
+    <Compile Include="Services\ShadingManager.cs" />
+    <Compile Include="Services\StrictJsonReader.cs" />
+    <Compile Include="Services\SubmissionAuthorYear.cs" />
+    <Compile Include="Services\SubmissionBlind.cs" />
+    <Compile Include="Services\SubmissionCheck.cs" />
+    <Compile Include="Services\SubmissionDisclosure.cs" />
+    <Compile Include="Services\SubmissionDoi.cs" />
+    <Compile Include="Services\SubmissionHost.cs" />
+    <Compile Include="Services\SubmissionHost.Objects.cs" />
+    <Compile Include="Services\SubmissionLength.cs" />
+    <Compile Include="Services\SubmissionLevel.cs" />
+    <Compile Include="Services\SubmissionPackage.cs" />
+    <Compile Include="Services\SubmissionPolicy.cs" />
+    <Compile Include="Services\SubmissionPolicy.FileRules.cs" />
+    <Compile Include="Services\SubmissionPolicy.Sections.cs" />
+    <Compile Include="Services\SubmissionProvider.cs" />
+    <Compile Include="Services\SubmissionProviders.cs" />
+    <Compile Include="Services\SubmissionReadiness.cs" />
+    <Compile Include="Services\SubmissionReferences.cs" />
+    <Compile Include="Services\SubmissionReferences.Parsing.cs" />
+    <Compile Include="Services\SubmissionReport.cs" />
+    <Compile Include="Services\SubmissionSection.cs" />
+    <Compile Include="Services\SubmissionSections.cs" />
+    <Compile Include="Services\SubmissionSource.cs" />
+    <Compile Include="Services\SubmissionStructure.cs" />
+    <Compile Include="Services\SubmissionStructure.Headings.cs" />
+    <Compile Include="Services\SubscriptCorrectionActionProvider.cs" />
+    <Compile Include="Services\SubscriptFormatter.cs" />
+    <Compile Include="Services\TermStatistics.cs" />
+    <Compile Include="Services\TimedBackupPlan.cs" />
+    <Compile Include="Services\TimedBackupPlan.Retention.cs" />
+    <Compile Include="Services\VersionMode.cs" />
+    <Compile Include="Services\VersionProfile.cs" />
+    <Compile Include="Services\VersionSyncPlan.cs" />
+    <Compile Include="Services\WordScanTimings.cs" />
+    <Compile Include="Services\WordTitleProtection.cs" />
+    <Compile Include="Services\WordWriteGuard.cs" />
+    <Compile Include="UI\BatchRulePicker.Preview.cs">
+      <DependentUpon>BatchRulePicker.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\BatchRulePicker.Profiles.cs">
+      <DependentUpon>BatchRulePicker.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\BatchRulePicker.xaml.cs">
+      <DependentUpon>BatchRulePicker.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\ComparisonCells.cs" />
+    <Compile Include="UI\ComparisonMarker.cs" />
+    <Compile Include="UI\ComparisonView.Actions.cs" />
+    <Compile Include="UI\ComparisonView.cs" />
+    <Compile Include="UI\FluentFields.cs" />
+    <Compile Include="UI\FluentPalette.cs" />
+    <Compile Include="UI\IWindowPane.cs" />
+    <Compile Include="UI\JournalEditorWindow.cs" />
+    <Compile Include="UI\JournalRevisionDialog.cs" />
+    <Compile Include="UI\JournalRevisionDialog.Trial.cs" />
+    <Compile Include="UI\ManuscriptCloudDialog.cs" />
+    <Compile Include="UI\ManuscriptCloudDialog.Sync.cs" />
+    <Compile Include="UI\ManuscriptComparisonDialog.cs" />
+    <Compile Include="UI\ManuscriptParagraphPreview.cs" />
+    <Compile Include="UI\ManuscriptProfileForm.cs" />
+    <Compile Include="UI\ManuscriptVersionDialog.cs" />
+    <Compile Include="UI\ManuscriptVersionDialog.History.cs" />
+    <Compile Include="UI\ManuscriptVersionDialog.Operations.cs" />
     <Compile Include="UI\ModulePane.xaml.cs">
       <DependentUpon>ModulePane.xaml</DependentUpon>
     </Compile>
+    <Compile Include="UI\OfficeDisplay.cs" />
+    <Compile Include="UI\PackageAuditDialog.cs" />
+    <Compile Include="UI\PackageAuditDialog.Files.cs" />
+    <Compile Include="UI\PackageAuditDialog.Operations.cs" />
+    <Compile Include="UI\PaneViewport.cs" />
+    <Compile Include="UI\RestoreParagraphAction.cs" />
+    <Compile Include="UI\RibbonIcons.cs" />
+    <Compile Include="UI\RibbonIcons.Glyphs.cs" />
+    <Compile Include="UI\SubmissionPlanEditor.cs" />
+    <Compile Include="UI\SubmissionPolicyForm.cs" />
+    <Compile Include="UI\SuggestionPreview.cs" />
+    <Compile Include="UI\TaskPaneHost.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="UI\TaskPaneWPFControl.Appearance.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.BackupDetails.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.BackupInspection.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Batch.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.BatchExecution.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Cleanup.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Commands.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Corrections.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.CorrectionUndo.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.DocumentSession.cs">
+      <DependentUpon>TaskPaneWPFControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\TaskPaneWPFControl.FigureBoard.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Formatting.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.FormattingProfiles.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.HomeAndIgnores.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Insights.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.InsightsView.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Journal.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.JournalRules.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Keywords.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Navigation.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Operations.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Policy.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Results.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Review.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.RuleToggles.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Scan.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Scope.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Scripts.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Settings.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Submission.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.SubmissionQueue.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.SubmissionView.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.TextCleanup.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Timeline.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.TimelineComparison.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.Versions.cs" />
+    <Compile Include="UI\TaskPaneWPFControl.xaml.cs">
+      <DependentUpon>TaskPaneWPFControl.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="UI\TermStatisticsView.cs" />
+    <Compile Include="UI\VersionAppearance.cs" />
+    <Compile Include="UI\WindowPaneSelection.cs" />
+    <Compile Include="UI\WordAppearance.cs" />
+    <Compile Include="UI\WordTheme.cs" />
+    <EmbeddedResource Include="Properties\Resources.resx">
+      <Generator>ResXFileCodeGenerator</Generator>
+      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
+      <SubType>Designer</SubType>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Ribbon1.resx">
+      <DependentUpon>Ribbon1.cs</DependentUpon>
+    </EmbeddedResource>
+    <None Include="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
     <Page Include="UI\ModulePane.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Compile Include="UI\BatchRulePicker.xaml.cs">
-      <DependentUpon>BatchRulePicker.xaml</DependentUpon>
-    </Compile>
     <Page Include="UI\BatchRulePicker.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
-    <Compile Include="Services\OperationCoordinator.cs" />
-    <Compile Include="Services\KeywordSearch.cs" />
-    <Compile Include="Services\HostCleanup.cs" />
-    <Compile Include="Services\SettingsStore.cs" />
-    <Compile Include="Services\WordWriteGuard.cs" />
-    <Compile Include="Services\LiveTargetProtection.cs" />
-    <Compile Include="Services\ScanReduction.cs" />
-    <Compile Include="Models\ScanPreview.cs" />
-    <Compile Include="UI\TaskPaneFormatting.cs" />
-    <Compile Include="Services\FormattingProfiles.cs" />
-    <Compile Include="Services\JournalStandards.cs" />
-    <Compile Include="Services\JournalFile.cs" />
-    <Compile Include="Services\JournalPreflight.cs" />
-    <Compile Include="Services\JournalTrial.cs" />
-    <Compile Include="Services\PackageRequirements.cs" />
-    <Compile Include="Services\SubmissionPackage.cs" />
-    <Compile Include="Services\ConditionalDeclarations.cs" />
-    <Compile Include="Services\JournalTrialDelta.cs" />
-    <Compile Include="Services\SubmissionBlind.cs" />
-    <Compile Include="Services\JournalSettings.cs" />
-    <Compile Include="Services\SelectionFormatOptions.cs" />
-    <Compile Include="Services\PortableInput.cs" />
-    <Compile Include="Services\JournalExport.cs" />
-    <Compile Include="Services\JournalRevision.cs" />
-    <Compile Include="Services\ManuscriptGitProcess.cs" />
-    <Compile Include="Services\ManuscriptVersionStore.cs" />
-    <Compile Include="Services\ManuscriptParagraphRestore.cs" />
-    <Compile Include="Services\ManuscriptVersionSync.cs" />
-    <Compile Include="Services\VersionChannels.cs" />
-    <Compile Include="Services\ManuscriptVersionDiff.cs" />
-    <Compile Include="Services\ManuscriptComparison.cs" />
-    <Compile Include="Services\ManuscriptContinuation.cs" />
-    <Compile Include="UI\ManuscriptComparisonDialog.cs" />
-    <Compile Include="UI\ManuscriptParagraphPreview.cs" />
-    <Compile Include="UI\ManuscriptVersionDialog.cs" />
-    <Compile Include="UI\ManuscriptCloudDialog.cs" />
-    <Compile Include="UI\TaskPaneVersions.cs" />
-    <Compile Include="Services\PackageAudit.cs" />
-    <Compile Include="Services\PackageTerminology.cs" />
-    <Compile Include="Services\SubmissionReadiness.cs" />
-    <Compile Include="Services\DocumentEvidence.cs" />
-    <Compile Include="Services\PackageReader.cs" />
-    <Compile Include="Services\DocxPrivacy.cs" />
-    <Compile Include="Services\HeaderFooterPrivacy.cs" />
-    <Compile Include="Services\PackageReferences.cs" />
-    <Compile Include="UI\JournalRevisionDialog.cs" />
-    <Compile Include="UI\PackageAuditDialog.cs" />
-    <Compile Include="Services\SubmissionDoi.cs" />
-    <Compile Include="Services\SubmissionPolicy.cs" />
-    <Compile Include="Services\ManuscriptProfiles.cs" />
-    <Compile Include="Services\SubmissionAuthorYear.cs" />
-    <Compile Include="Services\SubmissionSections.cs" />
-    <Compile Include="Services\SubmissionLength.cs" />
-    <Compile Include="Services\ManuscriptInsights.cs" />
-    <Compile Include="Services\ManuscriptWordCounts.cs" />
-    <Compile Include="Services\WordTitleProtection.cs" />
-    <Compile Include="Services\SubmissionProviders.cs" />
-    <Compile Include="UI\ManuscriptProfileForm.cs" />
-    <Compile Include="UI\TaskPanePolicy.cs" />
-    <Compile Include="UI\SubmissionPlanEditor.cs" />
-    <Compile Include="Services\SubmissionHost.cs" />
-    <Compile Include="Services\SubmissionReferences.cs" />
-    <Compile Include="Services\SubmissionStructure.cs" />
-    <Compile Include="Services\SubmissionReport.cs" />
-    <Compile Include="UI\TaskPaneSubmission.cs" />
-    <Compile Include="UI\TaskPaneInsights.cs" />
-    <Compile Include="UI\TaskPaneSubmissionQueue.cs" />
-    <Compile Include="Services\JournalScriptCompiler.cs" />
-    <Compile Include="Services\JournalScriptFile.cs" />
-    <Compile Include="Services\JournalPrecedence.cs" />
-    <Compile Include="Scanners\JournalScanner.cs" />
-    <Compile Include="UI\TaskPaneScope.cs" />
-    <Compile Include="UI\TaskPaneAppearance.cs" />
-    <Compile Include="UI\TaskPaneJournal.cs" />
-    <Compile Include="UI\TaskPaneScripts.cs" />
-    <Compile Include="UI\TaskPaneReview.cs" />
-    <Compile Include="Services\SelectionFormatting.cs" />
-    <Compile Include="Services\SelectionFormatSampler.cs" />
-    <Compile Include="Scanners\ManuscriptCleanupScanner.cs" />
-    <Compile Include="Scanners\ManuscriptConsistencyScanner.cs" />
-    <Compile Include="UI\RibbonIcons.cs" />
-    <Compile Include="Services\EventBus.cs" />
-    <Compile Include="Services\DiagnosticModuleRegistry.cs" />
-    <Compile Include="Services\DiagnosticRuleRegistry.cs" />
-    <Compile Include="Services\DocumentScanContext.cs" />
-    <Compile Include="Services\DocumentStateManager.cs" />
-    <Compile Include="Services\IssueMetadataService.cs" />
-    <Compile Include="Services\MultiPatternTextMatcher.cs" />
-    <Compile Include="Services\ProtectedRangeService.cs" />
-    <Compile Include="Services\ScannerRuleStats.cs" />
-    <Compile Include="Services\ScannerTestCorpus.cs" />
-    <Compile Include="Services\CorrectionActionResolver.cs" />
-    <Compile Include="Services\SettingsManager.cs" />
-    <Compile Include="Services\ShadingManager.cs" />
-    <Compile Include="Services\CorrectionTracker.cs" />
-    <Compile Include="Services\SubscriptFormatter.cs" />
-    <Compile Include="Services\DocumentBackupService.cs" />
-    <Compile Include="Services\TimedBackupPlan.cs" />
-    <Compile Include="Services\BackupIdentity.cs" />
-    <Compile Include="Services\ManuscriptIgnoreStore.cs" />
-    <Compile Include="Services\BackupInspection.cs" />
-    <Compile Include="Services\BackupTransfer.cs" />
-    <Compile Include="Services\BackupFolders.cs" />
-    <Compile Include="Services\PaneWidthPreferences.cs" />
-    <Compile Include="Services\BatchRuleProfiles.cs" />
-    <Compile Include="Services\BatchPreview.cs" />
-    <Compile Include="Services\BackupTimeline.cs" />
-    <Compile Include="Services\BackupDetails.cs" />
-    <Compile Include="Services\DocumentFormatComparison.cs" />
-    <Compile Include="UI\TaskPaneBackupDetails.cs" />
-    <Compile Include="UI\TaskPaneTimeline.cs" />
-    <Compile Include="UI\TaskPaneBackupInspection.cs" />
-    <Compile Include="Services\DocumentSnapshotBuilder.cs" />
-    <Compile Include="Services\FormattingQueryPlan.cs" />
-    <Compile Include="Services\ScannerOrchestrator.cs" />
-    <Compile Include="Scanners\ISpecializedScanner.cs" />
-    <Compile Include="Scanners\IssueMatchFactory.cs" />
-    <Compile Include="Scanners\ScannerRuleRunner.cs" />
-    <Compile Include="Scanners\PunctuationScanner.cs" />
-    <Compile Include="Scanners\CapitalizationScanner.cs" />
-    <Compile Include="Scanners\DashSpacingScanner.cs" />
-    <Compile Include="Scanners\DataValueScanner.cs" />
-    <Compile Include="Scanners\ItalicsScanner.cs" />
-    <Compile Include="Scanners\SubscriptScanner.cs" />
-    <Compile Include="Scanners\WordingGrammarScanner.cs" />
-    <Compile Include="UI\TaskPaneHost.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
-    <Compile Include="UI\TaskPaneWPFControl.xaml.cs">
-      <DependentUpon>TaskPaneWPFControl.xaml</DependentUpon>
-    </Compile>
-    <Compile Include="UI\FluentFields.cs" />
     <Page Include="UI\FluentFields.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="UI\TaskPaneStyles.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -400,9 +553,6 @@
     <None Include="ThisAddIn.Designer.xml">
       <DependentUpon>ThisAddIn.cs</DependentUpon>
     </None>
-    <Compile Include="ThisAddIn.Designer.cs">
-      <DependentUpon>ThisAddIn.Designer.xml</DependentUpon>
-    </Compile>
     <AppDesigner Include="Properties\" />
   </ItemGroup>
   <PropertyGroup>
@@ -410,7 +560,7 @@
     <VSToolsPath Condition="'$(VSToolsPath)' == ''">$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)</VSToolsPath>
   </PropertyGroup>
   <PropertyGroup>
-    <ApplicationVersion>4.5.0.0</ApplicationVersion>
+    <ApplicationVersion>4.5.1.0</ApplicationVersion>
     <PublisherName>ManuGuide</PublisherName>
     <!-- Signing uses a certificate from the local personal store. -->
     <ManifestCertificateThumbprint Condition="'$(ManifestCertificateThumbprint)' == ''">$(MANUGUIDE_SIGNING_THUMBPRINT)</ManifestCertificateThumbprint>
@@ -422,7 +572,7 @@
   <Import Project="$(MSBuildProjectFullPath).signing.user" Condition="'$(ManuGuidePackageOnly)' != 'true' And '$(ManifestCertificateThumbprint)' == '' And Exists('$(MSBuildProjectFullPath).signing.user')" />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <!-- Include additional build rules for an Office application add-in. -->
-  <Import Project="$(VSToolsPath)\OfficeTools\Microsoft.VisualStudio.Tools.Office.targets" Condition="'$(VSToolsPath)' != ''" />
+  <Import Project="$(VSToolsPath)\OfficeTools\Microsoft.VisualStudio.Tools.Office.targets" Condition="'$(VSToolsPath)' != '' And '$(SkipVstoPackaging)' != 'true'" />
   <!-- Office Tools normally re-points Word on Build and unregisters the same
        add-in on Clean. Keep the installed copy stable, including on Rebuild.
        Use an explicit opt-in only in a dedicated debugging profile. -->
@@ -431,7 +581,7 @@
     <VSTOCleanDependsOn>$([MSBuild]::Unescape($(VSTOCleanDependsOn.Replace('UnregisterOfficeAddin', ''))))</VSTOCleanDependsOn>
   </PropertyGroup>
   <!-- Sign the compiled add-in assembly before VSTO manifest generation so the manifest hashes the signed DLL. -->
-  <Target Name="SignAddInAssembly" AfterTargets="AfterCompile" Condition="'$(ManuGuidePackageOnly)' == 'true' And '$(SignManifests)' == 'true' And '$(ManifestCertificateThumbprint)' != ''">
+  <Target Name="SignAddInAssembly" AfterTargets="AfterCompile" Condition="'$(ManuGuidePackageOnly)' == 'true' And '$(SkipVstoPackaging)' != 'true' And '$(SignManifests)' == 'true' And '$(ManifestCertificateThumbprint)' != ''">
     <PropertyGroup>
       <_AddInTimestampArgs Condition="'$(ManifestTimestampUrl)' != ''">/tr "$(ManifestTimestampUrl)" /td SHA256</_AddInTimestampArgs>
     </PropertyGroup>
@@ -439,7 +589,7 @@
   </Target>
   <!-- The Office build target uses the local machine's registered organization.
        Generate the distributable descriptor with explicit product metadata. -->
-  <Target Name="SetPackagePublisher" AfterTargets="VisualStudioForApplicationsBuild" Condition="'$(ManuGuidePackageOnly)' == 'true'">
+  <Target Name="SetPackagePublisher" AfterTargets="VisualStudioForApplicationsBuild" Condition="'$(ManuGuidePackageOnly)' == 'true' And '$(SkipVstoPackaging)' != 'true'">
     <GenerateDeploymentManifest EntryPoint="@(ApplicationManifestWithPathForBuildCollection)" AssemblyName="$(DeploymentManifestFileName)" AssemblyVersion="$(PublishVersion)" OutputManifest="@(DeploymentManifestWithPathCollection)" Platform="$(PlatformTarget)" Product="ManuGuide" Publisher="$(PublisherName)" Install="false" TargetFrameworkMoniker="$(TargetFrameworkMoniker)" TargetFrameworkVersion="$(TargetFrameworkVersion)" />
     <SignFile CertificateThumbprint="$(CertificateThumbprint)" SigningTarget="$(OutDir)$(DeploymentManifestFileName)" TimestampUrl="$(ManifestTimestampUrl)" TargetFrameworkVersion="$(TargetFrameworkVersion)" />
   </Target>

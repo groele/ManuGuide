@@ -1,6 +1,7 @@
 <Project ToolsVersion="17.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildToolsPath)\Microsoft.Common.props" Condition="Exists('$(MSBuildToolsPath)\Microsoft.Common.props')" />
   <PropertyGroup>
+    <ProjectGuid>{6F2D9A14-8C3B-4E75-B2D1-9A0E4C78F602}</ProjectGuid>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <OutputType>Exe</OutputType>
     <AssemblyName>ManuGuide.Cli</AssemblyName>
@@ -19,7 +20,9 @@
       <!-- Both projects target net472. The private Office build tools do not include NuGet framework negotiation. -->
       <SkipGetTargetFrameworkProperties Condition="'$(ManuGuidePackageOnly)' == 'true'">true</SkipGetTargetFrameworkProperties>
     </ProjectReference>
+    <Compile Include="..\..\Core\ManuGuideVersion.cs"><Link>Shared\ManuGuideVersion.cs</Link></Compile>
     <Compile Include="Program.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

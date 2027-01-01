@@ -160,6 +160,7 @@ namespace ManuscriptGuide.RegressionTests
                 }
                 return Task.CompletedTask;
             });
+            RunCodebaseConventionTests();
         }
 
         private static void RunArchitectureWordTests()

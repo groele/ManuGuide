@@ -1,6 +1,4 @@
 using System;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,8 +7,6 @@ using Manuscript_guide.Services;
 
 namespace Manuscript_guide.UI
 {
-    internal delegate Task<bool> RestoreParagraphAction(Window owner, string source, string candidate, CancellationToken token);
-
     internal sealed class ManuscriptParagraphPreview : Window
     {
         internal readonly PreviewPane Original, Candidate;

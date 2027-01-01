@@ -2,26 +2,6 @@ using System;
 
 namespace Manuscript_guide.Services
 {
-    internal enum ReviewCommand
-    {
-        Panel, Formatting, Rescan, Export, Cancel, Previous, Next, AutoOnly, FixVisible, Backup, Backups, RestoreIgnored, ExportSettings, RevealPane,
-        OpenReview, OpenManuscript, OpenLanguage, OpenScience, OpenSearch, OpenRepairs, OpenTools,
-        OpenStatistics, OpenFigures, RefreshStatistics, RefreshFigures,
-        SelectionStats, ChapterStats, LengthGoal, CaptionIndex, CrossLinks, Literature
-    }
-
-    internal sealed class ReviewState
-    {
-        public bool Busy { get; set; }
-        public bool CanExport { get; set; }
-        public bool CanFix { get; set; }
-        public bool CanNavigate { get; set; }
-        public bool CanRescan { get; set; }
-        public bool HasResults { get; set; }
-        public bool CanRestoreIgnored { get; set; }
-        public bool AutoOnly { get; set; }
-    }
-
     public static class EventBus
     {
         internal static event Action<ReviewCommand> ReviewRequested;

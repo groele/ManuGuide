@@ -1,86 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Media;
 using Word = Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Services
 {
-    // Keep the dropdowns and Word's localized font names on the same installed set.
-    internal sealed class LocalFontFamilies
-    {
-        private static readonly Lazy<LocalFontFamilies> installed = new Lazy<LocalFontFamilies>(() => new LocalFontFamilies());
-        internal static LocalFontFamilies Current => installed.Value;
-        private readonly Dictionary<string, string> aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        internal IReadOnlyList<string> Names { get; }
-
-        private LocalFontFamilies()
-        {
-            var chinese = System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN");
-            var english = System.Windows.Markup.XmlLanguage.GetLanguage("en-US");
-            foreach (var family in Fonts.SystemFontFamilies)
-            {
-                // WPF also supplies virtual fallback families such as Global Sans Serif.
-                if (family.FamilyMaps.Count != 0) continue;
-                var names = family.FamilyNames;
-                if (!names.TryGetValue(chinese, out string display) && !names.TryGetValue(english, out display))
-                    display = names.Values.FirstOrDefault();
-                if (string.IsNullOrWhiteSpace(display) || display.StartsWith("@", StringComparison.Ordinal)) continue;
-                foreach (var name in names.Values)
-                    if (!string.IsNullOrWhiteSpace(name)) aliases[name] = display;
-            }
-            Names = aliases.Values.Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList().AsReadOnly();
-        }
-
-        internal string Resolve(string name) =>
-            name != null && aliases.TryGetValue(name, out string display) ? display : null;
-    }
-
-    internal sealed partial class SelectionFormatOptions
-    {
-        partial void ValidateInstalledFonts()
-        {
-            foreach (string family in new[] { LatinFont, EastAsianFont })
-                if (family != null && LocalFontFamilies.Current.Resolve(family) == null)
-                    throw new InvalidOperationException("请使用本机已安装的字体。");
-        }
-    }
-
-    internal sealed class SelectionFormatPreview
-    {
-        public int Start { get; }
-        public int End { get; }
-        public int ParagraphCount { get; }
-        public string Summary { get; }
-        internal int AreaStart { get; }
-        internal int AreaEnd { get; }
-        private readonly Word.Document owner;
-        private readonly string text;
-        private readonly SelectionFormatOptions settings;
-
-        internal SelectionFormatPreview(Word.Document doc, Word.Range selected, Word.Range area, SelectionFormatOptions options)
-        {
-            owner = doc;
-            Start = selected.Start;
-            End = selected.End;
-            AreaStart = area.Start;
-            AreaEnd = area.End;
-            text = area.Text;
-            settings = options.Copy();
-            ParagraphCount = area.Paragraphs.Count;
-            Summary = settings.Describe(ParagraphCount);
-        }
-
-        internal bool Matches(SelectionFormatPreview other) =>
-            other != null && ReferenceEquals(owner, other.owner) && Start == other.Start && End == other.End &&
-            AreaStart == other.AreaStart && AreaEnd == other.AreaEnd && text == other.text &&
-            ParagraphCount == other.ParagraphCount && settings.Matches(other.settings);
-    }
-
     internal static class SelectionFormatting
     {
         private const string Changed = "文稿、选区或排版设置已变化，请重新预览。";

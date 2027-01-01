@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security;
@@ -33,8 +33,8 @@ using System.Security;
 //可以指定所有这些值，也可以使用“生成号”和“修订号”的默认值，
 // 方法是按如下所示使用“*”: :
 // [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion("4.5.0.0")]
-[assembly: AssemblyFileVersion("4.5.0.0")]
-[assembly: AssemblyInformationalVersion("4.5.0")]
+[assembly: AssemblyVersion(ManuGuide.ManuGuideVersion.AssemblyVersion)]
+[assembly: AssemblyFileVersion(ManuGuide.ManuGuideVersion.AssemblyVersion)]
+[assembly: AssemblyInformationalVersion(ManuGuide.ManuGuideVersion.Current)]
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ManuscriptGuide.RegressionTests")]

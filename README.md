@@ -17,11 +17,19 @@ Part of **ResearchFlow Lab** — a local-first research productivity ecosystem f
 
 ---
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.5.0/ManuscriptGuide_Setup_v4.5.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.5.0/SHA256SUMS.txt) · [4.5.0 发行说明](RELEASE_NOTES_v4.5.0.md) · [使用指南](Manuscript%20guide/README.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.5.1/ManuscriptGuide_Setup_v4.5.1.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.5.1/SHA256SUMS.txt) · [4.5.1 发行说明](RELEASE_NOTES_v4.5.1.md) · [使用指南](Manuscript%20guide/README.md)
+
+## 4.5.1 · 全仓模块化重构、400 行规模管控、去重与自动化卫生防线
+
+安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.5.1.md)与[架构说明](docs/ARCHITECTURE.md)。
+
+- **单一职责模块化与 400 行上限**　全部 4 个项目共 396 个源码与测试文件均遵守单顶层类型、标准命名与目录-命名空间对齐，最大文件 394 行（`>400` 行归零）。
+- **版本集中、去重与样式收敛**　集中维护 `Core/ManuGuideVersion.cs` 与 4 项目解决方案，拆分并去重扫描器、看板、批量修复与子图卡片逻辑，收敛纯样式至 `TaskPaneStyles.xaml`（`TaskPaneWPFControl.xaml` 精简至 1700 行）。
+- **卫生标准化与自动化守护**　清理约 620 条未使用 `using` 并统一排序与 UTF-8 无 BOM / CRLF / 零行尾空白格式；新增 `CodebaseConventionTests` 与 `CodebaseHygieneTests` 常态回归防线。
 
 ## 4.5.0 · 公式看板、统计/摘要/文献深度核查、忽略抽屉与离线 CI
 
-安装包、插件 DLL 与 VSTO 清单均使用 ManuGuide 自签名证书，并附有 DigiCert 时间戳。Windows 或 Office 可能提示未知或未受信任的发布者。安装前请核对下载来源和校验值。见[验收记录](docs/QA-v4.5.0.md)。
+见 [4.5.0 发行说明](RELEASE_NOTES_v4.5.0.md) 与[验收记录](docs/QA-v4.5.0.md)。
 
 - **公式编号闭环与看板**　核对独立公式 `(1)` / `(S1)` 跳号、重号、倒序与缺失引用，统一 `Eq. (n)` / `Eq. n` 写法，并在侧边栏看板新增「公式 / 补充公式」编号胶囊。
 - **统计精度与形近字符**　新增 `p = 0.000`/越界/空格/`p`/`P` 混用、`±` 小数位对齐、`10–20%`/`10%–20%` 混用、千分位逗号一致性，以及度符号形近符 `º`/`˚`/`∘`/`℃`/`℉` 规范化。

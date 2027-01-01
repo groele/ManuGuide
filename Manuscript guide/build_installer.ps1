@@ -1,4 +1,4 @@
-﻿# PowerShell Script to Build VSTO Release & Package into EXE Installer
+# PowerShell Script to Build VSTO Release & Package into EXE Installer
 
 param(
     [string]$SigningThumbprint = $env:MANUGUIDE_SIGNING_THUMBPRINT,

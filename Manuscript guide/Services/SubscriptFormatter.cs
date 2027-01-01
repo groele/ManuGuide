@@ -198,7 +198,7 @@ namespace Manuscript_guide.Services
         public static string ConvertToUnicodeSubSup(string input, string formatType)
         {
             if (string.IsNullOrEmpty(input)) return input;
-            
+
             if (formatType == "chemical")
             {
                 // Al2O3 -> Al₂O₃

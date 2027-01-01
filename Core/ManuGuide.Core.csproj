@@ -1,6 +1,7 @@
 <Project ToolsVersion="17.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildToolsPath)\Microsoft.Common.props" Condition="Exists('$(MSBuildToolsPath)\Microsoft.Common.props')" />
   <PropertyGroup>
+    <ProjectGuid>{3B8B6C91-5E42-4D1F-9A63-8C4E2F10A501}</ProjectGuid>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <OutputType>Library</OutputType>
     <AssemblyName>ManuGuide.Core</AssemblyName>
@@ -16,40 +17,73 @@
     <Reference Include="System.Core" />
     <Reference Include="System.Xml" />
     <Reference Include="System.IO.Compression" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="AuditResult.cs" />
+    <Compile Include="ManuGuideVersion.cs" />
     <Compile Include="ManuscriptAudit.cs" />
+    <Compile Include="ProfileInspection.cs" />
+    <Compile Include="..\Manuscript guide\Services\CitationMode.cs"><Link>Shared\CitationMode.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\ConditionalDeclarations.cs"><Link>Shared\ConditionalDeclarations.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\DocumentEvidence.cs"><Link>Shared\DocumentEvidence.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\DocxPrivacy.cs"><Link>Shared\DocxPrivacy.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\DocxPrivacy.Parts.cs"><Link>Shared\DocxPrivacy.Parts.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\FormattingProfiles.cs"><Link>Shared\FormattingProfiles.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\JournalStandards.cs"><Link>Shared\JournalStandards.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\JournalScriptCompiler.cs"><Link>Shared\JournalScriptCompiler.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\JournalScriptFile.cs"><Link>Shared\JournalScriptFile.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\HeaderFooterPrivacy.cs"><Link>Shared\HeaderFooterPrivacy.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\JournalFile.cs"><Link>Shared\JournalFile.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\JournalPreflight.cs"><Link>Shared\JournalPreflight.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalRule.cs"><Link>Shared\JournalRule.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalScriptCompiler.cs"><Link>Shared\JournalScriptCompiler.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalScriptFile.cs"><Link>Shared\JournalScriptFile.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalStandard.cs"><Link>Shared\JournalStandard.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalStandards.cs"><Link>Shared\JournalStandards.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\JournalTrial.cs"><Link>Shared\JournalTrial.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\PackageRequirements.cs"><Link>Shared\PackageRequirements.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\SubmissionPackage.cs"><Link>Shared\SubmissionPackage.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\ConditionalDeclarations.cs"><Link>Shared\ConditionalDeclarations.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\JournalTrialDelta.cs"><Link>Shared\JournalTrialDelta.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\ManuscriptProfiles.cs"><Link>Shared\ManuscriptProfiles.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\JournalTrialResult.cs"><Link>Shared\JournalTrialResult.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\ManuscriptProfile.cs"><Link>Shared\ManuscriptProfile.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\MultiPatternTextMatch.cs"><Link>Shared\MultiPatternTextMatch.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\MultiPatternTextMatcher.cs"><Link>Shared\MultiPatternTextMatcher.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageAcronyms.cs"><Link>Shared\PackageAcronyms.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageAudit.cs"><Link>Shared\PackageAudit.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageEvidence.cs"><Link>Shared\PackageEvidence.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageFinding.cs"><Link>Shared\PackageFinding.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageInput.cs"><Link>Shared\PackageInput.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageParagraph.cs"><Link>Shared\PackageParagraph.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackagePrivacyScope.cs"><Link>Shared\PackagePrivacyScope.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReader.cs"><Link>Shared\PackageReader.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReader.OpenXml.cs"><Link>Shared\PackageReader.OpenXml.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReader.VersionPackage.cs"><Link>Shared\PackageReader.VersionPackage.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReferences.Comparison.cs"><Link>Shared\PackageReferences.Comparison.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageReferences.cs"><Link>Shared\PackageReferences.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageRequirements.cs"><Link>Shared\PackageRequirements.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageResult.cs"><Link>Shared\PackageResult.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageRole.cs"><Link>Shared\PackageRole.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\PackageTerminology.cs"><Link>Shared\PackageTerminology.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\PortableInput.cs"><Link>Shared\PortableInput.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SelectionAlignment.cs"><Link>Shared\SelectionAlignment.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SelectionFormatOptions.cs"><Link>Shared\SelectionFormatOptions.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\StrictJsonReader.cs"><Link>Shared\StrictJsonReader.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionAuthorYear.cs"><Link>Shared\SubmissionAuthorYear.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionBlind.cs"><Link>Shared\SubmissionBlind.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionCheck.cs"><Link>Shared\SubmissionCheck.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionDisclosure.cs"><Link>Shared\SubmissionDisclosure.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionDoi.cs"><Link>Shared\SubmissionDoi.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionLength.cs"><Link>Shared\SubmissionLength.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionLevel.cs"><Link>Shared\SubmissionLevel.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionPackage.cs"><Link>Shared\SubmissionPackage.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionPolicy.cs"><Link>Shared\SubmissionPolicy.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionPolicy.FileRules.cs"><Link>Shared\SubmissionPolicy.FileRules.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionPolicy.Sections.cs"><Link>Shared\SubmissionPolicy.Sections.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionProvider.cs"><Link>Shared\SubmissionProvider.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionProviders.cs"><Link>Shared\SubmissionProviders.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\SubmissionReferences.cs"><Link>Shared\SubmissionReferences.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\SubmissionReport.cs"><Link>Shared\SubmissionReport.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\SubmissionSections.cs"><Link>Shared\SubmissionSections.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\SubmissionStructure.cs"><Link>Shared\SubmissionStructure.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\PackageAudit.cs"><Link>Shared\PackageAudit.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\PackageTerminology.cs"><Link>Shared\PackageTerminology.cs</Link></Compile>
     <Compile Include="..\Manuscript guide\Services\SubmissionReadiness.cs"><Link>Shared\SubmissionReadiness.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\MultiPatternTextMatcher.cs"><Link>Shared\MultiPatternTextMatcher.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\DocumentEvidence.cs"><Link>Shared\DocumentEvidence.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\PackageReader.cs"><Link>Shared\PackageReader.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\DocxPrivacy.cs"><Link>Shared\DocxPrivacy.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\HeaderFooterPrivacy.cs"><Link>Shared\HeaderFooterPrivacy.cs</Link></Compile>
-    <Compile Include="..\Manuscript guide\Services\PackageReferences.cs"><Link>Shared\PackageReferences.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionReferences.cs"><Link>Shared\SubmissionReferences.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionReferences.Parsing.cs"><Link>Shared\SubmissionReferences.Parsing.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionReport.cs"><Link>Shared\SubmissionReport.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionSection.cs"><Link>Shared\SubmissionSection.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionSections.cs"><Link>Shared\SubmissionSections.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionSource.cs"><Link>Shared\SubmissionSource.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionStructure.cs"><Link>Shared\SubmissionStructure.cs</Link></Compile>
+    <Compile Include="..\Manuscript guide\Services\SubmissionStructure.Headings.cs"><Link>Shared\SubmissionStructure.Headings.cs</Link></Compile>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Text;
-using System.Globalization;
 
 namespace Manuscript_guide.Services
 {
-    internal enum SelectionAlignment { Left, Center, Right, Justify }
-
     // Null always means "leave the existing value alone", including mixed runs.
     internal sealed partial class SelectionFormatOptions
     {

@@ -4,13 +4,6 @@ using System.Threading;
 
 namespace Manuscript_guide.Services
 {
-    public sealed class MultiPatternTextMatch
-    {
-        public int Start { get; set; }
-        public int Length { get; set; }
-        public string Term { get; set; }
-    }
-
     /// <summary>
     /// Aho-Corasick matcher for journal rules, keyword search and marker cleanup.
     /// One immutable trie per search. Suffix hits share terminal nodes, so nested

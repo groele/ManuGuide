@@ -2,9 +2,9 @@
 
 Manuscript Guide 是一款专为 Microsoft Word 打造的论文写作与排版辅助 VSTO 插件。
 
-## 4.5.0 · 公式看板、统计/摘要/文献深度核查、忽略抽屉与离线 CI
+## 4.5.1 · 全仓模块化重构、400 行规模管控、去重与自动化卫生防线
 
-[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.5.0/ManuscriptGuide_Setup_v4.5.0.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.5.0/SHA256SUMS.txt) · [发行说明](../RELEASE_NOTES_v4.5.0.md)
+[下载 Windows 桌面版 Word 安装包](https://github.com/groele/ManuGuide/releases/download/v4.5.1/ManuscriptGuide_Setup_v4.5.1.exe) · [SHA-256 校验文件](https://github.com/groele/ManuGuide/releases/download/v4.5.1/SHA256SUMS.txt) · [发行说明](../RELEASE_NOTES_v4.5.1.md)
 
 发布包（含插件 DLL、VSTO 清单与安装包）使用 ManuGuide 自签名证书，附 DigiCert 时间戳。Windows 或 Office 仍可能提示未受信任的发布者。请核对校验文件和签名指纹，安装器不会将证书加入系统信任列表。
 
@@ -596,17 +596,17 @@ $thumbprint = Read-Host '输入当前用户代码签名证书指纹'
 
 `-BuildTests` 会同时编译回归程序并复制本次发布的 DLL。完整回归需安装可用的 Git for Windows 或 WinGet MinGit 及桌面版 Word。打包不会把本地编译目录注册成 Word 加载项，独立工具链也会跳过开发信任列表写入。
 
-正式构建时可将 `-TimestampUrl 'http://timestamp.digicert.com'` 传给打包脚本，使用 SignTool 为插件 DLL、VSTO 清单及安装程序附加 RFC 3161 SHA-256 时间戳。指定该参数后，时间戳缺失会使构建失败。验证代码签名证书和验证时间戳是两个独立步骤。发布包的验证信息见[验收记录](../docs/QA-v4.5.0.md)。
+正式构建时可将 `-TimestampUrl 'http://timestamp.digicert.com'` 传给打包脚本，使用 SignTool 为插件 DLL、VSTO 清单及安装程序附加 RFC 3161 SHA-256 时间戳。指定该参数后，时间戳缺失会使构建失败。验证代码签名证书和验证时间戳是两个独立步骤。发布包的验证信息见[验收记录](../docs/QA-v4.5.1.md)。
 
 ### 打包产物 (Packaging Output)
-当前源码生成 `Manuscript guide/dist/ManuscriptGuide_Setup_v4.5.0.exe`。同名的 `.exe.sha256` 文件可用于核对本次构建。自行签名构建的校验值与公开发布包不同。
+当前源码生成 `Manuscript guide/dist/ManuscriptGuide_Setup_v4.5.1.exe`。同名的 `.exe.sha256` 文件可用于核对本次构建。自行签名构建的校验值与公开发布包不同。
 
 ---
 
 ## 🚀 插件安装与卸载 (Installation & Uninstallation)
 
 ### 插件安装
-1. 从 [4.5.0 发行页](https://github.com/groele/ManuGuide/releases/tag/v4.5.0) 下载公开安装包并核对校验值。自行构建的用户可选择上一步生成的本地安装包。
+1. 从 [4.5.1 发行页](https://github.com/groele/ManuGuide/releases/tag/v4.5.1) 下载公开安装包并核对校验值。自行构建的用户可选择上一步生成的本地安装包。
 2. 关闭 Word 后双击安装包并确认安装。发布包使用自签名证书，其他设备可能不信任该证书。自解压安装版会保留一份安装器供卸载使用，可移动下载的 EXE。
 3. 打开 Microsoft Word，在顶部功能区中即可看到 **ManuCheck** 选项卡。
 

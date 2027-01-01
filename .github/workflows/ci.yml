@@ -55,12 +55,8 @@ jobs:
           & $msBuildExe "$root\Tools\ManuGuide.Cli\ManuGuide.Cli.csproj" @common
           if ($LASTEXITCODE -ne 0) { throw "ManuGuide.Cli build failed" }
 
-          $buildOut = & $msBuildExe "$root\Manuscript guide\Manuscript guide.csproj" /t:CoreBuild @common 2>&1
-          $csErrors = @($buildOut | Where-Object { $_ -match 'error CS|error MSB' })
-          if ($csErrors.Count -gt 0) {
-            $csErrors | ForEach-Object { Write-Host $_ }
-            throw "Manuscript guide build failed"
-          }
+          & $msBuildExe "$root\Manuscript guide\Manuscript guide.csproj" @common /p:SkipVstoPackaging=true
+          if ($LASTEXITCODE -ne 0) { throw "Manuscript guide build failed" }
 
           & $msBuildExe "$root\Tests\ManuscriptGuide.RegressionTests\ManuscriptGuide.RegressionTests.csproj" @common /p:BuildProjectReferences=false
           if ($LASTEXITCODE -ne 0) { throw "RegressionTests build failed" }

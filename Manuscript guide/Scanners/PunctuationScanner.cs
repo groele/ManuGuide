@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
-using Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 using Manuscript_guide.Services;
+using Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Scanners
 {
-    public class PunctuationScanner : ISpecializedScanner
+    public partial class PunctuationScanner : ISpecializedScanner
     {
         public string ModuleType => "punc";
 
@@ -31,365 +31,179 @@ namespace Manuscript_guide.Scanners
             string text = DocumentScanContext.GetText(doc);
             if (string.IsNullOrEmpty(text)) return issues;
 
-            // 1. Full-width punctuation checks inside English context (Optimized with Aho-Corasick Automaton O(M))
-            if (SettingsManager.IsRuleEnabled(ModuleType, "fullwidth_punctuation"))
-            {
-                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
-                {
-                    int start = Math.Max(0, span.Start);
-                    int end = Math.Min(text.Length, span.End);
-                    for (int i = start; i < end; i++)
-                    {
-                        if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
-                        if (!TryGetFullWidthRule(text[i], out FullWidthRule rule) ||
-                            !IsLikelyEnglishContext(text, i))
-                        {
-                            continue;
-                        }
-
-                        string original = text[i].ToString();
-                        IssueItem issue = IssueMatchFactory.Create(
-                            doc,
-                            text,
-                            ModuleType,
-                            rule.Subtype,
-                            i,
-                            1,
-                            original,
-                            BuildFullWidthReplacement(text, i, rule),
-                            rule.Description);
-                        if (issue != null)
-                        {
-                            issues.Add(issue);
-                        }
-                    }
-                }
-            }
-
-            // 2. Missing half-width space after comma/semicolon/colon
-            if (SettingsManager.IsRuleEnabled(ModuleType, "punctuation_spacing"))
-            {
-                var token = DocumentScanContext.CurrentToken;
-                foreach (var span in DocumentScanContext.GetScannableSpans(text))
-                {
-                    token.ThrowIfCancellationRequested();
-                    int first = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
-                    // The former pattern was exactly [A-Za-z0-9][,;:?!][A-Za-z].
-                    // Probe its rare middle character before either common flank.
-                    for (int i = first + 1; i < end - 1; ++i)
-                    {
-                        if ((i & 1023) < 3) token.ThrowIfCancellationRequested();
-                        char mark = text[i];
-                        if (mark != ',' && mark != ';' && mark != ':' && mark != '?' && mark != '!') continue;
-                        char left = text[i - 1];
-                        if ((!AsciiLetter(left) && (uint)(left - '0') > 9) || !AsciiLetter(text[i + 1])) continue;
-                        int index = i - 1;
-                        i += 2; // NextMatch consumes all three characters, even on a URL skip.
-                        if (LooksLikeUrlOrEmailContext(text, index) || IsScientificPunctuationException(text, index, mark)) continue;
-                        string original = text.Substring(index, 3);
-                        var issue = IssueMatchFactory.Create(doc, text, ModuleType,
-                            "MissingSpaceAfterPunctuation", index, 3, original, original.Insert(2, " "),
-                            $"半角标点“{mark}”后缺失英文空格。");
-                        if (issue != null) issues.Add(issue);
-                    }
-                }
-            }
-
-            // 3. Greek Mu / Micro Symbol normalization
-            if (SettingsManager.IsRuleEnabled(ModuleType, "greek_mu_encoding"))
-            {
-                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
-                {
-                    int start = Math.Max(0, span.Start);
-                    int end = Math.Min(text.Length, span.End);
-                    for (int i = start; i < end; i++)
-                    {
-                        if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
-                        if (text[i] == '\u00B5')
-                        {
-                            IssueItem issue = IssueMatchFactory.Create(
-                                doc,
-                                text,
-                                ModuleType,
-                                "MicroSymbolEncoding",
-                                i,
-                                1,
-                                "\u00B5",
-                                "\u03BC",
-                                "微符号编码不规范 (U+00B5)，建议自动规范化为学术出版标准的希腊字母 Mu (U+03BC) 以避免 XML 解析错误。");
-                            if (issue != null)
-                            {
-                                issues.Add(issue);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3b. Degree and temperature homoglyphs (º U+00BA, ˚ U+02DA, ∘ U+2218, and ℃/℉ in English context)
-            if (SettingsManager.IsRuleEnabled(ModuleType, "degree_prime_homoglyph"))
-            {
-                foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
-                {
-                    int start = Math.Max(0, span.Start);
-                    int end = Math.Min(text.Length, span.End);
-                    for (int i = start; i < end; i++)
-                    {
-                        if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
-                        char c = text[i];
-                        if (c == '\u00BA' || c == '\u02DA' || c == '\u2218')
-                        {
-                            bool precededByDigit = i > 0 && char.IsDigit(text[i - 1]);
-                            bool precededByDigitSpace = i > 1 && text[i - 1] == ' ' && char.IsDigit(text[i - 2]);
-                            bool followedByTemp = i + 1 < text.Length && (text[i + 1] == 'C' || text[i + 1] == 'F' || text[i + 1] == 'K');
-                            if (precededByDigit || (precededByDigitSpace && followedByTemp))
-                            {
-                                string orig = c.ToString();
-                                IssueItem issue = IssueMatchFactory.Create(
-                                    doc,
-                                    text,
-                                    ModuleType,
-                                    "DegreeHomoglyph",
-                                    i,
-                                    1,
-                                    orig,
-                                    "\u00B0",
-                                    $"检测到形近度符号 “{orig}” (U+{(int)c:X4})，建议替换为标准度符号 “°” (U+00B0) 以避免排版乱码。");
-                                if (issue != null) issues.Add(issue);
-                            }
-                        }
-                        else if ((c == '\u2103' || c == '\u2109') && IsLikelyEnglishContext(text, i))
-                        {
-                            string orig = c.ToString();
-                            string fix = c == '\u2103' ? "°C" : "°F";
-                            IssueItem issue = IssueMatchFactory.Create(
-                                doc,
-                                text,
-                                ModuleType,
-                                "DegreeHomoglyph",
-                                i,
-                                1,
-                                orig,
-                                fix,
-                                $"英文语境下建议将全角温度符 “{orig}” 拆分为标准 ASCII 组合 “{fix}”。");
-                            if (issue != null) issues.Add(issue);
-                        }
-                    }
-                }
-            }
-
-            // 4. Word Inline Equation punctuation and spacing audit
-            bool checkEquationSpacing = SettingsManager.IsRuleEnabled(ModuleType, "equation_spacing");
-            bool checkEquationTerminalPunctuation = SettingsManager.IsRuleEnabled(ModuleType, "equation_terminal_punctuation");
-            if (ProtectedRangeService.IsFormulaProtectionEnabled())
-            {
-                checkEquationSpacing = false;
-                checkEquationTerminalPunctuation = false;
-            }
-
-            if (checkEquationSpacing || checkEquationTerminalPunctuation)
-            {
-                var context = DocumentScanContext.Current;
-                if (context != null && context.Snapshot != null)
-                {
-                    // High Performance: Scan purely from the immutable snapshot
-                    var snapshot = context.Snapshot;
-                    foreach (var range in snapshot.OMaths.Ranges)
-                    {
-                        int start = range.Start;
-                        int end = range.End;
-
-                        // Check equation spacing before
-                        if (checkEquationSpacing && start > 0 && start <= text.Length)
-                        {
-                            string preText = text.Substring(start - 1, 1);
-                            if (IsAsciiAlphaNumeric(preText[0]))
-                            {
-                                IssueItem issue = IssueMatchFactory.Create(
-                                    doc,
-                                    text,
-                                    ModuleType,
-                                    "EquationSpacing",
-                                    start - 1,
-                                    1,
-                                    preText,
-                                    preText + " ",
-                                    "公式域与前文英文单词之间缺失空格，建议添加半角空格以满足国际主流期刊排版规范。");
-                                if (issue != null)
-                                {
-                                    issues.Add(issue);
-                                }
-                            }
-                        }
-
-                        // Check equation spacing & punctuation after
-                        if (end >= 0 && end < text.Length)
-                        {
-                            string postText = text.Substring(end, 1);
-
-                            // Missing space after formula when followed by an alphanumeric character
-                            if (checkEquationSpacing && IsAsciiAlphaNumeric(postText[0]))
-                            {
-                                IssueItem issue = IssueMatchFactory.Create(
-                                    doc,
-                                    text,
-                                    ModuleType,
-                                    "EquationSpacing",
-                                    end,
-                                    1,
-                                    postText,
-                                    " " + postText,
-                                    "公式域与后文英文单词之间缺失空格，建议添加半角空格以满足国际主流期刊排版规范。");
-                                if (issue != null)
-                                {
-                                    issues.Add(issue);
-                                }
-                            }
-
-                            // Missing punctuation when equation paragraph ends
-                            if (checkEquationTerminalPunctuation && end > 0 && (postText == "\r" || postText == "\n"))
-                            {
-                                string lastChar = text.Substring(end - 1, 1);
-                                if (!IsTerminalPunctuation(lastChar[0]))
-                                {
-                                    IssueItem issue = IssueMatchFactory.Create(
-                                        doc,
-                                        text,
-                                        ModuleType,
-                                        "EquationPunctuation",
-                                        end - 1,
-                                        1,
-                                        lastChar,
-                                        lastChar + ".",
-                                        "行内或独立公式作为句子结尾，末尾遗漏了标点符号（如句点“.”或逗号“,”），请检查并规范。");
-                                    if (issue != null)
-                                    {
-                                        issues.Add(issue);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    // Fallback (only used if running outside snapshot context)
-                    try
-                    {
-                        foreach (OMath omath in doc.OMaths)
-                        {
-                            DocumentScanContext.CheckCancellation();
-                            Range omathRange = omath.Range;
-                            int start = DocumentScanContext.DocumentPositionToTextOffset(doc, omathRange.Start);
-                            int end = DocumentScanContext.DocumentPositionToTextOffset(doc, omathRange.End);
-
-                            // Check equation spacing before
-                            if (checkEquationSpacing && start > 0 && start <= text.Length)
-                            {
-                                string preText = text.Substring(start - 1, 1);
-                                if (IsAsciiAlphaNumeric(preText[0]))
-                                {
-                                    IssueItem issue = IssueMatchFactory.Create(
-                                        doc,
-                                        text,
-                                        ModuleType,
-                                        "EquationSpacing",
-                                        start - 1,
-                                        1,
-                                        preText,
-                                        preText + " ",
-                                        "公式域与前文英文单词之间缺失空格，建议添加半角空格以满足国际主流期刊排版规范。");
-                                    if (issue != null)
-                                    {
-                                        issues.Add(issue);
-                                    }
-                                }
-                            }
-
-                            // Check equation spacing & punctuation after
-                            if (end >= 0 && end < text.Length)
-                            {
-                                string postText = text.Substring(end, 1);
-
-                                // Missing space after formula when followed by an alphanumeric character
-                                if (checkEquationSpacing && IsAsciiAlphaNumeric(postText[0]))
-                                {
-                                    IssueItem issue = IssueMatchFactory.Create(
-                                        doc,
-                                        text,
-                                        ModuleType,
-                                        "EquationSpacing",
-                                        end,
-                                        1,
-                                        postText,
-                                        " " + postText,
-                                        "公式域与后文英文单词之间缺失空格，建议添加半角空格以满足国际主流期刊排版规范。");
-                                    if (issue != null)
-                                    {
-                                        issues.Add(issue);
-                                    }
-                                }
-
-                                // Missing punctuation when equation paragraph ends
-                                if (checkEquationTerminalPunctuation && end > 0 && (postText == "\r" || postText == "\n"))
-                                {
-                                    string lastChar = text.Substring(end - 1, 1);
-                                    if (!IsTerminalPunctuation(lastChar[0]))
-                                    {
-                                        IssueItem issue = IssueMatchFactory.Create(
-                                            doc,
-                                            text,
-                                            ModuleType,
-                                            "EquationPunctuation",
-                                            end - 1,
-                                            1,
-                                            lastChar,
-                                            lastChar + ".",
-                                            "行内或独立公式作为句子结尾，末尾遗漏了标点符号（如句点“.”或逗号“,”），请检查并规范。");
-                                        if (issue != null)
-                                        {
-                                            issues.Add(issue);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception)
-                    {
-                    }
-                }
-            }
+            ScanFullWidthPunctuation(doc, text, issues);
+            ScanMissingSpaceAfterPunctuation(doc, text, issues);
+            ScanGreekMuEncoding(doc, text, issues);
+            ScanDegreePrimeHomoglyphs(doc, text, issues);
+            ScanEquationSpacingAndPunctuation(doc, text, issues);
 
             return issues;
         }
 
+        private void ScanFullWidthPunctuation(Document doc, string text, List<IssueItem> issues)
+        {
+            if (!SettingsManager.IsRuleEnabled(ModuleType, "fullwidth_punctuation")) return;
+            foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
+            {
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                for (int i = start; i < end; i++)
+                {
+                    if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
+                    if (!TryGetFullWidthRule(text[i], out FullWidthRule rule) ||
+                        !IsLikelyEnglishContext(text, i))
+                    {
+                        continue;
+                    }
+
+                    string original = text[i].ToString();
+                    IssueItem issue = IssueMatchFactory.Create(
+                        doc,
+                        text,
+                        ModuleType,
+                        rule.Subtype,
+                        i,
+                        1,
+                        original,
+                        BuildFullWidthReplacement(text, i, rule),
+                        rule.Description);
+                    if (issue != null) issues.Add(issue);
+                }
+            }
+        }
+
+        private void ScanMissingSpaceAfterPunctuation(Document doc, string text, List<IssueItem> issues)
+        {
+            if (!SettingsManager.IsRuleEnabled(ModuleType, "punctuation_spacing")) return;
+            var token = DocumentScanContext.CurrentToken;
+            foreach (var span in DocumentScanContext.GetScannableSpans(text))
+            {
+                token.ThrowIfCancellationRequested();
+                int first = Math.Max(0, span.Start), end = Math.Min(text.Length, span.End);
+                // Probe the rare middle punctuation character before either common flank.
+                for (int i = first + 1; i < end - 1; ++i)
+                {
+                    if ((i & 1023) < 3) token.ThrowIfCancellationRequested();
+                    char mark = text[i];
+                    if (mark != ',' && mark != ';' && mark != ':' && mark != '?' && mark != '!') continue;
+                    char left = text[i - 1];
+                    if ((!AsciiLetter(left) && (uint)(left - '0') > 9) || !AsciiLetter(text[i + 1])) continue;
+                    int index = i - 1;
+                    i += 2; // Consume all three characters, even on a URL skip.
+                    if (LooksLikeUrlOrEmailContext(text, index) || IsScientificPunctuationException(text, index, mark)) continue;
+                    string original = text.Substring(index, 3);
+                    var issue = IssueMatchFactory.Create(doc, text, ModuleType,
+                        "MissingSpaceAfterPunctuation", index, 3, original, original.Insert(2, " "),
+                        $"半角标点“{mark}”后缺失英文空格。");
+                    if (issue != null) issues.Add(issue);
+                }
+            }
+        }
+
+        private void ScanGreekMuEncoding(Document doc, string text, List<IssueItem> issues)
+        {
+            if (!SettingsManager.IsRuleEnabled(ModuleType, "greek_mu_encoding")) return;
+            foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
+            {
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                for (int i = start; i < end; i++)
+                {
+                    if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
+                    if (text[i] != '\u00B5') continue;
+                    IssueItem issue = IssueMatchFactory.Create(
+                        doc,
+                        text,
+                        ModuleType,
+                        "MicroSymbolEncoding",
+                        i,
+                        1,
+                        "\u00B5",
+                        "\u03BC",
+                        "微符号编码不规范 (U+00B5)，建议自动规范化为学术出版标准的希腊字母 Mu (U+03BC) 以避免 XML 解析错误。");
+                    if (issue != null) issues.Add(issue);
+                }
+            }
+        }
+
+        private void ScanDegreePrimeHomoglyphs(Document doc, string text, List<IssueItem> issues)
+        {
+            if (!SettingsManager.IsRuleEnabled(ModuleType, "degree_prime_homoglyph")) return;
+            foreach (SnapshotTextSpan span in DocumentScanContext.GetScannableSpans(text))
+            {
+                int start = Math.Max(0, span.Start);
+                int end = Math.Min(text.Length, span.End);
+                for (int i = start; i < end; i++)
+                {
+                    if ((i & 1023) == 0) DocumentScanContext.CheckCancellation();
+                    char c = text[i];
+                    if (c == '\u00BA' || c == '\u02DA' || c == '\u2218')
+                    {
+                        bool precededByDigit = i > 0 && char.IsDigit(text[i - 1]);
+                        bool precededByDigitSpace = i > 1 && text[i - 1] == ' ' && char.IsDigit(text[i - 2]);
+                        bool followedByTemp = i + 1 < text.Length && (text[i + 1] == 'C' || text[i + 1] == 'F' || text[i + 1] == 'K');
+                        if (!precededByDigit && !(precededByDigitSpace && followedByTemp)) continue;
+                        string orig = c.ToString();
+                        IssueItem issue = IssueMatchFactory.Create(
+                            doc,
+                            text,
+                            ModuleType,
+                            "DegreeHomoglyph",
+                            i,
+                            1,
+                            orig,
+                            "\u00B0",
+                            $"检测到形近度符号 “{orig}” (U+{(int)c:X4})，建议替换为标准度符号 “°” (U+00B0) 以避免排版乱码。");
+                        if (issue != null) issues.Add(issue);
+                    }
+                    else if ((c == '\u2103' || c == '\u2109') && IsLikelyEnglishContext(text, i))
+                    {
+                        string orig = c.ToString();
+                        string fix = c == '\u2103' ? "°C" : "°F";
+                        IssueItem issue = IssueMatchFactory.Create(
+                            doc,
+                            text,
+                            ModuleType,
+                            "DegreeHomoglyph",
+                            i,
+                            1,
+                            orig,
+                            fix,
+                            $"英文语境下建议将全角温度符 “{orig}” 拆分为标准 ASCII 组合 “{fix}”。");
+                        if (issue != null) issues.Add(issue);
+                    }
+                }
+            }
+        }
+
         private static readonly FullWidthRule FullWidthCommaRule =
             new FullWidthRule(",", "全角逗号", "在英文手稿中误用了中文全角逗号“，”");
+
         private static readonly FullWidthRule FullWidthPeriodRule =
             new FullWidthRule(".", "全角句号", "在英文手稿中误用了中文全角句号“。”");
+
         private static readonly FullWidthRule FullWidthSemicolonRule =
             new FullWidthRule(";", "全角分号", "在英文手稿中误用了中文全角分号“；”");
+
         private static readonly FullWidthRule FullWidthColonRule =
             new FullWidthRule(":", "全角冒号", "在英文手稿中误用了中文全角冒号“：”");
+
         private static readonly FullWidthRule FullWidthOpenParenRule =
             new FullWidthRule("(", "全角括号", "在英文手稿中误用了中文全角左括号“（”");
+
         private static readonly FullWidthRule FullWidthCloseParenRule =
             new FullWidthRule(")", "全角括号", "在英文手稿中误用了中文全角右括号“）”");
-        private static bool AsciiLetter(char value) => (uint)((value | 32) - 'a') < 26;
-        private static bool IsAsciiAlphaNumeric(char value) => AsciiLetter(value) || (uint)(value - '0') <= 9;
-        private static bool IsTerminalPunctuation(char value) => ",.;:?!，。；：？！".IndexOf(value) >= 0;
+
         private static bool IsCjkChar(char c) => (c >= '\u4E00' && c <= '\u9FFF') || (c >= '\u3400' && c <= '\u4DBF');
+
         private static readonly Regex UrlOrEmailContextRegex = new Regex(
             @"(https?://|www\.|doi\s*:|10\.\d{4,9}/|@\w|[\w.-]+\.[A-Za-z]{2,})",
             RegexOptions.IgnoreCase | RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
         private static readonly Regex ChemicalLocantCommaRegex = new Regex(
             @"(?<![A-Za-z0-9])(?:N,N|O,O|S,S|D,L|R,S|cis,trans|trans,cis)(?=[-'\s,)]|$)",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);
+
         private static readonly Regex ScientificColonTokenRegex = new Regex(
             @"(?<![A-Za-z0-9])(?:(?:arXiv|UniProt|PDB|ISBN|ISSN|PMID|PMCID|ORCID|DOI|GO|EC|KEGG|GEO|SRA|PRJNA):[A-Za-z0-9._-]+|(?:[A-Z][a-z]?\d*){1,4}:(?:[A-Z][a-z]?\d*){1,4}(?![A-Za-z0-9]))",
             RegexOptions.Compiled, DocumentScanContext.MatchTimeout);

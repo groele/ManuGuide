@@ -1,7 +1,8 @@
 using System;
-using Microsoft.Office.Interop.Word;
+using System.Runtime.InteropServices;
 using Manuscript_guide.Models;
 using Manuscript_guide.Services;
+using Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Scanners
 {

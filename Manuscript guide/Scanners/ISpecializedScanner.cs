@@ -1,6 +1,6 @@
-﻿using System.Collections.Generic;
-using Microsoft.Office.Interop.Word;
+using System.Collections.Generic;
 using Manuscript_guide.Models;
+using Microsoft.Office.Interop.Word;
 
 namespace Manuscript_guide.Scanners
 {
@@ -10,4 +10,3 @@ namespace Manuscript_guide.Scanners
         List<IssueItem> Scan(Document doc);
     }
 }
-

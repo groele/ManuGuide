@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 
+
 namespace Manuscript_guide.Models
 {
     public static class MutationPlan

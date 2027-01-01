@@ -5,8 +5,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Manuscript_guide.Models;
-using Manuscript_guide.UI;
 using Manuscript_guide.Services;
+using Manuscript_guide.UI;
 
 namespace ManuscriptGuide.RegressionTests
 {

@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.5.1 - 2027-01-01
+
+- Refactor all 4 MSBuild projects (`ManuGuide.Core`, `ManuGuide.Cli`, `Manuscript guide`, `ManuscriptGuide.RegressionTests`) for single-responsibility modularity: one top-level type per production `.cs` file, `<TypeName>.cs` / `<TypeName>.<Feature>.cs` naming, namespace-folder alignment, and a strict 400-line file size cap across all 396 source and test files (max 394 lines).
+- Centralize version metadata in `Core/ManuGuideVersion.cs`, standardize `Properties/AssemblyInfo.cs` across all projects, add all 4 projects to `Manuscript guide.sln`, add `.editorconfig`, add `/p:SkipVstoPackaging=true`, and streamline `.github/workflows/ci.yml`.
+- Deduplicate and decompose scanners, insights, and UI code (`PunctuationScanner.Equations.cs`, `DataValueScanner.Statistics.cs`, `ManuscriptConsistencyScanner.SubfigureChecks.cs`, `ManuscriptInsights.cs`, `TaskPaneWPFControl.BatchExecution.cs`, `TaskPaneWPFControl.FigureBoard.cs`), and consolidate pure styles into `UI/TaskPaneStyles.xaml` (reducing `TaskPaneWPFControl.xaml` to 1700 lines).
+- Prune ~620 unused `using` directives with deduplicated canonical ordering, and normalize all non-designer `.cs` files to UTF-8 without BOM, CRLF endings, single trailing newline, and zero trailing whitespace.
+- Add `CodebaseConventionTests` (4 checks) and `CodebaseHygieneTests` (3 checks) to `--remediation`, plus `docs/ARCHITECTURE.md`.
+- Bump centralized version to `4.5.1` (`4.5.1.0`).
+
 ## v4.5.0 - 2027-01-01
 
 - Add **equation numbering closure & sidebar board** (`consistency.equation_numbering`): detect duplicate, reversed, and skipped display equation tags (`(1)`, `(S1)`), body citations missing definitions (`Eq. (1)`, `Equation 2`, `式(1)`), and mixed mid-sentence `Eq. (n)` vs `Eq. n` style; integrate `公式` / `补充公式` capsule boards into the Figures & Subfigure sidebar.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -9,14 +10,6 @@ using Manuscript_guide.Models;
 
 namespace Manuscript_guide.Services
 {
-    public sealed class ManuscriptIgnoreEntry
-    {
-        public string RuleId { get; set; }
-        public string OriginalText { get; set; }
-        public string Subtype { get; set; }
-        public string CreatedUtc { get; set; }
-    }
-
     // Stores per-manuscript ignored (RuleId, OriginalText) pairs inside the
     // manuscript's dedicated recovery metadata directory without altering the DOCX
     // or polluting global settings-v4.json.

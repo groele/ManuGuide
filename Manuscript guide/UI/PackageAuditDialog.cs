@@ -1,99 +1,121 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Media;
-using Microsoft.Win32;
 using Manuscript_guide.Services;
+using Microsoft.Win32;
 
 namespace Manuscript_guide.UI
 {
-    public partial class TaskPaneWPFControl
-    {
-        private void PackageAudit_Click(object sender, RoutedEventArgs args)
-        {
-            if (!IsIdle) return;
-            try { new PackageAuditDialog(JournalStandards.Active(SettingsManager.Current), SettingsManager.Current.WhitelistAcronyms).ShowFor(this); }
-            catch (Exception) { ShowToast("无法打开多文件核对，请稍后重试。"); }
-        }
-    }
-
-    // This dialog works on explicit, saved copies. It never requests Word's active path
-    // and never sends text, control objects or COM pointers between Word and a worker.
-    internal sealed class PackageAuditDialog : DockPanel
+    internal sealed partial class PackageAuditDialog : DockPanel
     {
         private static readonly string[] Roles = { "主稿", "独立图注", "补充材料", "回复信" };
+
         private readonly List<PackageInput> files = new List<PackageInput>();
+
         private readonly ListBox listing = new ListBox { MinHeight = 76, MaxHeight = 138, Margin = new Thickness(0, 4, 0, 8) };
+
         private readonly TextBlock summary = Text("先添加一份主稿，再选择需要对照的文件。");
+
         private readonly TextBox findings = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(10), IsReadOnlyCaretVisible = true };
+
         // A read-only TextBox still supports selection, clipboard copy and drag.
         // Private hints must never enter its document, even while filtering.
         private readonly TextBlock localText = Text("");
+
         private readonly ScrollViewer localScroll = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Focusable = true, MaxHeight = 82, Padding = new Thickness(8, 4, 8, 4)
         };
+
         private readonly Expander localHints = new Expander
         {
             Visibility = Visibility.Collapsed, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 6, 0, 0)
         };
+
         private const string Scope = "核对图表、标题、缩写和草稿残留。只读已保存的 DOCX 或 UTF-8 文本。";
+
         private readonly TextBlock scope = Text(Scope);
+
         private readonly Button mainButton = Action("＋主稿");
+
         private readonly ComboBox rolePicker = new ComboBox
         {
             Width = 96, MinHeight = 32, IsTextSearchEnabled = false,
             ToolTip = "更改所选文件的角色。设为主稿时，原主稿会接替所选文件的角色。"
         };
+
         private readonly Button remove = Action("移除");
+
         private readonly Button run = Action("开始核对");
+
         private readonly Button export = Action("导出清单…");
+
         private readonly ComboBox privacy = new ComboBox
         {
             MinHeight = 32, Width = 150, Margin = new Thickness(0, 0, 10, 0), IsTextSearchEnabled = false,
             VerticalContentAlignment = VerticalAlignment.Center,
             ToolTip = "额外检查已保存文件的身份线索。仅主稿适合单独提交署名回复信，全部文件包括每份附件。"
         };
+
         private readonly Button close = Action("关闭");
+
         private readonly CheckBox pending = new CheckBox { Content = "只看待办", VerticalAlignment = VerticalAlignment.Center };
+
         private readonly WrapPanel toolbar = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
+
         private readonly CheckBox useMain = new CheckBox { Content = "核对主稿", VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 12, 0), ToolTip = "同时核对主稿的投稿要求。按所选期刊检查，没有方案时使用通用要求。" };
+
         private readonly CheckBox useTerms = new CheckBox { Content = "按期刊核对用词", VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "按所选期刊的文字规则核对所有已读文件。不修改文件。" };
+
         private readonly CheckBox useFiles = new CheckBox { Content = "交稿要求", VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 12, 0), ToolTip = "按期刊规范检查附件份数、重复正文与文件角色。不会修改或自动上传文件。" };
+
         private PackageRequirements requirements;
+
         private bool canCheckTerms;
+
         private bool hasStudy;
+
         private readonly TextBlock profileName = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+
         private readonly Button choose = Action("选择方案…");
+
         private readonly TextBox filter = new TextBox { MinWidth = 110, Padding = new Thickness(4, 2, 4, 2),
             VerticalContentAlignment = VerticalAlignment.Center, MaxLength = 128, IsUndoEnabled = false };
+
         private readonly Button clearFilter = Action("清除");
+
         private JournalStandard journal;
+
         private readonly string acronymExceptions;
+
         private Window window;
+
         private CancellationTokenSource active;
+
         private PackageResult report;
+
         // Never attach local file identities to the shareable PackageResult.
         private PackageReader.FileStamp[] reviewedFiles;
+
         private int reviewedOptions;
+
         private PackageFinding[] ordered = Array.Empty<PackageFinding>();
+
         private int toolbarPadding = -1;
 
         internal PackageAuditDialog() : this(null) { }
@@ -318,394 +340,9 @@ namespace Manuscript_guide.UI
             findings.ScrollToHome();
         }
 
-        private void AddDocked(UIElement child, System.Windows.Controls.Dock side) { SetDock(child, side); Children.Add(child); }
         private static Button Action(string label) => new Button { Content = label, MinWidth = 66,
             Padding = new Thickness(10, 5, 10, 5), Margin = new Thickness(0, 0, 6, 2) };
+
         private static TextBlock Text(string value) => new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap };
-
-        internal void ShowFor(DependencyObject owner)
-        {
-            window = new Window { Title = "多文件核对 · ManuGuide", Content = this,
-                Width = Math.Min(694, SystemParameters.WorkArea.Width), Height = Math.Min(620, SystemParameters.WorkArea.Height),
-                MinWidth = Math.Min(480, SystemParameters.WorkArea.Width), MinHeight = Math.Min(500, SystemParameters.WorkArea.Height),
-                ShowInTaskbar = false,
-                Background = SystemColors.WindowBrush, Foreground = SystemColors.WindowTextBrush,
-                FontFamily = new FontFamily("Microsoft YaHei UI"), FontSize = 13,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            VersionAppearance.Surface(window);
-            if (PresentationSource.FromDependencyObject(owner) is HwndSource host)
-                new WindowInteropHelper(window).Owner = host.Handle;
-            window.Closing += (s, e) => { if (active != null) { e.Cancel = true; CancelRun(); } };
-            window.PreviewKeyDown += (s, e) =>
-            {
-                if (rolePicker.IsDropDownOpen) return; // Let Escape close the picker first.
-                if (e.Key == Key.H && Keyboard.Modifiers == ModifierKeys.Control &&
-                    localHints.Visibility == Visibility.Visible)
-                {
-                    e.Handled = true;
-                    localHints.IsExpanded = !localHints.IsExpanded;
-                    if (localHints.IsExpanded) localScroll.Focus(); else findings.Focus();
-                    return;
-                }
-                if (e.Key != Key.Escape) return;
-                e.Handled = true;
-                if (active == null) window.Close(); else CancelRun();
-            };
-            window.ShowDialog();
-        }
-
-        private void Pick(PackageRole role)
-        {
-            var picker = new OpenFileDialog { Multiselect = role != PackageRole.Main, CheckFileExists = true,
-                Title = "添加" + Roles[(int)role], Filter = "Word 文档或 UTF-8 文本|*.docx;*.txt" };
-            if (picker.ShowDialog(window) != true) return;
-            Add(role, picker.FileNames);
-        }
-
-        private bool Reject(string message)
-        {
-            // A failed batch leaves the previous selection and its results intact.
-            summary.Text = message;
-            return false;
-        }
-
-        internal bool Add(PackageRole role, IEnumerable<string> paths)
-        {
-            if (active != null) return false;
-            if (paths == null || (uint)role >= Roles.Length) return Reject("请选择文件及其角色。");
-            var incoming = new List<PackageInput>();
-            int main = files.FindIndex(f => f.Role == PackageRole.Main);
-            bool replacing = role == PackageRole.Main && main >= 0;
-            var known = new HashSet<string>(files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (string path in paths)
-                {
-                    if (string.IsNullOrWhiteSpace(path)) return Reject("路径无效，请重新选择本地文件。");
-                    string full = Path.GetFullPath(path);
-                    string ext = Path.GetExtension(full);
-                    if (!string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(ext, ".docx", StringComparison.OrdinalIgnoreCase))
-                        return Reject("只支持 DOCX 和 UTF-8 TXT。此次选择未添加。");
-                    if (!known.Add(full)) return Reject("该文件已选过。请选择列表中的文件并使用“更改角色”，或去掉重复项后重试。");
-                    if (role == PackageRole.Main && incoming.Count != 0)
-                        return Reject("一次只能指定一份主稿。");
-                    if (files.Count + incoming.Count - (replacing ? 1 : 0) >= PackageAudit.MaxFiles)
-                        return Reject($"最多核对 {PackageAudit.MaxFiles} 个文件。已选 {files.Count} 个，此次选择未添加。");
-                    incoming.Add(new PackageInput(role, full));
-                }
-            }
-            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is IOException ||
-                e is System.Security.SecurityException || e is UnauthorizedAccessException)
-            {
-                return Reject("路径无效或不可用。请检查本地文件后重试。");
-            }
-            if (incoming.Count == 0) return Reject("请先选择文件。");
-            if (replacing) files[main] = incoming[0];
-            else if (role == PackageRole.Main) files.Insert(0, incoming[0]);
-            else files.AddRange(incoming);
-            Changed(replacing ? main : role == PackageRole.Main ? 0 : files.Count - 1,
-                replacing ? $"已替换列表中的主稿 #{main + 1}。原文件保留在本机。" : null);
-            return true;
-        }
-
-        private void FileKeyDown(object sender, KeyEventArgs e)
-        {
-            if (active != null || listing.SelectedIndex < 0) return;
-            if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Delete)
-            {
-                e.Handled = true;
-                if (!e.IsRepeat) RemoveSelected();
-                return;
-            }
-            if (Keyboard.Modifiers != ModifierKeys.Control) return;
-            int digit = (int)e.Key - (int)Key.D1;
-            if ((uint)digit >= Roles.Length) digit = (int)e.Key - (int)Key.NumPad1;
-            if ((uint)digit >= Roles.Length) return;
-            e.Handled = true;
-            if (!e.IsRepeat) ChangeRole(listing.SelectedIndex, (PackageRole)digit);
-        }
-
-        private void RemoveSelected()
-        {
-            int index = listing.SelectedIndex;
-            if (active != null || index < 0 || index >= files.Count) return;
-            files.RemoveAt(index);
-            Changed(Math.Min(index, files.Count - 1));
-        }
-
-        // File numbers are stable across a role correction, including promotion to main.
-        // Swapping with the previous main preserves both inputs and is reversible.
-        internal bool ChangeRole(int index, PackageRole role)
-        {
-            if (active != null || (uint)index >= files.Count || (uint)role >= Roles.Length) return false;
-            var current = files[index];
-            if (current.Role == role) return false;
-            int main = files.FindIndex(f => f.Role == PackageRole.Main);
-            string notice = $"已将 #{index + 1} 设为{Roles[(int)role]}。";
-            if (role == PackageRole.Main && main >= 0)
-            {
-                files[main] = new PackageInput(current.Role, files[main].Path);
-                notice += $"原主稿 #{main + 1} 已改为{Roles[(int)current.Role]}。";
-            }
-            files[index] = new PackageInput(role, current.Path);
-            Changed(index, notice);
-            return true;
-        }
-
-        private void UpdateSelection()
-        {
-            int index = listing.SelectedIndex;
-            bool selected = active == null && index >= 0 && index < files.Count;
-            remove.IsEnabled = rolePicker.IsEnabled = selected;
-            if (!selected) return;
-            int main = files.FindIndex(f => f.Role == PackageRole.Main);
-            for (int i = 0; i < Roles.Length; ++i)
-            {
-                var command = (ComboBoxItem)rolePicker.Items[i + 1];
-                command.IsEnabled = files[index].Role != (PackageRole)i;
-                command.Content = i == (int)PackageRole.Main && main >= 0 && main != index
-                    ? $"主稿（与 #{main + 1} 交换角色）" : Roles[i];
-            }
-        }
-
-        private void Changed(int index, string notice = null)
-        {
-            bool restoreFocus = listing.IsKeyboardFocusWithin;
-            ClearResults();
-            listing.Items.Clear();
-            for (int n = 0; n < files.Count; ++n)
-            {
-                var item = files[n];
-                string name = $"{Roles[(int)item.Role]} #{n + 1}　{Path.GetFileName(item.Path)}";
-                var row = new ListBoxItem { Content = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis },
-                    ToolTip = item.Path, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                AutomationProperties.SetName(row, name);
-                listing.Items.Add(row);
-            }
-            listing.SelectedIndex = index;
-            if (index >= 0)
-            {
-                listing.ScrollIntoView(listing.SelectedItem);
-                if (restoreFocus) ((ListBoxItem)listing.SelectedItem).Focus();
-            }
-            else if (restoreFocus) mainButton.Focus();
-            bool hasMain = files.Any(f => f.Role == PackageRole.Main);
-            mainButton.Content = hasMain ? "换主稿" : "＋主稿";
-            mainButton.ToolTip = hasMain ? "选择新的主稿替换原主稿。要保留原主稿，请在列表中选择文件并更改角色。" :
-                "添加一份已保存的主稿。";
-            summary.Text = hasMain ? notice ?? $"已选 {files.Count} 个文件。选中列表中的文件可更改角色。" :
-                files.Count == 0 ? (useFiles.IsChecked == true ? "请添加一份主稿，并按下方要求选择附件。" :
-                    "请添加一份主稿，可选独立图注、补充材料和回复信。") :
-                $"已选 {files.Count} 个文件，缺少主稿。请添加主稿或选中文件后按 Ctrl+1。";
-            ShowPreview();
-            UpdateActions();
-        }
-
-        private void UpdateActions()
-        {
-            bool idle = active == null;
-            toolbar.IsEnabled = listing.IsEnabled = idle;
-            UpdateSelection();
-            choose.IsEnabled = idle;
-            privacy.IsEnabled = idle;
-            useMain.IsEnabled = idle;
-            useFiles.IsEnabled = idle && requirements != null;
-            useTerms.IsEnabled = idle && canCheckTerms;
-            filter.IsEnabled = idle && report != null;
-            clearFilter.IsEnabled = filter.IsEnabled && filter.Text.Length > 0;
-            run.IsEnabled = idle && files.Any(f => f.Role == PackageRole.Main);
-            run.Content = report == null ? "开始核对" : "重新核对";
-            export.IsEnabled = pending.IsEnabled = idle && report != null;
-            close.IsEnabled = idle || !active.IsCancellationRequested;
-            close.Content = idle ? "关闭" : "取消";
-        }
-
-        internal void ShowResult(PackageResult value)
-        {
-            reviewedFiles = null;
-            report = value;
-            ordered = report.OrderedFindings;
-            scope.Text = string.IsNullOrWhiteSpace(report.EvidenceSummary) ? Scope : report.EvidenceSummary;
-            localHints.IsExpanded = false;
-            Display();
-            UpdateActions();
-        }
-
-        private void ClearResults(bool keepFilters = false)
-        {
-            reviewedFiles = null;
-            report = null;
-            ordered = Array.Empty<PackageFinding>();
-            scope.Text = Scope;
-            findings.Clear();
-            ShowLocalHints("", 0);
-            if (keepFilters) return;
-            pending.IsChecked = false;
-            filter.Clear();
-        }
-
-        private void ShowLocalHints(string text, int count)
-        {
-            localText.Text = text;
-            localScroll.ScrollToHome();
-            localHints.Header = count == 0 ? "" : $"本机提示 · {count} 项（不随结果复制或导出）";
-            if (count == 0) localHints.IsExpanded = false;
-            localHints.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        private void Display()
-        {
-            if (report == null) return;
-            string query = filter.Text.Trim();
-            var shared = new StringBuilder();
-            var hints = new StringBuilder();
-            int number = 0, count = 0, shown = 0;
-            foreach (var row in ordered)
-            {
-                // Assign before filtering so the same row keeps its reference in both views.
-                ++number;
-                if (pending.IsChecked == true && row.Level == "Info") continue;
-                if (query.Length > 0 && !Matches(row.Title, query) && !Matches(row.Detail, query) && !Matches(row.LocalHint, query))
-                    continue;
-                ++shown;
-                if (shared.Length != 0) shared.AppendLine().AppendLine();
-                shared.Append(number).Append("  【").Append(row.Label).Append("】").AppendLine(row.Title).Append(row.Detail);
-                if (string.IsNullOrEmpty(row.LocalHint)) continue;
-                if (count++ > 0) hints.AppendLine();
-                hints.Append(number).Append("  ").Append(row.Title).Append("　").Append(row.LocalHint);
-            }
-            summary.Text = report.Summary + (shown == ordered.Length ? "" : $"  ·  显示 {shown}/{ordered.Length}");
-            ShowLocalHints(hints.ToString(), count);
-            string text = shared.ToString();
-            findings.Text = text.Length != 0 ? text : query.Length == 0 ?
-                "本次核对范围内没有待办项。" : "没有符合筛选条件的项目。请清除筛选或取消“只看待办”。";
-            findings.ScrollToHome();
-        }
-
-        private static bool Matches(string text, string query) =>
-            !string.IsNullOrEmpty(text) && text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
-
-        private void CancelRun()
-        {
-            if (active == null || active.IsCancellationRequested) return;
-            summary.Text = "正在取消核对…";
-            active.Cancel();
-            UpdateActions();
-        }
-
-        private static bool VerifyFiles(PackageReader.FileStamp[] stamps, CancellationToken token)
-        {
-            foreach (var stamp in stamps)
-            {
-                token.ThrowIfCancellationRequested();
-                if (stamp == null || !stamp.StillCurrent(token)) return false;
-            }
-            return stamps.All(stamp => stamp.MetadataCurrent(token));
-        }
-
-        private static string ChangedFiles(PackageInput[] inputs,
-            PackageReader.FileStamp[] before, PackageReader.FileStamp[] after)
-        {
-            if (before == null || before.Length != inputs.Length) return "";
-            var changed = new List<string>();
-            for (int i = 0; i < inputs.Length; ++i)
-            {
-                // Two failed reads give no evidence of a change, or of a match.
-                if (before[i] == null ? after[i] == null : before[i].SameVersion(after[i])) continue;
-                changed.Add(PackageAudit.RoleName(inputs[i].Role) + " #" + (i + 1));
-            }
-            if (changed.Count == 0) return "";
-            string names = string.Join("、", changed.Take(2));
-            return names + (changed.Count > 2 ? " 等 " + changed.Count + " 份" : "");
-        }
-
-        internal async Task AuditAsync(string destination, bool pendingOnly = false)
-        {
-            if (active != null || !files.Any(f => f.Role == PackageRole.Main) ||
-                (destination != null && report == null)) return;
-            var previous = report;
-            var snapshot = files.ToArray();
-            SettingsStore target = null;
-            if (destination != null)
-            {
-                try
-                {
-                    destination = Path.GetFullPath(destination);
-                    if (!Path.GetExtension(destination).Equals(".html", StringComparison.OrdinalIgnoreCase) ||
-                        snapshot.Any(i => i.Path.Equals(destination, StringComparison.OrdinalIgnoreCase)))
-                        throw new InvalidDataException();
-                    target = SettingsStore.CaptureExport(destination);
-                }
-                catch (Exception error) when (!(error is OutOfMemoryException))
-                {
-                    summary.Text = "无法确认导出位置，请另存为新的 HTML 清单。";
-                    return;
-                }
-            }
-            bool checkTerms = useTerms.IsChecked == true, checkFiles = useFiles.IsChecked == true;
-            bool checkMain = useMain.IsChecked == true;
-            var privacyScope = (PackagePrivacyScope)privacy.SelectedIndex;
-            int options = (checkTerms ? 1 : 0) | (checkFiles ? 2 : 0) | (checkMain ? 4 : 0) |
-                ((int)privacyScope << 3);
-            var before = options == reviewedOptions ? reviewedFiles : null;
-            var profile = checkTerms || checkFiles || checkMain ? journal : null;
-            bool verify = destination != null && before?.Length == snapshot.Length &&
-                previous?.ReadCount == snapshot.Length;
-            using (var pendingRun = new CancellationTokenSource())
-            {
-                active = pendingRun;
-                ClearResults(keepFilters: destination != null);
-                summary.Text = verify ? "正在逐份复核导出前的文件内容…" : "正在读取已保存的文件并核对各项要求…";
-                UpdateActions();
-                try
-                {
-                    // Show the busy state and service a queued cancellation before starting file I/O.
-                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-                    pendingRun.Token.ThrowIfCancellationRequested();
-                    var token = pendingRun.Token;
-                    bool reused = verify && await Task.Run(() => VerifyFiles(before, token), token);
-                    token.ThrowIfCancellationRequested();
-                    var stamps = reused ? before : new PackageReader.FileStamp[snapshot.Length];
-                    var current = reused ? previous : await Task.Run(() => PackageAudit.RunSelected(snapshot, profile,
-                        acronymExceptions, checkTerms, checkFiles, token, checkMain, stamps, privacyScope), token);
-                    token.ThrowIfCancellationRequested();
-                    string changed = reused ? "" : ChangedFiles(snapshot, before, stamps);
-                    ShowResult(current);
-                    reviewedFiles = stamps;
-                    reviewedOptions = options;
-                    if (changed.Length != 0)
-                    {
-                        scope.Text = changed + " 有变化　待确认 " + previous.ReviewCount + " → " + current.ReviewCount +
-                            "　未核验 " + previous.UnknownCount + " → " + current.UnknownCount;
-                    }
-                    if (destination == null) return;
-                    // Do not silently export a different revision even if its findings
-                    // are identical. Unreadable inputs are fully rechecked every time.
-                    if (!reused && (verify || changed.Length != 0 || before == null ||
-                        previous.EvidenceSummary != current.EvidenceSummary || previous.ToText() != current.ToText() ||
-                        !previous.Findings.Select(r => r.LocalHint).SequenceEqual(current.Findings.Select(r => r.LocalHint))))
-                    {
-                        pending.IsChecked = false;
-                        filter.Clear();
-                        Display();
-                        summary.Text = "清单已更新，请复核后再导出。";
-                        return;
-                    }
-                    pendingRun.Token.ThrowIfCancellationRequested();
-                    string html = pendingOnly ? current.ToPendingHtml() : current.ToHtml();
-                    try { target.WriteCheckedExport(new UTF8Encoding(false, true).GetBytes(html)); }
-                    catch (IOException)
-                    {
-                        summary.Text = "目标清单已变化或无法写入，请另存为新文件。";
-                        return;
-                    }
-                    summary.Text = (pendingOnly ? "已导出待办清单。 " : "已导出全部项目。 ") + report.Summary;
-                }
-                catch (OperationCanceledException) { summary.Text = "核对已取消。"; }
-                catch (Exception) { summary.Text = "读取或导出失败，请确认文件可用并重试。"; }
-                finally { if (report == null) ClearResults(); active = null; UpdateActions(); }
-            }
-        }
     }
 }

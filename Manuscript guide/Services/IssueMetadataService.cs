@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Manuscript_guide.Scanners;
 using Manuscript_guide.Models;
+using Manuscript_guide.Scanners;
 
 namespace Manuscript_guide.Services
 {

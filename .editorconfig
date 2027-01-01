@@ -1,0 +1,51 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.cs]
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+csharp_style_namespace_declarations = block_scoped:suggestion
+csharp_preferred_modifier_order = public,private,protected,internal,static,extern,new,virtual,abstract,sealed,override,readonly,unsafe,volatile,async:suggestion
+dotnet_naming_rule.interfaces_should_be_prefixed_with_i.severity = suggestion
+dotnet_naming_rule.interfaces_should_be_prefixed_with_i.symbols = interface_symbols
+dotnet_naming_rule.interfaces_should_be_prefixed_with_i.style = begins_with_i
+dotnet_naming_symbols.interface_symbols.applicable_kinds = interface
+dotnet_naming_style.begins_with_i.required_prefix = I
+dotnet_naming_style.begins_with_i.capitalization = pascal_case
+dotnet_naming_rule.types_should_be_pascal_case.severity = suggestion
+dotnet_naming_rule.types_should_be_pascal_case.symbols = type_symbols
+dotnet_naming_rule.types_should_be_pascal_case.style = pascal_case
+dotnet_naming_symbols.type_symbols.applicable_kinds = class,struct,enum,delegate
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+[*.{ps1,bat,cmd}]
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+
+[*.{xaml,csproj,sln,resx,xml}]
+end_of_line = crlf
+indent_style = space
+indent_size = 2
+
+[*.py]
+end_of_line = lf
+indent_style = space
+indent_size = 4
+
+[*.{md,yml,yaml,json}]
+end_of_line = lf
+indent_style = space
+indent_size = 2
+
+[.editorconfig]
+end_of_line = lf
+indent_style = space
+indent_size = 2

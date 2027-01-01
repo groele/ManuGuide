@@ -1,21 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using Manuscript_guide.Services;
-
-[assembly: AssemblyTitle("ManuGuide.Cli")]
-[assembly: AssemblyVersion("4.5.0.0")]
-[assembly: AssemblyFileVersion("4.5.0.0")]
 
 namespace ManuGuide
 {
     internal static class Program
     {
         private const string Help =
-@"ManuGuide 4.5.0 · 本地只读核验
+@"ManuGuide " + ManuGuideVersion.Current + @" · 本地只读核验
   ManuGuide.Cli profile PROFILE.json [--sample FILE [--compare CURRENT.json]] [--out REPORT.html]
   ManuGuide.Cli text MAIN [--journal PROFILE.json] [--out REPORT.html]
   ManuGuide.Cli submit MAIN [--captions FILE] [--supplement FILE] [--response FILE] [--journal PROFILE.json] [--privacy main|all] [--out REPORT.html [--view full|pending]]

@@ -1,12 +1,12 @@
 using System;
 using System.Linq;
-using System.Windows.Controls;
 using System.Runtime.InteropServices;
-using Manuscript_guide.Models;
-using Manuscript_guide.UI;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
+using System.Windows.Controls;
+using Manuscript_guide.Models;
 using Manuscript_guide.Services;
+using Manuscript_guide.UI;
 using Word = Microsoft.Office.Interop.Word;
 
 namespace ManuscriptGuide.RegressionTests

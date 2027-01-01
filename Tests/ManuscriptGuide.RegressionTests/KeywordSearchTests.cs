@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows.Controls;
-using Manuscript_guide.UI;
-using Word = Microsoft.Office.Interop.Word;
 using Manuscript_guide.Models;
 using Manuscript_guide.Services;
+using Manuscript_guide.UI;
+using Word = Microsoft.Office.Interop.Word;
 
 namespace ManuscriptGuide.RegressionTests
 {

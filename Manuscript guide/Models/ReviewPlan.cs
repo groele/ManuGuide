@@ -7,23 +7,6 @@ using Manuscript_guide.Services;
 
 namespace Manuscript_guide.Models
 {
-    internal enum ReviewFilter { All, Automatic, Manual, Fixed }
-
-    // Half-open offsets in Word's main story, relative to Content.Start.
-    internal sealed class ReviewScope
-    {
-        internal int Start { get; }
-        internal int End { get; }
-        internal ReviewScope(int start, int end)
-        {
-            if (start < 0 || end <= start) throw new ArgumentOutOfRangeException(nameof(end));
-            Start = start;
-            End = end;
-        }
-        internal bool Contains(IssueItem item) => item != null &&
-            item.Start >= Start && item.End <= End && item.End > item.Start;
-    }
-
     // One read-only decision per view. Changing the search text cannot enlarge an
     // operation already in flight, or hide an overlapping automatic diagnosis.
     internal sealed class ReviewPlan

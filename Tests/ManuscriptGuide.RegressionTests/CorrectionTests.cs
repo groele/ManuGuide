@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Manuscript_guide.Models;
 using Manuscript_guide.Services;
 using Word = Microsoft.Office.Interop.Word;

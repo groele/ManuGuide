@@ -1,10 +1,10 @@
-using Microsoft.Office.Tools.Ribbon;
-using Manuscript_guide.Services;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
+using Manuscript_guide.Services;
+using Microsoft.Office.Tools.Ribbon;
 
 namespace Manuscript_guide
 {

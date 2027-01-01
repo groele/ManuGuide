@@ -1,14 +1,8 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace Manuscript_guide.UI
 {
-    internal interface IWindowPane
-    {
-        bool Visible { get; set; }
-    }
-
     // Each Word frame owns its own set of native panes. Keep their controls
     // mounted so switching modules preserves input, width and docking.
     internal sealed class WindowPaneSelection

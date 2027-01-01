@@ -62,19 +62,4 @@ namespace Manuscript_guide.Services
         internal const string RevisionNotice = "读取的是保留插入、排除删除的文字。请核对未决修订及投稿版本，原稿未改动。";
         internal const string DocxScope = "仅统计主文档中的直接标记。题注样式数不代表图表数，语言标记不代表实际语种，修订标记数可能与 Word 不同。";
     }
-
-    /// <summary>Position is one-based in the original selection, including unreadable files.</summary>
-    public sealed class PackageEvidence
-    {
-        internal PackageEvidence(int position, PackageRole role, DocumentEvidence evidence)
-        {
-            Position = position;
-            Role = role;
-            Evidence = evidence;
-        }
-
-        public int Position { get; }
-        public PackageRole Role { get; }
-        public DocumentEvidence Evidence { get; }
-    }
 }

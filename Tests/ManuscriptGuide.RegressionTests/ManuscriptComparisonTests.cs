@@ -10,232 +10,15 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Manuscript_guide.Services;
 using Manuscript_guide.UI;
-using Word = Microsoft.Office.Interop.Word;
 
 namespace ManuscriptGuide.RegressionTests
 {
     internal static partial class Program
     {
-        private static void RunParagraphRestoreWordTests()
-        {
-            RunBackupTest("Word paragraph recovery confirms exact text, requires a recovery point and undoes in one step",
-                TestParagraphRestoreWord);
-            RunBackupTest("Word restores a long multilingual excerpt in place with intact neighbours and a complete recovery point",
-                TestLongParagraphRestoreWord);
-        }
-
-        private static async Task TestLongParagraphRestoreWord(string root)
-        {
-            var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
-            Word.Document doc = null;
-            TaskPaneWPFControl pane = null;
-            var ct = CancellationToken.None;
-            try
-            {
-                app.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
-                doc = app.Documents.Add();
-                string path = Path.Combine(root, "混合文字.docx"), recovery = Path.Combine(root, "B");
-                const string left = "前文 · ", right = " · 后文\rKeep this paragraph.";
-                string shared = new string('甲', 2999) + "e\u0301 · ΔT = 20 K\t";
-                string original = shared + new string('文', 4100) + "   旧稿";
-                string replacement = shared + new string('乙', 31000) + " 中文 · Ελληνικά · العربية · 😀  ";
-                doc.Content.Text = "保存时的正文。";
-                doc.SaveAs2(path, Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
-                var store = new ManuscriptVersionStore(path);
-                var disk = store.ReadSource(ct);
-                doc.Content.Text = left + original + right;
-                doc.Range(left.Length, left.Length + original.Length).Select();
-                string before = doc.Content.Text;
-                int handle = app.ActiveWindow.Hwnd;
-                pane = new TaskPaneWPFControl(app, text => { }, (key, title, view) => { },
-                    () => TaskPaneWPFControl.IsActiveFrame(app, handle, doc)) { TimelineDirectory = recovery };
-                int confirmations = 0;
-                bool Confirm(ManuscriptParagraphRestore preview)
-                {
-                    confirmations++;
-                    CheckBackup(preview.Original == original && preview.Candidate == replacement && preview.DocumentPath == path,
-                        "long paragraph preview lost content or included neighbours");
-                    return true;
-                }
-                using (var cancellation = new CancellationTokenSource())
-                {
-                    try
-                    {
-                        await ManuscriptParagraphRestore.RestoreAsync(doc, path, replacement, Confirm, async token =>
-                        {
-                            await Task.Yield();
-                            cancellation.Cancel();
-                            return true;
-                        }, cancellation.Token);
-                        throw new BackupCheckException("late cancellation was ignored");
-                    }
-                    catch (OperationCanceledException) { }
-                    CheckBackup(doc.Content.Text == before && confirmations == 1, "cancelled write changed the long paragraph");
-                }
-                CheckBackup(await pane.RestoreParagraphAsync(doc, path, replacement, Confirm, ct) && confirmations == 2,
-                    "long paragraph recovery did not complete");
-                var point = BackupTimeline.List(path, recovery, ct).Single();
-                CheckBackup(point.Kind == "恢复前" && PackageReader.VersionText(point.Read(ct), ct) == before &&
-                    doc.Content.Text == left + replacement + right + "\r" && store.ReadSource(ct).SequenceEqual(disk),
-                    "long replacement was truncated, normalised or changed adjacent text");
-                CheckBackup(doc.Undo() && doc.Content.Text == before, "long replacement needed more than one undo");
-            }
-            finally
-            {
-                try { pane?.Shutdown(); doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
-                finally { app.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
-            }
-        }
-
-        private static async Task TestParagraphRestoreWord(string root)
-        {
-            var app = new Word.Application { Visible = false, DisplayAlerts = Word.WdAlertLevel.wdAlertsNone };
-            Word.Document doc = null;
-            TaskPaneWPFControl pane = null;
-            var ct = CancellationToken.None;
-            try
-            {
-                app.AutomationSecurity = Microsoft.Office.Core.MsoAutomationSecurity.msoAutomationSecurityForceDisable;
-                string path = Path.Combine(root, "稿件.docx"), recovery = Path.Combine(root, "B");
-                doc = app.Documents.Add();
-                doc.Content.Text = "Saved copy.";
-                doc.SaveAs2(path, Word.WdSaveFormat.wdFormatXMLDocument, AddToRecentFiles: false);
-                var store = new ManuscriptVersionStore(path);
-                var disk = store.ReadSource(ct);
-                const string before = "Draft\rDraft\rKeep this paragraph.";
-                const string candidate = "恢复后的段落\t保留空格 ";
-                doc.Content.Text = before;
-                doc.Range(0, 5).Select();
-                var settings = new PluginSettings();
-                settings.EnabledRules["global.point_before_restore"] = false;
-                using (SettingsManager.UseReadSnapshot(settings))
-                {
-                    int handle = app.ActiveWindow.Hwnd;
-                    pane = new TaskPaneWPFControl(app, text => { }, (key, title, view) => { },
-                        () => TaskPaneWPFControl.IsActiveFrame(app, handle, doc)) { TimelineDirectory = recovery };
-                    int previews = 0;
-                    bool Confirm(ManuscriptParagraphRestore preview)
-                    {
-                        previews++;
-                        CheckBackup(preview.DocumentPath == path && preview.Original == "Draft" && preview.Candidate == candidate &&
-                            BackupTimeline.List(path, recovery, ct).Count == 0, "preview omitted text or created a premature point");
-                        return true;
-                    }
-                    CheckBackup(!await pane.RestoreParagraphAsync(doc, path, candidate, preview =>
-                    {
-                        Confirm(preview);
-                        var prompt = new ManuscriptParagraphPreview("初稿 · 第 2 段", preview);
-                        try { RenderProfileElement((FrameworkElement)prompt.Content, 580, 420, "paragraph-confirm"); }
-                        finally { prompt.Close(); }
-                        return false;
-                    }, ct) && previews == 1 && doc.Content.Text == before + "\r" && BackupTimeline.List(path, recovery, ct).Count == 0,
-                        "cancelled preview changed the document or wrote a backup");
-
-                    async Task Refuse(Func<Task> operation, string scenario)
-                    {
-                        try { await operation(); }
-                        catch (InvalidOperationException) { return; }
-                        throw new BackupCheckException("unexpected replacement for " + scenario);
-                    }
-                    Task Attempt(Func<CancellationToken, Task<bool>> point) =>
-                        ManuscriptParagraphRestore.RestoreAsync(doc, path, candidate, Confirm, point, ct);
-                    await Refuse(() => Attempt(t => Task.FromResult(false)), "missing recovery point");
-                    await Refuse(() => Attempt(t =>
-                    {
-                        doc.Range(6, 11).Select();
-                        return Task.FromResult(true);
-                    }), "same text in a different selection");
-                    doc.Range(0, 5).Select();
-                    await Refuse(() => Attempt(t =>
-                    {
-                        doc.Range(0, 5).Text = "Other";
-                        doc.Range(0, 5).Select();
-                        return Task.FromResult(true);
-                    }), "same offsets with different text");
-                    CheckBackup(doc.Content.Text == "Other" + before.Substring(5) + "\r", "rejection changed the intervening edit");
-                    doc.Content.Text = before;
-                    doc.Range(0, 5).Select();
-                    Word.Document other = null;
-                    try
-                    {
-                        await Refuse(() => Attempt(t =>
-                        {
-                            other = app.Documents.Add();
-                            other.Content.Text = before;
-                            other.Range(0, 5).Select();
-                            return Task.FromResult(true);
-                        }), "different active document");
-                        CheckBackup(other.Content.Text == before + "\r", "edited the wrong document");
-                    }
-                    finally { other?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
-                    doc.Activate();
-                    Task Blocked() => ManuscriptParagraphRestore.RestoreAsync(doc, path, candidate,
-                        p => throw new BackupCheckException("unsafe preview offered"),
-                        t => throw new BackupCheckException("unexpected backup"), ct);
-                    doc.Range(0, 0).Select();
-                    await Refuse(Blocked, "no text");
-                    doc.Range(1, 8).Select();
-                    await Refuse(Blocked, "multiple paragraphs");
-                    doc.Range(0, 5).Select();
-                    doc.TrackRevisions = true;
-                    try { await Refuse(Blocked, "tracked document"); }
-                    finally { doc.TrackRevisions = false; }
-                    var table = doc.Tables.Add(doc.Range(0, 0), 1, 1);
-                    table.Cell(1, 1).Range.Text = "Table";
-                    doc.Range(0, 3).Select();
-                    await Refuse(Blocked, "table cell");
-                    table.Delete();
-                    doc.Content.Text = before;
-                    var comment = doc.Comments.Add(doc.Range(0, 5), "Keep me");
-                    doc.Range(0, 5).Select();
-                    await Refuse(Blocked, "comment");
-                    comment.Delete();
-                    var marks = doc.Bookmarks;
-                    bool initialHidden = marks.ShowHidden;
-                    var hidden = marks.Add("_Ref987654321", doc.Range(1, 4));
-                    try
-                    {
-                        foreach (bool show in new[] { false, true })
-                        {
-                            marks.ShowHidden = show;
-                            doc.Range(0, 5).Select();
-                            await Refuse(Blocked, "hidden cross-reference bookmark");
-                            CheckBackup(marks.ShowHidden == show && hidden.Range.Text == "raf",
-                                "bookmark inspection changed visibility or cross-reference text");
-                        }
-                    }
-                    finally { marks.ShowHidden = initialHidden; hidden.Delete(); }
-                    doc.Range(0, 6).Select();
-                    CheckBackup(await pane.RestoreParagraphAsync(doc, path, candidate, Confirm, ct),
-                        "confirmed paragraph was not restored");
-                    var point = BackupTimeline.List(path, recovery, ct).Single();
-                    CheckBackup(point.Kind == "恢复前" && PackageReader.VersionText(point.Read(ct), ct) == before + "\r" &&
-                        doc.Content.Text == candidate + before.Substring(5) + "\r" && !doc.Saved &&
-                        store.ReadSource(ct).SequenceEqual(disk), "lost paragraph mark, pending edits or original disk file");
-                    CheckBackup(doc.Undo() && doc.Content.Text == before + "\r", "single Word undo failed");
-                    const string live = "Draft\rOnly in memory.";
-                    doc.Content.Text = live;
-                    doc.Saved = true;
-                    doc.Range(0, 5).Select();
-                    CheckBackup(await pane.RestoreParagraphAsync(doc, path, candidate, p =>
-                        p.Original == "Draft" && p.Candidate == candidate && doc.Saved, ct),
-                        "saved flag prevented recovery of an in-memory change");
-                    var latest = BackupTimeline.List(path, recovery, ct).Single(e => e.FileName != point.FileName);
-                    CheckBackup(latest.Kind == "恢复前" && PackageReader.VersionText(latest.Read(ct), ct) == live + "\r" &&
-                        store.ReadSource(ct).SequenceEqual(disk) && doc.Undo() && doc.Content.Text == live + "\r",
-                        "saved flag caused the recovery point to use stale disk text");
-                }
-            }
-            finally
-            {
-                try { pane?.Shutdown(); doc?.Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
-                finally { app.Quit(Word.WdSaveOptions.wdDoNotSaveChanges); }
-            }
-        }
-
         private static void RunComparisonTests()
         {
             var ct = CancellationToken.None;
+
             RunBackupTest("Accessible confirmation keeps long multilingual sections intact, starts on the change and never defaults to replace", root =>
             {
                 string path = Path.Combine(root, "科技论文.docx"), source = "原稿 · 第 42 段";
@@ -282,6 +65,7 @@ namespace ManuscriptGuide.RegressionTests
                 VersionDenied(() => ManuscriptParagraphRestore.ExpectedParagraph("a" + joined + "b\r", 1, "👩", "x"));
                 return Task.CompletedTask;
             });
+
             Run("Side by side reconstructs both manuscripts, distinguishes gaps and blank paragraphs, and retains all changes", () =>
             {
                 var random = new Random(326);
@@ -304,6 +88,7 @@ namespace ManuscriptGuide.RegressionTests
                 var incomplete = ManuscriptVersionDiff.Detailed(new string('a',2000001),"",ct);
                 AssertTrue(!incomplete.Complete && !incomplete.Changes.Any(), "invented an alignment");
             });
+
             Run("Side by side separates independent edits and preserves combining characters and astral symbols", () =>
             {
                 var row = new ComparisonRow(1,"T = 20 K，图 1a 😀",1,"T = 27 K，图 1b 😁");
@@ -321,6 +106,7 @@ namespace ManuscriptGuide.RegressionTests
                 row.Highlights(out a, out b);
                 AssertTrue(a.Single().End==500000 && b.Single().End==500000,"long rewrite");
             });
+
             RunBackupTest("Compare both checkpoints in a single native view with previous, next, filtering and a narrow layout", root =>
             {
                 string a = "层状薄膜的光学响应\r摘要\r我们在 250 K 下测量了 12 个样品的偏振光谱。\r" +
@@ -358,6 +144,7 @@ namespace ManuscriptGuide.RegressionTests
                 CheckBackup(((TextBlock)nav.Children[1]).Text.Contains("31 / 32"),"long paragraph did not navigate");
                 return Task.CompletedTask;
             });
+
             RunBackupTest("Recover a selected paragraph as plain text across swaps, gaps, search and long pages without overwriting files", async root =>
             {
                 string original = "  原稿 \t<样本>& 😀 " + new string('甲', 8100) + "\t  ";
@@ -405,6 +192,7 @@ namespace ManuscriptGuide.RegressionTests
                 CheckBackup(bytes.SequenceEqual(File.ReadAllBytes(path)) && Directory.GetFiles(root).Length == 1,
                     "partial recovery overwrote an existing file or leaked a partial write");
             });
+
             RunBackupTest("Only bound history comparisons can preview the complete selected side for Word recovery", async root =>
             {
                 string original = new string('甲', 8100) + "\t 样本 😀 ", revised = "修改后的文字";
@@ -446,6 +234,7 @@ namespace ManuscriptGuide.RegressionTests
                     new[] { "", " ", "a\rb", "a\nb", "a\ab", "a\vb", "a\u2028b", "a\u0013b", "\uD801", "a\uFFFC" }
                         .All(t => !ManuscriptParagraphRestore.IsPlainText(t)), "structural characters permitted");
             });
+
             Run("Comparison search indexes individual occurrences, preserves source positions and cancels dense queries", () =>
             {
                 var model = ManuscriptVersionDiff.Detailed(new string('x', 16382) + "aFM" + new string('z', 132000),
@@ -462,6 +251,7 @@ namespace ManuscriptGuide.RegressionTests
                 try { new ComparisonSearch(model.Rows, "z", false, new CancellationToken(true)); throw new Exception("not cancelled"); }
                 catch (OperationCanceledException) { }
             });
+
             RunBackupTest("Find and swap preserve source paragraph, filter scope, reading order, keyboard navigation and compact controls", root =>
             {
                 const string first = "层状薄膜的光学响应\r摘要\r我们在 250 K 下测量了 12 个样品的偏振光谱。\r实验方法\r" +
@@ -506,93 +296,7 @@ namespace ManuscriptGuide.RegressionTests
                     "F7 after closing search");
                 return Task.CompletedTask;
             });
-            RunBackupTest("Long paragraph search reaches a boundary-spanning match, flips numbering and rejects stale work", async root =>
-            {
-                var row = new ComparisonRow(2, "原文", 4, new string('甲', 2999) + "😀图谱" + new string('乙', 72000));
-                var model = new ManuscriptComparison("", new System.Collections.Generic.List<ComparisonRow> { row });
-                var view = new ComparisonView(model, "旧", "新");
-                view.HandleKey(System.Windows.Input.Key.F, ModifierKeys.Control);
-                view.Query.Text = "乙";
-                var abandoned = view.SearchPending;
-                view.Query.Text = "😀图谱";
-                await Task.WhenAll(abandoned, view.SearchPending);
-                CheckBackup(view.CurrentHit?.Start == 2999 && view.MatchCount.Text.Contains("1 / 1"), "stale worker result");
-                var cells = new ComparisonCells();
-                cells.SetValue(ComparisonCells.RowProperty, row);
-                cells.SetValue(ComparisonCells.MarkerProperty, new ComparisonMarker { Hit = view.CurrentHit, Reversed = true });
-                var panel = (DockPanel)cells.Child;
-                var label = (TextBlock)((StackPanel)panel.Children[0]).Children[1];
-                var pair = (Grid)((Decorator)panel.Children[1]).Child;
-                var cell = (DockPanel)((Border)pair.Children[0]).Child;
-                var text = (TextBlock)cell.Children[1];
-                // Detached WPF TextBlocks can defer their Text property until layout.
-                // Inspect the actual rendered runs, including the applied emphasis.
-                string Runs(TextBlock block) => string.Concat(block.Inlines.OfType<System.Windows.Documents.Run>().Select(r => r.Text));
-                CheckBackup(label.Text.Contains("2 / 26"), "surrogate at section boundary opened the wrong page");
-                CheckBackup(((TextBlock)cell.Children[0]).Text == "− 4", "swapped source paragraph number");
-                CheckBackup(Runs(text).StartsWith("😀图谱", StringComparison.Ordinal), "swapped section text was clipped");
-                CheckBackup(text.Inlines.OfType<System.Windows.Documents.Run>().Any(r =>
-                    r.FontWeight == FontWeights.Bold && r.Text.Contains("图谱")), "missing active hit emphasis");
-                var across = new ComparisonRow(1, new string('x', 2998) + "middle" + new string('y', 80), 0, null);
-                cells.SetValue(ComparisonCells.RowProperty, across);
-                cells.SetValue(ComparisonCells.MarkerProperty, new ComparisonMarker {
-                    Hit = new ComparisonHit { Row = across, Left = true, Start = 2998, End = 3004 } });
-                panel = (DockPanel)cells.Child;
-                string Visible()
-                {
-                    var g = (Grid)((Decorator)panel.Children[1]).Child;
-                    return Runs((TextBlock)((DockPanel)((Border)g.Children[0]).Child).Children[1]);
-                }
-                string first = Visible();
-                ((Button)((StackPanel)panel.Children[0]).Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                CheckBackup(first.EndsWith("middle", StringComparison.Ordinal) && first + Visible() == across.Left,
-                    "cross-page match was clipped or duplicated");
-            });
-            RunBackupTest("Compare two arbitrary disk manuscripts without creating a Git history or requiring the active document", async root =>
-            {
-                string first = VersionDoc(root,"初稿","Original");
-                string second = VersionDoc(root,"终稿","Final");
-                var bytes = File.ReadAllBytes(first);
-                var store = new ManuscriptVersionStore(first,Path.Combine(root,"unused"));
-                var panel = new ManuscriptVersionDialog(first, () => false, store);
-                await panel.CompareSavedFilesAsync(first,second);
-                var text = ((TextBox)panel.FindName("VersionPreview")).Text;
-                CheckBackup(text.Contains("Original") && text.Contains("Final") && text.Contains("初稿") && text.Contains("终稿") &&
-                    !Directory.Exists(store.Repository) && bytes.SequenceEqual(File.ReadAllBytes(first)), "disconnected comparison");
-                VersionDenied(() => ManuscriptVersionStore.CompareFiles(first, first, ct));
-                string sameA = VersionDoc(Directory.CreateDirectory(Path.Combine(root,"A","稿件")).FullName,"正文","Left");
-                string sameB = VersionDoc(Directory.CreateDirectory(Path.Combine(root,"B","稿件")).FullName,"正文","Right");
-                await panel.CompareSavedFilesAsync(sameA,sameB);
-                text = ((TextBox)panel.FindName("VersionPreview")).Text;
-                CheckBackup(text.Contains(sameA) && text.Contains(sameB), "ambiguous source captions");
-            });
-            RunBackupTest("A fork starts at the chosen ancestor, never inherits the cloud profile or overwrites a hidden history", root =>
-            {
-                string home = Path.Combine(root,"versions");
-                string src = VersionDoc(root,"原稿","A");
-                var store = new ManuscriptVersionStore(src, home);
-                var a = store.Commit("A",ct);
-                var bytes = File.ReadAllBytes(src);
-                store.SaveProfile(new VersionProfile(VersionMode.Folder,root,"alpha"));
-                VersionDoc(root,"原稿","B");
-                var b = store.Commit("B",ct);
-                string path = Path.Combine(root,"另起一稿.docx");
-                VersionDenied(()=>store.ContinueAt(b.Id,src,ct));
-                try { store.ContinueAt(b.Id,path,new CancellationToken(true)); throw new Exception("cancel"); }
-                catch (OperationCanceledException) { }
-                var fork = new ManuscriptVersionStore(path,home);
-                CheckBackup(!File.Exists(path)&&!Directory.Exists(fork.Repository),"cancelled copy persisted");
-                fork.SaveProfile(new VersionProfile(VersionMode.Folder,root,"x"));
-                VersionDenied(()=>store.ContinueAt(a.Id,path,ct));
-                fork.SaveProfile(new VersionProfile(VersionMode.Local,"",""));
-                store.ContinueAt(a.Id,path,ct);
-                CheckBackup(fork.History(ct).Single().Id == a.Id && fork.LoadProfile().Mode == VersionMode.Local &&
-                    bytes.SequenceEqual(File.ReadAllBytes(path)) && store.Head(ct) == b.Id,"fork tip or source changed");
-                File.Move(path,path+".bak");
-                VersionDenied(()=>store.ContinueAt(b.Id,path,ct));
-                CheckBackup(!File.Exists(path) && fork.Head(ct)==a.Id,"lost history replaced");
-                return Task.CompletedTask;
-            });
+            RunComparisonPart2Tests();
         }
     }
 }
